@@ -3,7 +3,7 @@ id: T-016
 title: Download a game version from Google Play into a version folder
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [T-007, T-008, T-015]
 e2e: false
 paths:
@@ -25,13 +25,13 @@ extracts them into `<data dir>/versions/<versionName>/`, deletes the APKs, and p
 launch step passes as `-dg`.
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core install::` passes: a full run against `mockito` serving a fixture delivery plan and
+- [x] `cargo test -p launcher-core install::` passes: a full run against `mockito` serving a fixture delivery plan and
       synthetic APKs ends with the expected folder layout, using the in-memory token store and a temp data dir
-- [ ] Rerunning after an interrupted download resumes the `.part` files instead of starting over (test)
-- [ ] A size or hash failure on any APK leaves no version folder and no APKs behind (test)
-- [ ] The CLI prints one progress line per file at most every 500 ms, then the final path, and never a URL
+- [x] Rerunning after an interrupted download resumes the `.part` files instead of starting over (test)
+- [x] A size or hash failure on any APK leaves no version folder and no APKs behind (test)
+- [x] The CLI prints one progress line per file at most every 500 ms, then the final path, and never a URL
       (binary test captures stdout and stderr and checks there is no `http` substring)
-- [ ] `scripts/gate.sh fast` passes
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - Tauri commands and UI (T-018, T-021). Keeping APKs after extraction. Registering the folder for launch (M1).
@@ -53,3 +53,21 @@ launch step passes as `-dg`.
 - Terms required and not accepted: stop before any download with the T-014 message.
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `install::download_version` validates the name, refuses symlinked data,
+  versions, downloads and downloads/<name> folders, refuses an installed version before asking Google, gets the plan
+  (terms first), downloads into `<data dir>/downloads/<name>/` with resume, checks the base APK's versionName and
+  versionCode, removes stale `.extract-*` folders (exact pattern, PID gone via rustix, no symlinks), extracts with
+  free space as the limit, deletes the APKs. `bmac versions download <name>` prints throttled progress and the path.
+- Main-session decisions: no APK bytes in the repo, not even synthetic hex (the CLI test builds its APKs at test
+  time through the `fixtures` feature as a dev-dependency; a normal build has no `fixtures`); rustix `process`
+  feature for the PID check; paths widened to the Cargo manifests. After one file's hash failure, other verified
+  `.part` files stay for resume.
+- 2026-12-17 reviewer: PASS. Fixes: a symlinked downloads/<name> is refused; `.part` files are kept only after a
+  download failure (WrongVersion and extraction failures delete the download folder); APKs left by a killed
+  extraction are re-checked, not fetched again; a failed APK delete is reported.
+- Size: about 1,470 lines (about 1,000 tests) against the 400-line rule. Accepted.
+- 2026-12-17 merged as 7a1be71 via task-finish (rebase, full gate PASS, squash, push).
+- Follow-up: `.part` files from an abandoned download stay in downloads/ until the user retries (a cleanup action
+  belongs in the UI, T-021).

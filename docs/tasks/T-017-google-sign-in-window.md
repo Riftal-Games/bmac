@@ -3,7 +3,7 @@ id: T-017
 title: Sign in to Google in a bmac window
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [S-7, T-010]
 e2e: false
 paths:
@@ -36,6 +36,11 @@ for the `oauth_token` cookie as ADR-007 describes, closes the window, and hands 
 - UI (T-019). Real sign-in: only Nasir signs in, in T-023. A fake sign-in page for automated runs is T-022.
 
 ## Context
+- From T-010/T-012: hand the token to `google::sign_in` (it wraps `auth::sign_in`, stores the e-mail and clears the
+  previous check-in), wrapping it in `Secret` at once. Tests needing a plain-http mock are `#[cfg(debug_assertions)]`;
+  `BMAC_GOOGLE_SIGNIN_URL` follows the endpoints.rs debug-only pattern with a release test (the full gate runs
+  release tests and fails if src-tauri gains `cfg(not(debug_assertions))` code). Before reporting also run release
+  clippy and release tests.
 - ADR-007 (S-7): APIs, completion detection, `window.mm` stub, user agent, threading rule for `cookies()`.
 - From S-7 (measured): use `cookies()`, never `cookies_for_url()`. `cookies_for_url` panics in the calling thread
   once the window is closed (tauri-runtime-wry 2.12.5 lib.rs:1694, RecvError) and matches the domain exactly, so it
