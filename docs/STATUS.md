@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes)
-Last merged: S-5 (76dbb90)
-In progress: S-3, S-4
+Last merged: S-3 (6396966)
+In progress: S-4 (in review)
 Next: S-1, which waits on Nasir
 Blocked: (none)
 Waiting on Nasir (S-1):
@@ -16,7 +16,7 @@ Waiting on Nasir (S-1):
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | todo (needs S-2, game files, fork approval) |
 | S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |
-| S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | in_progress |
+| S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | done (ADR-003 proposed, 3 questions for Nasir) |
 | S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | in_progress |
 | S-5 | Lay out license, bundling and signing options for Nasir (ADR-005) | docs | done (ADR-005 proposed, 11 questions for Nasir) |
 
