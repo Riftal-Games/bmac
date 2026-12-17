@@ -17,9 +17,9 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          paths: [
+          patterns: [
             {
-              name: "@tauri-apps/api/core",
+              group: ["@tauri-apps/*", "@tauri-apps/**"],
               message: "Call the backend through the typed wrappers in src/ipc/.",
             },
           ],
@@ -28,7 +28,8 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/ipc/**/*.ts", "src/**/*.test.{ts,tsx}"],
+    // Tests elsewhere mock `@tauri-apps/api/core` with `vi.mock`, which takes a string, not an import.
+    files: ["src/ipc/**/*.ts"],
     rules: { "no-restricted-imports": "off" },
   },
 );

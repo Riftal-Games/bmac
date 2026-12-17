@@ -1,8 +1,19 @@
 import { MotionConfig, motion } from "motion/react";
+import { lazy, Suspense } from "react";
 import { isDevMode } from "./devMode";
 import { useAppVersion } from "./useAppVersion";
-import { GetTheGame } from "./versions/GetTheGame";
 import { WindowFooter } from "./WindowFooter";
+
+// Loaded only in developer mode, so a normal session never fetches the developer screens' code.
+const GetTheGame = lazy(() => import("./versions/GetTheGame").then((module) => ({ default: module.GetTheGame })));
+
+function OpeningScreen() {
+  return (
+    <div role="status" aria-label="Opening the developer screen" className="flex flex-1 items-center justify-center">
+      <span className="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+    </div>
+  );
+}
 
 function Welcome() {
   return (
@@ -40,7 +51,13 @@ export default function App({ devMode = isDevMode() }: { devMode?: boolean }) {
             aria-hidden
             className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-accent/15 blur-3xl"
           />
-          {devMode ? <GetTheGame /> : <Welcome />}
+          {devMode ? (
+            <Suspense fallback={<OpeningScreen />}>
+              <GetTheGame />
+            </Suspense>
+          ) : (
+            <Welcome />
+          )}
         </main>
         <WindowFooter version={version} onRetry={retry} />
       </div>

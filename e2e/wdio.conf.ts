@@ -18,6 +18,9 @@ export const config: WebdriverIO.Config = {
         appBinaryPath: path.join(root, "target/debug/bmac-app"),
         driverProvider: "embedded",
         embeddedPort: Number(process.env.BMAC_WDIO_PORT ?? 4445),
+        // The app's own environment: the service spawns it with `{ ...process.env, ...env }`, so this wins over
+        // the shell. The in-memory token store keeps E2E runs away from the real macOS Keychain (debug builds only).
+        env: { BMAC_TOKEN_STORE: "memory" },
       },
     ],
   ],

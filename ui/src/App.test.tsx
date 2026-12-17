@@ -55,13 +55,19 @@ describe("App", () => {
     await screen.findByTestId("app-version");
     expect(screen.queryByRole("heading", { name: "Get the game" })).toBeNull();
     expect(invoke).not.toHaveBeenCalledWith("versions_remote", expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith("google_status");
   });
 
   it("shows the game download screen in developer mode", async () => {
-    invoke.mockImplementation(async (command: string) => (command === "app_version" ? "1.2.3" : []));
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "app_version") return "1.2.3";
+      if (command === "google_status") return { state: "signed_out" };
+      return [];
+    });
     render(<App devMode />);
     const main = screen.getByRole("main");
-    expect(within(main).getByRole("heading", { name: "Get the game" })).toBeInTheDocument();
+    expect(await within(main).findByRole("heading", { name: "Get the game" })).toBeInTheDocument();
+    expect(await within(main).findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
     expect(await within(screen.getByRole("contentinfo")).findByTestId("app-version")).toHaveTextContent("v1.2.3");
     expect(invoke).toHaveBeenCalledWith("versions_remote", { all: false });
   });

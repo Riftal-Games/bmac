@@ -21,6 +21,7 @@ const everything: Wire[] = [
 
 function answer(byAll: (all: boolean) => Promise<Wire[]>) {
   invoke.mockImplementation((command: string, args: { all: boolean }) => {
+    if (command === "google_status") return Promise.resolve({ state: "signed_out" });
     if (command !== "versions_remote") throw new Error(`unexpected command ${command}`);
     return byAll(args.all);
   });
@@ -97,7 +98,7 @@ describe("GetTheGame", () => {
     await screen.findByRole("list", { name: "Game versions" });
     expect(rows()).toHaveLength(2);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls.filter(([command]) => command === "versions_remote")).toHaveLength(2);
   });
 
   it("shows every version with betas and unsupported versions marked when the toggle is on", async () => {

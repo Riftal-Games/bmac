@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { Switch } from "radix-ui";
 import { useId } from "react";
+import { GoogleAccount } from "../google/GoogleAccount";
 import type { RemoteVersion } from "../ipc/versions";
 import { useRemoteVersions, type RemoteVersionsState } from "./useRemoteVersions";
 
@@ -234,6 +235,8 @@ export function GetTheGame() {
           </Switch.Root>
         </div>
       </header>
+
+      <GoogleAccount />
 
       <div className="overflow-hidden rounded-lg border border-border bg-bg-raised shadow-[var(--shadow-raised)]">
         <div className="flex items-center justify-between border-b border-border bg-surface/40 px-5 py-2.5 text-xs">
