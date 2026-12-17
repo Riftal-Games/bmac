@@ -1,0 +1,457 @@
+//! Downloads one file: progress, `Range` resume, then size and hash checks (ADR-006 decisions 6 and 8).
+//!
+//! Bytes go to `<file>.part` next to the target, which is renamed only once size and hash match. A failed check
+//! deletes the `.part`; a network error or a cancel keeps it, so the next call resumes from it.
+//!
+//! Redirects are followed here: ureq would drop the caller's headers on every redirect. Those headers (Play's
+//! download cookie) are sent only while scheme, host and port stay those of the first URL, as libcurl does.
+//! Errors hold no URL, header or body text, because download URLs and cookies carry tokens.
+
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD_NO_PAD;
+use ureq::http::Uri;
+
+use crate::http::{Http, HttpError, Stream};
+
+/// ADR-006 decision 6.
+const MAX_REDIRECTS: usize = 5;
+
+/// Only debug builds honour [`Download::http_origins`], so a release build fetches over https alone.
+const ALLOW_HTTP_OVERRIDE: bool = cfg!(debug_assertions);
+
+const BUFFER: usize = 64 * 1024;
+
+/// The hash a downloaded file must have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Digest {
+    Sha256([u8; 32]),
+    Sha1([u8; 20]),
+}
+
+impl Digest {
+    /// Picks the hash from Play's delivery fields (ADR-006 decision 8): `sha256` if it decodes to 32 bytes,
+    /// else `signature` if it decodes to 20. Either base64 alphabet, padded or not. The error says, without
+    /// the values, why neither was usable; the caller logs it and checks size only.
+    pub fn from_play(sha256: Option<&str>, signature: Option<&str>) -> Result<Self, NoDigest> {
+        let sha256 = match decode::<32>(sha256) {
+            Ok(digest) => return Ok(Self::Sha256(digest)),
+            Err(why) => why,
+        };
+        let signature = match decode::<20>(signature) {
+            Ok(digest) => return Ok(Self::Sha1(digest)),
+            Err(why) => why,
+        };
+        Err(NoDigest(format!(
+            "no usable hash: sha256 field {sha256}; signature field {signature}"
+        )))
+    }
+}
+
+fn decode<const N: usize>(field: Option<&str>) -> Result<[u8; N], String> {
+    let text = field.ok_or_else(|| "absent".to_owned())?;
+    let standard: String = text
+        .trim_end_matches('=')
+        .chars()
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            c => c,
+        })
+        .collect();
+    let bytes = STANDARD_NO_PAD
+        .decode(standard)
+        .map_err(|_| format!("has {} characters, not base64", text.len()))?;
+    bytes.as_slice().try_into().map_err(|_| {
+        format!(
+            "has {} characters, decodes to {} bytes",
+            text.len(),
+            bytes.len()
+        )
+    })
+}
+
+/// Why Play's fields gave no hash to check. Holds lengths, never the field values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoDigest(String);
+
+impl fmt::Display for NoDigest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NoDigest {}
+
+/// One file to fetch.
+pub struct Download<'a> {
+    pub url: &'a str,
+    pub user_agent: &'a str,
+    /// Sent only while a redirect keeps the first URL's scheme, host and port.
+    pub headers: &'a [(&'a str, &'a str)],
+    /// Exact size in bytes; also what free disk space is checked against.
+    pub size: u64,
+    pub digest: Option<Digest>,
+    /// Debug builds only: URLs whose scheme, host and port may be fetched over plain http, for a mock server
+    /// behind an endpoint override. Every other hop, the first URL included, must be https.
+    pub http_origins: &'a [&'a str],
+}
+
+/// Downloads to `target`, resuming from `<target>.part` if one exists. `progress` gets the bytes on disk so far,
+/// never decreasing, the last value equal to the size. Setting `cancel` stops the download and keeps the `.part`.
+pub fn download(
+    http: &Http,
+    download: &Download,
+    target: &Path,
+    progress: &mut dyn FnMut(u64),
+    cancel: &AtomicBool,
+) -> Result<(), DownloadError> {
+    let checks = Checks {
+        free_space: &free_space,
+    };
+    run(http, download, target, progress, cancel, &checks)
+}
+
+struct Checks<'a> {
+    free_space: &'a dyn Fn(&Path) -> io::Result<u64>,
+}
+
+fn run(
+    http: &Http,
+    download: &Download,
+    target: &Path,
+    progress: &mut dyn FnMut(u64),
+    cancel: &AtomicBool,
+    checks: &Checks,
+) -> Result<(), DownloadError> {
+    let mut part = PathBuf::from(target);
+    part.as_mut_os_string().push(".part");
+    let dir = target
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(dir).map_err(disk)?;
+    let mut have = fs::metadata(&part).map_or(0, |meta| meta.len());
+    if have > download.size {
+        fs::remove_file(&part).map_err(disk)?;
+        have = 0;
+    }
+    let result = if have < download.size {
+        let needed = download.size - have;
+        let available = (checks.free_space)(dir).map_err(|_| DownloadError::FreeSpaceUnknown)?;
+        if available < needed {
+            return Err(DownloadError::NoSpace { needed, available });
+        }
+        let mut result = fetch(http, download, &part, have, progress, cancel);
+        // Asking for the same range again would fail the same way, so start again without one.
+        let range_refused = matches!(
+            result,
+            Err(DownloadError::BadRange | DownloadError::Http(HttpError::Status(416)))
+        );
+        if have > 0 && range_refused {
+            fs::remove_file(&part).map_err(disk)?;
+            result = fetch(http, download, &part, 0, progress, cancel);
+        }
+        result
+    } else {
+        progress(have);
+        Ok(())
+    };
+    let result = result.and_then(|()| verify(&part, download));
+    if let Err(DownloadError::SizeMismatch { .. } | DownloadError::HashMismatch) = result {
+        let _ = fs::remove_file(&part);
+    }
+    result?;
+    fs::rename(&part, target).map_err(disk)
+}
+
+fn fetch(
+    http: &Http,
+    download: &Download,
+    part: &Path,
+    offset: u64,
+    progress: &mut dyn FnMut(u64),
+    cancel: &AtomicBool,
+) -> Result<(), DownloadError> {
+    let first = origin(download.url)?;
+    let http_origins = if ALLOW_HTTP_OVERRIDE {
+        download
+            .http_origins
+            .iter()
+            .map(|url| origin(url))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    let range = format!("bytes={offset}-");
+    let mut url = download.url.to_owned();
+    for _ in 0..=MAX_REDIRECTS {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DownloadError::Cancelled);
+        }
+        let here = origin(&url)?;
+        if here.0 != "https" && !http_origins.contains(&here) {
+            return Err(DownloadError::NotHttps);
+        }
+        let mut headers = vec![
+            ("user-agent", download.user_agent),
+            ("accept-encoding", "identity"),
+        ];
+        if offset > 0 {
+            headers.push(("range", &range));
+        }
+        if here == first {
+            headers.extend_from_slice(download.headers);
+        }
+        let mut stream = http
+            .get_stream(&url, &headers)
+            .map_err(DownloadError::Http)?;
+        let (file, start) = match stream.status() {
+            300..=399 => {
+                let location = stream
+                    .header("location")
+                    .ok_or(DownloadError::BadResponse)?;
+                url = resolve(&url, location)?;
+                continue;
+            }
+            206 if offset > 0 => {
+                check_content_range(stream.header("content-range"), offset, download.size)?;
+                (OpenOptions::new().append(true).open(part), offset)
+            }
+            200 => {
+                let length = stream.header("content-length").and_then(|v| v.parse().ok());
+                if let Some(actual) = length.filter(|length| *length != download.size) {
+                    return Err(size_mismatch(download.size, actual));
+                }
+                (File::create(part), 0)
+            }
+            status => return Err(DownloadError::Http(HttpError::Status(status))),
+        };
+        let file = file.map_err(disk)?;
+        return copy(&mut stream, file, start, download.size, progress, cancel);
+    }
+    Err(DownloadError::TooManyRedirects)
+}
+
+/// Accepts only `Content-Range: bytes <offset>-<size - 1>/<size>`, every number plain digits.
+fn check_content_range(value: Option<&str>, offset: u64, size: u64) -> Result<(), DownloadError> {
+    let (span, total) = value
+        .and_then(|value| value.strip_prefix("bytes "))
+        .and_then(|value| value.split_once('/'))
+        .ok_or(DownloadError::BadRange)?;
+    let total = digits(total).ok_or(DownloadError::BadRange)?;
+    if total != size {
+        return Err(size_mismatch(size, total));
+    }
+    let (start, end) = span.split_once('-').ok_or(DownloadError::BadRange)?;
+    if digits(start) != Some(offset) || digits(end) != size.checked_sub(1) {
+        return Err(DownloadError::BadRange);
+    }
+    Ok(())
+}
+
+fn digits(text: &str) -> Option<u64> {
+    let all_digits = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    all_digits.then(|| text.parse().ok()).flatten()
+}
+
+fn copy(
+    stream: &mut Stream,
+    mut file: File,
+    mut done: u64,
+    size: u64,
+    progress: &mut dyn FnMut(u64),
+    cancel: &AtomicBool,
+) -> Result<(), DownloadError> {
+    progress(done);
+    let mut body = stream.body();
+    let mut buffer = vec![0; BUFFER];
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DownloadError::Cancelled);
+        }
+        let read = match body.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(DownloadError::Http(HttpError::from_io(error))),
+        };
+        done += read as u64;
+        if done > size {
+            return Err(size_mismatch(size, done));
+        }
+        file.write_all(&buffer[..read]).map_err(disk)?;
+        progress(done);
+    }
+    if done < size {
+        return Err(DownloadError::Http(HttpError::Io(
+            io::ErrorKind::UnexpectedEof,
+        )));
+    }
+    Ok(())
+}
+
+fn verify(part: &Path, download: &Download) -> Result<(), DownloadError> {
+    let actual = fs::metadata(part).map_err(disk)?.len();
+    if actual != download.size {
+        return Err(size_mismatch(download.size, actual));
+    }
+    let matches = match download.digest {
+        None => true,
+        Some(Digest::Sha256(expected)) => hash::<sha2::Sha256>(part)? == expected,
+        Some(Digest::Sha1(expected)) => hash::<sha1::Sha1>(part)? == expected,
+    };
+    if matches {
+        Ok(())
+    } else {
+        Err(DownloadError::HashMismatch)
+    }
+}
+
+fn hash<D: sha2::Digest>(path: &Path) -> Result<Vec<u8>, DownloadError> {
+    let mut file = File::open(path).map_err(disk)?;
+    let mut hasher = D::new();
+    let mut buffer = vec![0; BUFFER];
+    loop {
+        match file.read(&mut buffer).map_err(disk)? {
+            0 => return Ok(hasher.finalize().to_vec()),
+            read => hasher.update(&buffer[..read]),
+        }
+    }
+}
+
+/// Lowercase scheme and host, and the port with the scheme's default filled in.
+fn origin(url: &str) -> Result<(String, String, u16), DownloadError> {
+    let invalid = || DownloadError::Http(HttpError::InvalidUrl);
+    let uri: Uri = url.parse().map_err(|_| invalid())?;
+    let scheme = uri.scheme_str().ok_or_else(invalid)?.to_ascii_lowercase();
+    let host = uri.host().ok_or_else(invalid)?.to_ascii_lowercase();
+    let port = uri
+        .port_u16()
+        .unwrap_or(if scheme == "https" { 443 } else { 80 });
+    Ok((scheme, host, port))
+}
+
+/// Resolves a `Location` value against the URL that sent it (RFC 3986 section 5.2, without dot-segment removal).
+/// The fragment is dropped, as it is never sent. A result that does not parse, has no host or carries userinfo is
+/// refused, so a malformed absolute URL is never read as a path on the first host.
+fn resolve(base: &str, location: &str) -> Result<String, DownloadError> {
+    let bad = || DownloadError::BadResponse;
+    let location = location.split('#').next().unwrap_or_default();
+    let base: Uri = base.parse().map_err(|_| bad())?;
+    let scheme = base.scheme_str().ok_or_else(bad)?;
+    let authority = base.authority().ok_or_else(bad)?;
+    let path = base.path();
+    let resolved = if has_scheme(location) {
+        location.to_owned()
+    } else if location.starts_with("//") {
+        format!("{scheme}:{location}")
+    } else if location.starts_with('/') {
+        format!("{scheme}://{authority}{location}")
+    } else if location.is_empty() {
+        let query = base
+            .query()
+            .map(|query| format!("?{query}"))
+            .unwrap_or_default();
+        format!("{scheme}://{authority}{path}{query}")
+    } else if location.starts_with('?') {
+        format!("{scheme}://{authority}{path}{location}")
+    } else {
+        let dir = &path[..=path.rfind('/').unwrap_or(0)];
+        format!("{scheme}://{authority}{dir}{location}")
+    };
+    let uri: Uri = resolved.parse().map_err(|_| bad())?;
+    match uri.authority() {
+        Some(authority) if !authority.as_str().contains('@') && !authority.host().is_empty() => {
+            Ok(resolved)
+        }
+        _ => Err(bad()),
+    }
+}
+
+/// RFC 3986 `scheme ":"`: a letter, then letters, digits, `+`, `-` or `.`.
+fn has_scheme(reference: &str) -> bool {
+    reference.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    })
+}
+
+/// Bytes this user may still write on the volume holding `dir`.
+fn free_space(dir: &Path) -> io::Result<u64> {
+    let stat = rustix::fs::statfs(dir)?;
+    Ok(stat.f_bavail.saturating_mul(u64::from(stat.f_bsize)))
+}
+
+fn disk(error: io::Error) -> DownloadError {
+    DownloadError::Disk(error.kind())
+}
+
+fn size_mismatch(expected: u64, actual: u64) -> DownloadError {
+    DownloadError::SizeMismatch { expected, actual }
+}
+
+/// Why a download failed. Holds no URL, header or body text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DownloadError {
+    Http(HttpError),
+    /// The URL, or a redirect, is not `https` in a release build.
+    NotHttps,
+    TooManyRedirects,
+    /// A redirect without a usable `Location`.
+    BadResponse,
+    /// A `206` whose `Content-Range` is not the range asked for.
+    BadRange,
+    NoSpace {
+        needed: u64,
+        available: u64,
+    },
+    SizeMismatch {
+        expected: u64,
+        actual: u64,
+    },
+    HashMismatch,
+    FreeSpaceUnknown,
+    /// Reading or writing the `.part` file, or renaming it, failed.
+    Disk(io::ErrorKind),
+    Cancelled,
+}
+
+impl fmt::Display for DownloadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Http(error) => write!(f, "the download failed: {error}"),
+            Self::NotHttps => f.write_str("the download address is not https"),
+            Self::TooManyRedirects => f.write_str("the download was redirected too many times"),
+            Self::BadResponse => f.write_str("the download server sent an invalid response"),
+            Self::NoSpace { needed, available } => write!(
+                f,
+                "not enough free disk space: {needed} bytes needed, {available} available"
+            ),
+            Self::SizeMismatch { expected, actual } => write!(
+                f,
+                "size check failed: expected {expected} bytes, got {actual}"
+            ),
+            Self::HashMismatch => {
+                f.write_str("hash check failed: the file is not the expected one")
+            }
+            Self::Disk(kind) => write!(f, "could not write the download: {kind}"),
+            Self::BadRange => f.write_str("the download server sent a different part of the file"),
+            Self::FreeSpaceUnknown => f.write_str("could not read the free disk space"),
+            Self::Cancelled => f.write_str("the download was cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for DownloadError {}
+
+#[cfg(test)]
+mod tests;

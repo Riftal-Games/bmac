@@ -2,6 +2,7 @@
 
 pub mod apk;
 pub mod compat;
+pub mod download;
 pub mod endpoints;
 pub mod http;
 pub mod paths;

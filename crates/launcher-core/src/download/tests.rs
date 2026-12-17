@@ -1,0 +1,703 @@
+use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use mockito::{Matcher, Server};
+use sha2::Digest as _;
+
+use super::*;
+
+const COOKIE: &str = "DownloadAuth=s3cr3t-cookie";
+const TOKEN: &str = "t0ken-in-query";
+const UA: &str = "AndroidDownloadManager/test";
+const FREE: &dyn Fn(&Path) -> io::Result<u64> = &|_| Ok(u64::MAX);
+
+/// Larger than one read buffer, so a download takes several reads.
+fn body() -> Vec<u8> {
+    (0..300_000u32).map(|i| (i % 251) as u8).collect()
+}
+
+fn len(bytes: &[u8]) -> u64 {
+    bytes.len() as u64
+}
+
+fn sha256(bytes: &[u8]) -> Digest {
+    Digest::Sha256(sha2::Sha256::digest(bytes).as_slice().try_into().unwrap())
+}
+
+/// A folder of its own under the system temp folder, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(test: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("bmac-download-{}-{test}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn target(&self) -> PathBuf {
+        self.0.join("base.apk")
+    }
+
+    fn part(&self) -> PathBuf {
+        self.0.join("base.apk.part")
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// One download as a test sets it up. Plain http is allowed to the first URL's origin unless a test says otherwise.
+struct Get<'a> {
+    url: &'a str,
+    size: u64,
+    digest: Option<Digest>,
+    http_origins: Vec<&'a str>,
+    free_space: &'a dyn Fn(&Path) -> io::Result<u64>,
+    /// Sets the cancel flag once progress reaches this; 0 sets it before the download starts.
+    cancel_at: u64,
+}
+
+fn get(url: &str, size: u64) -> Get<'_> {
+    Get {
+        url,
+        size,
+        digest: None,
+        http_origins: vec![url],
+        free_space: FREE,
+        cancel_at: u64::MAX,
+    }
+}
+
+struct Outcome {
+    result: Result<(), DownloadError>,
+    progress: Vec<u64>,
+}
+
+impl Get<'_> {
+    fn run(&self, target: &Path) -> Outcome {
+        let cancel = AtomicBool::new(self.cancel_at == 0);
+        let mut progress = Vec::new();
+        let download = Download {
+            url: self.url,
+            user_agent: UA,
+            headers: &[("cookie", COOKIE)],
+            size: self.size,
+            digest: self.digest,
+            http_origins: &self.http_origins,
+        };
+        let checks = Checks {
+            free_space: self.free_space,
+        };
+        let mut on_progress = |done| {
+            progress.push(done);
+            if done >= self.cancel_at {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        };
+        let result = run(
+            &Http::new(),
+            &download,
+            target,
+            &mut on_progress,
+            &cancel,
+            &checks,
+        );
+        Outcome { result, progress }
+    }
+}
+
+fn url(server: &Server, path: &str) -> String {
+    format!("{}{path}?token={TOKEN}", server.url())
+}
+
+/// The first request's mock: answers whatever query the URL carries.
+fn mock(server: &mut Server, path: &str) -> mockito::Mock {
+    server.mock("GET", path).match_query(Matcher::Any)
+}
+
+fn assert_no_leak(error: &DownloadError) {
+    for text in [error.to_string(), format!("{error:?}")] {
+        for secret in [TOKEN, COOKIE, "s3cr3t", "127.0.0.1", "token="] {
+            assert!(!text.contains(secret), "{secret:?} leaked: {text}");
+        }
+    }
+}
+
+/// Answers one request with `response` as written, then closes the connection.
+fn raw_server(response: Vec<u8>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut byte = [0u8; 1];
+        while !request.ends_with(b"\r\n\r\n") && socket.read(&mut byte).unwrap() == 1 {
+            request.push(byte[0]);
+        }
+        socket.write_all(&response).unwrap();
+    });
+    format!("http://{address}/file?token={TOKEN}")
+}
+
+#[test]
+fn full_download_sends_headers_and_reports_monotonic_progress() {
+    let scratch = Scratch::new("full");
+    let body = body();
+    let mut server = Server::new();
+    let file = mock(&mut server, "/file")
+        .match_header("user-agent", UA)
+        .match_header("cookie", COOKIE)
+        .match_header("accept-encoding", "identity")
+        .match_header("range", Matcher::Missing)
+        .with_body(&body)
+        .create();
+    let url = url(&server, "/file");
+    let outcome = Get {
+        digest: Some(sha256(&body)),
+        ..get(&url, len(&body))
+    }
+    .run(&scratch.target());
+    outcome.result.unwrap();
+    file.assert();
+    assert_eq!(fs::read(scratch.target()).unwrap(), body);
+    assert!(!scratch.part().exists());
+    assert!(outcome.progress.len() > 1, "{:?}", outcome.progress);
+    assert!(outcome.progress.is_sorted(), "{:?}", outcome.progress);
+    assert_eq!(outcome.progress.last(), Some(&len(&body)));
+}
+
+#[test]
+fn resumes_from_part_when_server_answers_206() {
+    let scratch = Scratch::new("resume");
+    let body = body();
+    fs::write(scratch.part(), &body[..1000]).unwrap();
+    let mut server = Server::new();
+    let file = mock(&mut server, "/file")
+        .match_header("range", "bytes=1000-")
+        .with_status(206)
+        .with_header(
+            "content-range",
+            &format!("bytes 1000-{}/{}", body.len() - 1, body.len()),
+        )
+        .with_body(&body[1000..])
+        .create();
+    let url = url(&server, "/file");
+    let outcome = Get {
+        digest: Some(sha256(&body)),
+        ..get(&url, len(&body))
+    }
+    .run(&scratch.target());
+    outcome.result.unwrap();
+    file.assert();
+    assert_eq!(fs::read(scratch.target()).unwrap(), body);
+    assert_eq!(outcome.progress.first(), Some(&1000));
+    assert!(outcome.progress.is_sorted(), "{:?}", outcome.progress);
+    assert_eq!(outcome.progress.last(), Some(&len(&body)));
+}
+
+#[test]
+fn restarts_from_zero_when_server_ignores_range() {
+    let scratch = Scratch::new("ignored-range");
+    let body = body();
+    fs::write(scratch.part(), vec![0xEE; 1000]).unwrap();
+    let mut server = Server::new();
+    mock(&mut server, "/file")
+        .match_header("range", "bytes=1000-")
+        .with_body(&body)
+        .create();
+    let url = url(&server, "/file");
+    let outcome = Get {
+        digest: Some(sha256(&body)),
+        ..get(&url, len(&body))
+    }
+    .run(&scratch.target());
+    outcome.result.unwrap();
+    assert_eq!(fs::read(scratch.target()).unwrap(), body);
+    assert!(outcome.progress.is_sorted(), "{:?}", outcome.progress);
+}
+
+#[test]
+fn part_larger_than_the_size_restarts_without_range() {
+    let scratch = Scratch::new("part-too-large");
+    fs::write(scratch.part(), [0xEE; 10]).unwrap();
+    let mut server = Server::new();
+    let file = mock(&mut server, "/file")
+        .match_header("range", Matcher::Missing)
+        .with_body("abc")
+        .create();
+    let url = url(&server, "/file");
+    get(&url, 3).run(&scratch.target()).result.unwrap();
+    file.assert();
+    assert_eq!(fs::read(scratch.target()).unwrap(), b"abc");
+}
+
+/// A 206 at the wrong offset or a 416 would fail the same way on every later try, so the `.part` goes and the
+/// download starts again from zero.
+#[test]
+fn refused_or_misplaced_range_restarts_from_zero() {
+    let body = body();
+    let wrong_start = format!("bytes 999-{}/{}", body.len() - 1, body.len());
+    for (test, status, content_range) in [
+        ("misplaced", 206, Some(wrong_start)),
+        ("refused", 416, None),
+    ] {
+        let scratch = Scratch::new(test);
+        fs::write(scratch.part(), &body[..1000]).unwrap();
+        let mut server = Server::new();
+        let mut ranged = mock(&mut server, "/file")
+            .match_header("range", "bytes=1000-")
+            .with_status(status);
+        if let Some(content_range) = &content_range {
+            ranged = ranged
+                .with_header("content-range", content_range)
+                .with_body(&body[999..]);
+        }
+        ranged.create();
+        let whole = mock(&mut server, "/file")
+            .match_header("range", Matcher::Missing)
+            .with_body(&body)
+            .create();
+        let url = url(&server, "/file");
+        let outcome = Get {
+            digest: Some(sha256(&body)),
+            ..get(&url, len(&body))
+        }
+        .run(&scratch.target());
+        outcome.result.unwrap();
+        whole.assert();
+        assert_eq!(fs::read(scratch.target()).unwrap(), body, "{test}");
+        assert!(
+            outcome.progress.is_sorted(),
+            "{test}: {:?}",
+            outcome.progress
+        );
+    }
+}
+
+#[test]
+fn content_range_must_be_exactly_the_one_asked_for() {
+    assert_eq!(
+        check_content_range(Some("bytes 1000-4999/5000"), 1000, 5000),
+        Ok(())
+    );
+    assert_eq!(
+        check_content_range(Some("bytes 1000-4999/6000"), 1000, 5000),
+        Err(size_mismatch(5000, 6000))
+    );
+    for bad in [
+        None,
+        Some("bytes 999-4999/5000"),
+        Some("bytes 1001-4999/5000"),
+        Some("bytes 1000-4998/5000"),
+        Some("bytes 1000-10/5000"),
+        Some("bytes */5000"),
+        Some("bytes 1000-4999"),
+        Some("bytes 1000-4999/*"),
+        Some("items 1000-4999/5000"),
+        Some("bytes +1000-4999/5000"),
+        Some("bytes 1000-+4999/5000"),
+        Some("bytes 1000 -4999/5000"),
+        Some("bytes 1000-4999/5000 "),
+        Some(""),
+    ] {
+        assert_eq!(
+            check_content_range(bad, 1000, 5000),
+            Err(DownloadError::BadRange),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn size_mismatch_deletes_part_and_names_the_check() {
+    let scratch = Scratch::new("size");
+    let body = body();
+    let mut server = Server::new();
+    let sent = body.clone();
+    // Chunked, so no Content-Length warns early: bytes reach the `.part` before the size check fails.
+    mock(&mut server, "/file")
+        .with_chunked_body(move |out| out.write_all(&sent))
+        .create();
+    let url = url(&server, "/file");
+    let error = get(&url, len(&body) - 1)
+        .run(&scratch.target())
+        .result
+        .unwrap_err();
+    assert!(
+        matches!(error, DownloadError::SizeMismatch { .. }),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("size"), "{error}");
+    assert_no_leak(&error);
+    assert!(!scratch.part().exists());
+    assert!(!scratch.target().exists());
+}
+
+#[test]
+fn wrong_total_in_content_range_deletes_part() {
+    let scratch = Scratch::new("wrong-total");
+    fs::write(scratch.part(), [1; 1000]).unwrap();
+    let mut server = Server::new();
+    mock(&mut server, "/file")
+        .with_status(206)
+        .with_header("content-range", "bytes 1000-5999/6000")
+        .with_body([2; 5000])
+        .create();
+    let url = url(&server, "/file");
+    let error = get(&url, 5000).run(&scratch.target()).result.unwrap_err();
+    assert_eq!(error, size_mismatch(5000, 6000));
+    assert!(!scratch.part().exists());
+}
+
+#[test]
+fn hash_mismatch_deletes_part_and_names_the_check() {
+    let scratch = Scratch::new("hash");
+    let body = body();
+    let mut server = Server::new();
+    mock(&mut server, "/file").with_body(&body).create();
+    let url = url(&server, "/file");
+    for digest in [sha256(b"other"), Digest::Sha1([0; 20])] {
+        let error = Get {
+            digest: Some(digest),
+            ..get(&url, len(&body))
+        }
+        .run(&scratch.target())
+        .result
+        .unwrap_err();
+        assert_eq!(error, DownloadError::HashMismatch);
+        assert!(error.to_string().contains("hash"), "{error}");
+        assert_no_leak(&error);
+        assert!(!scratch.part().exists());
+        assert!(!scratch.target().exists());
+    }
+}
+
+#[test]
+fn sha1_digest_is_checked() {
+    let scratch = Scratch::new("sha1");
+    let body = body();
+    let mut server = Server::new();
+    mock(&mut server, "/file").with_body(&body).create();
+    let url = url(&server, "/file");
+    let digest = Digest::Sha1(sha1::Sha1::digest(&body).as_slice().try_into().unwrap());
+    Get {
+        digest: Some(digest),
+        ..get(&url, len(&body))
+    }
+    .run(&scratch.target())
+    .result
+    .unwrap();
+    assert_eq!(fs::read(scratch.target()).unwrap(), body);
+}
+
+#[test]
+fn truncated_body_keeps_part_for_resume() {
+    let scratch = Scratch::new("truncated");
+    let mut response =
+        b"HTTP/1.1 200 OK\r\nContent-Length: 5000\r\nConnection: close\r\n\r\n".to_vec();
+    response.extend_from_slice(&[7; 2000]);
+    let url = raw_server(response);
+    let error = get(&url, 5000).run(&scratch.target()).result.unwrap_err();
+    assert!(matches!(error, DownloadError::Http(_)), "{error:?}");
+    assert_no_leak(&error);
+    assert_eq!(fs::read(scratch.part()).unwrap(), vec![7; 2000]);
+    assert!(!scratch.target().exists());
+}
+
+#[test]
+fn cancel_stops_and_keeps_part() {
+    let scratch = Scratch::new("cancel");
+    let body = body();
+    let mut server = Server::new();
+    mock(&mut server, "/file").with_body(&body).create();
+    let url = url(&server, "/file");
+    let outcome = Get {
+        cancel_at: 1,
+        ..get(&url, len(&body))
+    }
+    .run(&scratch.target());
+    assert_eq!(outcome.result, Err(DownloadError::Cancelled));
+    let kept = fs::metadata(scratch.part()).unwrap().len();
+    assert!(kept > 0 && kept < len(&body), "{kept}");
+    assert!(!scratch.target().exists());
+}
+
+#[test]
+fn cancel_before_a_request_sends_none() {
+    let scratch = Scratch::new("cancel-first");
+    let mut server = Server::new();
+    let any = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    let outcome = Get {
+        cancel_at: 0,
+        ..get(&url, 3)
+    }
+    .run(&scratch.target());
+    assert_eq!(outcome.result, Err(DownloadError::Cancelled));
+    any.assert();
+}
+
+#[test]
+fn redirect_to_same_host_keeps_cookie() {
+    let scratch = Scratch::new("redirect-same");
+    let mut server = Server::new();
+    mock(&mut server, "/start")
+        .with_status(302)
+        .with_header("location", "/file")
+        .create();
+    let file = server
+        .mock("GET", "/file")
+        .match_header("cookie", COOKIE)
+        .with_body("abc")
+        .create();
+    let url = url(&server, "/start");
+    get(&url, 3).run(&scratch.target()).result.unwrap();
+    file.assert();
+}
+
+#[test]
+fn redirect_to_other_host_drops_cookie() {
+    let mut other = Server::new();
+    let other_host = other.host_with_port();
+    let file = other
+        .mock("GET", "/file")
+        .match_header("cookie", Matcher::Missing)
+        .match_header("user-agent", UA)
+        .with_body("abc")
+        .expect(2)
+        .create();
+    for location in [
+        format!("http://{other_host}/file"),
+        format!("//{other_host}/file"),
+    ] {
+        let scratch = Scratch::new("redirect-other");
+        let mut server = Server::new();
+        mock(&mut server, "/start")
+            .with_status(302)
+            .with_header("location", &location)
+            .create();
+        let url = url(&server, "/start");
+        let other_url = other.url();
+        Get {
+            http_origins: vec![&url, &other_url],
+            ..get(&url, 3)
+        }
+        .run(&scratch.target())
+        .result
+        .unwrap();
+    }
+    file.assert();
+}
+
+#[test]
+fn redirect_with_userinfo_is_refused() {
+    let scratch = Scratch::new("redirect-userinfo");
+    let mut other = Server::new();
+    let none = other.mock("GET", Matcher::Any).expect(0).create();
+    let mut server = Server::new();
+    let location = format!(
+        "http://{}@{}/file",
+        server.host_with_port(),
+        other.host_with_port()
+    );
+    mock(&mut server, "/start")
+        .with_status(302)
+        .with_header("location", &location)
+        .create();
+    let url = url(&server, "/start");
+    let other_url = other.url();
+    let error = Get {
+        http_origins: vec![&url, &other_url],
+        ..get(&url, 3)
+    }
+    .run(&scratch.target())
+    .result
+    .unwrap_err();
+    assert_eq!(error, DownloadError::BadResponse);
+    none.assert();
+}
+
+#[test]
+fn redirect_to_plain_http_elsewhere_is_refused() {
+    let scratch = Scratch::new("redirect-http");
+    let mut other = Server::new();
+    let none = other.mock("GET", Matcher::Any).expect(0).create();
+    let mut server = Server::new();
+    mock(&mut server, "/start")
+        .with_status(302)
+        .with_header("location", &format!("{}/file", other.url()))
+        .create();
+    let url = url(&server, "/start");
+    let error = get(&url, 3).run(&scratch.target()).result.unwrap_err();
+    assert_eq!(error, DownloadError::NotHttps);
+    assert_no_leak(&error);
+    none.assert();
+}
+
+#[test]
+fn redirects_stop_after_five() {
+    let scratch = Scratch::new("redirect-loop");
+    let mut server = Server::new();
+    // The first request, then the five redirects ADR-006 allows.
+    let looped = mock(&mut server, "/loop")
+        .with_status(302)
+        .with_header("location", "/loop")
+        .expect(6)
+        .create();
+    let url = url(&server, "/loop");
+    let error = get(&url, 3).run(&scratch.target()).result.unwrap_err();
+    assert_eq!(error, DownloadError::TooManyRedirects);
+    looped.assert();
+}
+
+#[test]
+fn plain_http_is_refused_without_an_override() {
+    let scratch = Scratch::new("https");
+    let mut server = Server::new();
+    let none = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    let error = Get {
+        http_origins: vec![],
+        ..get(&url, 3)
+    }
+    .run(&scratch.target())
+    .result
+    .unwrap_err();
+    assert_eq!(error, DownloadError::NotHttps);
+    assert_no_leak(&error);
+    none.assert();
+}
+
+#[test]
+fn http_override_is_honoured_exactly_in_debug_builds() {
+    assert_eq!(ALLOW_HTTP_OVERRIDE, cfg!(debug_assertions));
+}
+
+#[test]
+fn location_resolves_as_rfc_3986_says() {
+    let base = "https://a.test/dir/file?x=1";
+    for (location, expected) in [
+        ("https://b.test/p?q", "https://b.test/p?q"),
+        ("http://b.test/p", "http://b.test/p"),
+        ("//b.test:8443/p", "https://b.test:8443/p"),
+        ("/p?q=2#frag", "https://a.test/p?q=2"),
+        ("?q=2", "https://a.test/dir/file?q=2"),
+        ("#frag", "https://a.test/dir/file?x=1"),
+        ("other?q", "https://a.test/dir/other?q"),
+    ] {
+        assert_eq!(
+            resolve(base, location).as_deref(),
+            Ok(expected),
+            "{location}"
+        );
+    }
+    for location in [
+        "https://user@b.test/p",
+        "https://a.test@b.test/p",
+        "//user:pw@b.test/p",
+        "https://b test/p",
+        "https://",
+        "https:/p",
+    ] {
+        assert_eq!(
+            resolve(base, location),
+            Err(DownloadError::BadResponse),
+            "{location}"
+        );
+    }
+}
+
+#[test]
+fn too_little_free_space_refuses_before_any_request() {
+    let scratch = Scratch::new("space");
+    fs::write(scratch.part(), [1; 100]).unwrap();
+    let mut server = Server::new();
+    let none = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    let error = Get {
+        free_space: &|_| Ok(899),
+        ..get(&url, 1000)
+    }
+    .run(&scratch.target())
+    .result
+    .unwrap_err();
+    assert_eq!(
+        error,
+        DownloadError::NoSpace {
+            needed: 900,
+            available: 899
+        }
+    );
+    none.assert();
+    assert!(scratch.part().exists());
+}
+
+#[test]
+fn unknown_free_space_refuses_before_any_request() {
+    let scratch = Scratch::new("space-unknown");
+    let mut server = Server::new();
+    let none = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    let error = Get {
+        free_space: &|_| Err(io::Error::other("statfs failed")),
+        ..get(&url, 1000)
+    }
+    .run(&scratch.target())
+    .result
+    .unwrap_err();
+    assert_eq!(error, DownloadError::FreeSpaceUnknown);
+    none.assert();
+}
+
+#[test]
+fn free_space_reads_the_disk() {
+    assert!(free_space(&std::env::temp_dir()).unwrap() > 0);
+}
+
+#[test]
+fn play_digest_prefers_sha256_and_accepts_both_alphabets() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+    let sha256 = [0xFB; 32];
+    let sha1 = [0xFF; 20];
+    let sha1_text = STANDARD.encode(sha1);
+    assert_eq!(
+        Digest::from_play(Some(&URL_SAFE_NO_PAD.encode(sha256)), Some(&sha1_text)),
+        Ok(Digest::Sha256(sha256))
+    );
+    assert_eq!(
+        Digest::from_play(None, Some(&sha1_text)),
+        Ok(Digest::Sha1(sha1))
+    );
+    assert_eq!(
+        Digest::from_play(
+            Some(&STANDARD.encode([1; 20])),
+            Some(&URL_SAFE_NO_PAD.encode(sha1))
+        ),
+        Ok(Digest::Sha1(sha1))
+    );
+}
+
+#[test]
+fn play_digest_without_a_usable_field_says_why_without_the_value() {
+    use base64::Engine as _;
+    let short = base64::engine::general_purpose::STANDARD.encode([0xAB; 16]);
+    let error = Digest::from_play(Some("not base64!"), Some(&short)).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "no usable hash: sha256 field has 11 characters, not base64; \
+         signature field has 24 characters, decodes to 16 bytes"
+    );
+    assert!(!error.to_string().contains(&short));
+    assert_eq!(
+        Digest::from_play(None, None).unwrap_err().to_string(),
+        "no usable hash: sha256 field absent; signature field absent"
+    );
+}

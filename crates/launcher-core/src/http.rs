@@ -4,7 +4,7 @@
 //! URLs and headers, and errors end up in logs and in the UI.
 
 use std::fmt;
-use std::io;
+use std::io::{self, Read};
 use std::time::Duration;
 
 use ureq::Agent;
@@ -34,6 +34,8 @@ impl Default for Http {
 
 impl Http {
     pub fn new() -> Self {
+        // ureq's `trace` log prints full URLs, which carry tokens, so a logger added later must cap `ureq` at
+        // `debug`.
         let agent = Agent::config_builder()
             .user_agent(user_agent())
             .timeout_connect(Some(CONNECT_TIMEOUT))
@@ -60,6 +62,39 @@ impl Http {
             .limit(limit)
             .read_to_vec()
             .map_err(HttpError::from_ureq)
+    }
+
+    /// GETs `url` with `headers` added and returns the response with its body unread. Follows no redirect: a
+    /// 3xx comes back like a 2xx, for the caller to follow. A 4xx or 5xx is an error.
+    pub fn get_stream(&self, url: &str, headers: &[(&str, &str)]) -> Result<Stream, HttpError> {
+        let mut request = self.agent.get(url).config().max_redirects(0).build();
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = request.call().map_err(HttpError::from_ureq)?;
+        Ok(Stream { response })
+    }
+}
+
+/// A response whose body has not been read yet.
+pub struct Stream {
+    response: ureq::http::Response<ureq::Body>,
+}
+
+impl Stream {
+    pub fn status(&self) -> u16 {
+        self.response.status().as_u16()
+    }
+
+    /// The header's value, if present and valid text.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.response.headers().get(name)?.to_str().ok()
+    }
+
+    /// The body, with no length limit. Turn a read error into an [`HttpError`] with [`HttpError::from_io`]
+    /// rather than showing it.
+    pub fn body(&mut self) -> impl Read + '_ {
+        self.response.body_mut().as_reader()
     }
 }
 
@@ -89,12 +124,20 @@ impl HttpError {
             ureq::Error::Tls(_) | ureq::Error::Pem(_) | ureq::Error::Rustls(_) => Self::Tls,
             ureq::Error::BodyExceedsLimit(_) => Self::TooLarge,
             ureq::Error::BadUri(_) => Self::InvalidUrl,
-            ureq::Error::Io(io) => match io.kind() {
+            ureq::Error::Io(io) => Self::from_io(io),
+            _ => Self::Other,
+        }
+    }
+
+    /// Classifies an error from reading a [`Stream`] body, dropping its text.
+    pub fn from_io(error: io::Error) -> Self {
+        match error.downcast::<ureq::Error>() {
+            Ok(inner) => Self::from_ureq(inner),
+            Err(error) => match error.kind() {
                 io::ErrorKind::TimedOut => Self::Timeout,
                 io::ErrorKind::ConnectionRefused => Self::Connect,
                 kind => Self::Io(kind),
             },
-            _ => Self::Other,
         }
     }
 }
@@ -173,6 +216,23 @@ mod tests {
             .get_bytes(&format!("{}/file", server.url()), 4)
             .unwrap_err();
         assert_eq!(error, HttpError::TooLarge);
+    }
+
+    #[test]
+    fn get_stream_sends_headers_and_returns_a_redirect_unfollowed() {
+        let mut server = mockito::Server::new();
+        let mock = server
+            .mock("GET", "/file")
+            .match_header("cookie", "a=b")
+            .with_status(302)
+            .with_header("location", "/elsewhere")
+            .create();
+        let stream = Http::new()
+            .get_stream(&format!("{}/file", server.url()), &[("cookie", "a=b")])
+            .unwrap();
+        assert_eq!(stream.status(), 302);
+        assert_eq!(stream.header("location"), Some("/elsewhere"));
+        mock.assert();
     }
 
     #[test]
