@@ -3,7 +3,7 @@ id: T-005
 title: Show the downloadable game versions in the app
 milestone: M3a
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-004]
 e2e: false
 paths:

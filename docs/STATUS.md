@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-003 (50c334d)
-In progress: S-6, T-004
+Last merged: T-004 (a343201)
+In progress: S-6, T-005
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -35,8 +35,8 @@ page load by an agent allowed for S-7 (no account, nothing typed); developer-onl
 | S-7 | Record how a Tauri webview gets Google's oauth_token cookie (ADR-007) | docs | todo |
 | T-002 | List upstream's arm64 game versions from the CLI | backend | done |
 | T-003 | Show only game versions that run on this Mac by default | backend | done |
-| T-004 | Expose the remote version list as a Tauri command | backend | in_progress |
-| T-005 | Show the downloadable game versions in the app | ui | todo |
+| T-004 | Expose the remote version list as a Tauri command | backend | done |
+| T-005 | Show the downloadable game versions in the app | ui | in_progress |
 | T-006 | Read package and version from an APK's binary manifest | backend | todo |
 | T-007 | Extract base and split APKs into a game version folder | backend | todo |
 | T-008 | Download a file with progress, resume and integrity checks | backend | todo |
