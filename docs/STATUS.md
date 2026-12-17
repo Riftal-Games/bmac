@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-006 (84b0c92)
-In progress: S-7, T-007
+Last merged: S-7 (0ef7fec)
+In progress: T-007
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -35,7 +35,7 @@ blocks the window at T-023, stop and ask.
 | id | title | area | status |
 |---|---|---|---|
 | S-6 | Choose crates and record the Play protocol for a Rust Google Play client (ADR-006) | docs | done (ADR-006) |
-| S-7 | Record how a Tauri webview gets Google's oauth_token cookie (ADR-007) | docs | in_progress |
+| S-7 | Record how a Tauri webview gets Google's oauth_token cookie (ADR-007) | docs | done (ADR-007) |
 | T-002 | List upstream's arm64 game versions from the CLI | backend | done |
 | T-003 | Show only game versions that run on this Mac by default | backend | done |
 | T-004 | Expose the remote version list as a Tauri command | backend | done |
