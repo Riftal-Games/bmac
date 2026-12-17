@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { appVersion } from "./ipc/app";
 
 export type VersionState =
@@ -6,8 +6,9 @@ export type VersionState =
   | { status: "ready"; version: string }
   | { status: "error"; message: string };
 
-export function useAppVersion(): VersionState {
+export function useAppVersion(): { state: VersionState; retry: () => void } {
   const [state, setState] = useState<VersionState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -22,7 +23,12 @@ export function useAppVersion(): VersionState {
     return () => {
       cancelled = true;
     };
+  }, [attempt]);
+
+  const retry = useCallback(() => {
+    setState({ status: "loading" });
+    setAttempt((n) => n + 1);
   }, []);
 
-  return state;
+  return { state, retry };
 }
