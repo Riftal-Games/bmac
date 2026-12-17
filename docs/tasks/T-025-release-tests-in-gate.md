@@ -8,6 +8,7 @@ depends_on: []
 e2e: false
 paths:
   - scripts/gate.sh
+  - crates/launcher-core/src/download/tests.rs
 ---
 
 ## Goal

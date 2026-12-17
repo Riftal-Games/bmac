@@ -3,7 +3,7 @@ id: T-012
 title: Check the device in with Google
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-010, T-011]
 e2e: false
 paths:
@@ -37,6 +37,9 @@ paths:
 - uploadDeviceConfig and toc (T-013).
 
 ## Context
+- From T-011: `google::device::checkin_request()` builds the profile part; this task adds `version` [14] = 3,
+  `fragment` [20] = 0, `checkin.lastCheckinMsec`, the event, account cookies and the returned ids, and must keep
+  `checkin_request_sends_no_device_ids` passing (update its exact field set only for fields this task adds).
 - From T-010: the service-token request (R2) needs the account e-mail, but `keychain::Key` holds only
   `AccountToken`. Add the e-mail (and the other ADR-006 values check-in produces) as Keychain keys here; sign-out
   must cover them. `http.rs` sends gzip bodies already compressed, so compress here (flate2 is already in the lock).

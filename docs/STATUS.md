@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-010 (8e44b89)
-In progress: T-011, T-025
+Last merged: T-011 (baa97f0)
+In progress: T-025, T-012
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -45,8 +45,8 @@ blocks the window at T-023, stop and ask.
 | T-008 | Download a file with progress, resume and integrity checks | backend | done |
 | T-009 | Keep Google tokens only in the macOS Keychain | backend | done |
 | T-010 | Exchange a Google sign-in token for a stored account token | backend | done |
-| T-011 | Build the Android device profile bmac presents to Google Play | backend | in_progress |
-| T-012 | Check the device in with Google | backend | todo |
+| T-011 | Build the Android device profile bmac presents to Google Play | backend | done |
+| T-012 | Check the device in with Google | backend | in_progress |
 | T-013 | Read whether Google Play asks for terms acceptance | backend | todo |
 | T-014 | Accept Google Play terms only after an explicit user step | backend | todo |
 | T-015 | Ask Google Play for the download plan of a game version | backend | todo |
@@ -82,7 +82,8 @@ Decisions waiting on Nasir, by ADR:
 - ADR-003: a manual sign-in so an agent can list the files XAL writes (Keychain-only tokens need a core patch);
   ship a bmac `mcpelauncher-webview` helper (A) or use the client's stdin/stdout mode (B).
 - ADR-005: launcher licence; distribution (source-only, signed launcher, full app); Apple Developer account; FMOD;
-  JIT entitlements; plus the other questions listed in the ADR.
+  JIT entitlements; plus the other questions listed in the ADR. New crates since ADR-006 to include in the licence
+  review: prost-derive (Apache-2.0), itertools and either (MIT OR Apache-2.0), all via T-011.
 
 Follow-ups logged: bmac-core's .gitmodules uses relative URLs, so cloning the fork fails; fix in scripts/fetch-core.sh
 (rewrite submodule URLs to minecraft-linux after init, keeping the fork identical to upstream) as M1's first task;
