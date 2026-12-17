@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-009 (7ea728d)
-In progress: T-010
+Last merged: T-010 (8e44b89)
+In progress: T-011, T-025
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -44,8 +44,8 @@ blocks the window at T-023, stop and ask.
 | T-007 | Extract base and split APKs into a game version folder | backend | done |
 | T-008 | Download a file with progress, resume and integrity checks | backend | done |
 | T-009 | Keep Google tokens only in the macOS Keychain | backend | done |
-| T-010 | Exchange a Google sign-in token for a stored account token | backend | in_progress |
-| T-011 | Build the Android device profile bmac presents to Google Play | backend | todo |
+| T-010 | Exchange a Google sign-in token for a stored account token | backend | done |
+| T-011 | Build the Android device profile bmac presents to Google Play | backend | in_progress |
 | T-012 | Check the device in with Google | backend | todo |
 | T-013 | Read whether Google Play asks for terms acceptance | backend | todo |
 | T-014 | Accept Google Play terms only after an explicit user step | backend | todo |
@@ -59,6 +59,7 @@ blocks the window at T-023, stop and ask.
 | T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | todo |
 | T-023 | Record Nasir's manual Google Play download check | docs | todo |
 | T-024 | Sign dev builds with a local identity when one is configured | infra | done |
+| T-025 | Run the release-only tests in the full gate | infra | in_progress |
 
 ## Notes
 - Bootstrap done 2026-12-17. `just gate-full` passes on main; the task loop ran end to end once (T-001).

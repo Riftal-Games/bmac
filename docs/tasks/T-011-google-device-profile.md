@@ -3,7 +3,7 @@ id: T-011
 title: Build the Android device profile bmac presents to Google Play
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [S-6, T-009]
 e2e: false
 paths:

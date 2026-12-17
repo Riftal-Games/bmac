@@ -3,7 +3,7 @@ id: T-010
 title: Exchange a Google sign-in token for a stored account token
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [T-009]
 e2e: false
 paths:
@@ -23,15 +23,15 @@ auth endpoint, stores it in the token store (T-009), and fetches short-lived ser
 from it. `bmac google sign-in --oauth-token-stdin` runs the exchange with the token read from stdin.
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core google::auth` passes against `mockito` with fixture response bodies: success
+- [x] `cargo test -p launcher-core google::auth` passes against `mockito` with fixture response bodies: success
       (`Token`, `Email`, `Auth`), `Error=BadAuthentication`, `Error=MissingDroidguard`, missing `Token`, HTTP 403
-- [ ] A test asserts the request form fields and headers (from ADR-006) and that the fixture token appears in no
+- [x] A test asserts the request form fields and headers (from ADR-006) and that the fixture token appears in no
       error text, `Debug` output or return value other than the redacting type from T-009
-- [ ] The CLI reads the token from stdin only (never argv or env) and prints `signed in as <e-mail>` or the error
+- [x] The CLI reads the token from stdin only (never argv or env) and prints `signed in as <e-mail>` or the error
       kind; a `bmac` binary test with `BMAC_GOOGLE_BASE_URL` and `BMAC_TOKEN_STORE=memory` covers both
-- [ ] Service tokens are kept in memory for the process only, with their expiry; a test shows a cached token is
+- [x] Service tokens are kept in memory for the process only, with their expiry; a test shows a cached token is
       reused before expiry and refetched after
-- [ ] `scripts/gate.sh fast` passes
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - The sign-in window (T-017). Device check-in (T-012). Password sign-in (upstream's `Email`/`Passwd` path):
@@ -50,3 +50,14 @@ from it. `bmac google sign-in --oauth-token-stdin` runs the exchange with the to
 - Hard rule 2: agents never type a real token into this command. Only Nasir may, in T-023.
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `google::auth` exchange (R1) and service tokens (R2, memory cache, Expires
+  capped at 14 days); `http.rs` gains `post` (form or bytes, per-request headers and user agent, no redirects,
+  https only unless a debug-only opt-in, 2xx/4xx body up to 64 KiB); debug-only `BMAC_GOOGLE_BASE_URL`;
+  `bmac google sign-in --oauth-token-stdin`. Prints "signed in as <e-mail>" as the acceptance asks.
+- 2026-12-17 reviewer: FAIL (round 1): clap echoed a token passed on the command line. Fixed with a fixed message;
+  plus release-only tests, redacted `Account` Debug, exact R2 body check.
+- 2026-12-17 re-review: PASS, 27 of 27 mutations caught (ALLOW_HTTP=true only by a release run, see T-025).
+- 2026-12-17 merged as 8e44b89 via task-finish (rebase, full gate PASS, squash, push).
+- Follow-ups: `Key::Email` in T-012; `bmac google status <tok>` still echoes via clap (not a token command).
