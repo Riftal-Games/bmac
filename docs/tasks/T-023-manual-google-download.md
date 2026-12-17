@@ -43,6 +43,9 @@ then records what Nasir reports. This is the only task in M3a that contacts Goog
   undo: `bmac google sign-out`, then remove the "Android" device from the Google account's device list if wanted.
 - Known upstream failures to watch for: "MissingDroidGuard" and accounts needing a parent's approval
   (ADR-002 option C, `[wiki] /troubleshooting/`). If one happens, record it and stop; do not retry in a loop.
+- From T-020: if Google asks for terms, record whether its `tosContent` is HTML, plain text or mixed (shape only,
+  not the text), and whether the screen showed every word. If words were lost, add a follow-up for a "show the exact
+  text Google sent" view before accepting.
 - No personal paths, e-mails or machine names in the recorded output (CLAUDE.md).
 
 ## Log

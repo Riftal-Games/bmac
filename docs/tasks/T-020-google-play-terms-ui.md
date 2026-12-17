@@ -3,7 +3,7 @@ id: T-020
 title: Ask the user to accept Google Play's terms with an explicit click
 milestone: M3a
 area: ui
-status: in_progress
+status: done
 depends_on: [T-018, T-019]
 e2e: false
 paths:
@@ -16,13 +16,13 @@ Google Play Terms of Service before you can download", the text Google sent, and
 Only a click on Accept calls `google_accept_terms`.
 
 ## Acceptance
-- [ ] `pnpm -C ui test --run` passes, with tests that: Accept calls `google_accept_terms` exactly once; Not now,
+- [x] `pnpm -C ui test --run` passes, with tests that: Accept calls `google_accept_terms` exactly once; Not now,
       Escape and closing the screen call it zero times; `not_required` skips the screen
-- [ ] No checkbox is pre-ticked and there is no marketing e-mail option (bmac always sends `toscme=false`)
-- [ ] Google's `content` is rendered as text or sanitised markup with no script, style or remote image (test with a
+- [x] No checkbox is pre-ticked and there is no marketing e-mail option (bmac always sends `toscme=false`)
+- [x] Google's `content` is rendered as text or sanitised markup with no script, style or remote image (test with a
       fixture containing `<script>` and `<img src=https://...>`)
-- [ ] Download stays disabled while terms are required (test)
-- [ ] `scripts/gate.sh fast` passes
+- [x] Download stays disabled while terms are required (test)
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - Download progress (T-021).
@@ -42,3 +42,15 @@ Only a click on Accept calls `google_accept_terms`.
 - `tosContent` may be HTML from Google (S-6 / ADR-006 records what it looks like).
 
 ## Log
+- 2026-12-17 ui-builder: `PlayTerms` dialog, `useGoogleTerms` (`termsRequired`, `ready`), `termsText` (DOMParser into
+  an inert document, text only), IPC wrappers `googleSetup` / `googleAcceptTerms(shown)`. Focus opens on the terms
+  text, not Accept.
+- 2026-12-17 reviewer: PASS; every auto-accept mutation caught. Main-session decisions from the review: content
+  counts as HTML only if it holds a known element, else shown exactly as sent; in HTML only script and style are
+  dropped; nothing visible → Accept disabled and `accept()` sends nothing ("bmac couldn't show Google's terms, so
+  they can't be accepted here."). Re-review PASS.
+- Known edge case, checked at T-023: HTML terms whose prose mentions a known tag literally (`press the <b> key`)
+  lose that word; `<pre>` line breaks and `img` alt text are not shown. Fix if real content needs it: a "show the
+  exact text Google sent" view.
+- Size: about 1,300 lines (about half tests) against the 400-line rule.
+- 2026-12-17 merged as 00f16c7 via task-finish (rebase, full gate with E2E PASS, squash, push).
