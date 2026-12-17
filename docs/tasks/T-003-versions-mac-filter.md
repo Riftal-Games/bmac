@@ -3,7 +3,7 @@ id: T-003
 title: Show only game versions that run on this Mac by default
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-002]
 e2e: false
 paths:

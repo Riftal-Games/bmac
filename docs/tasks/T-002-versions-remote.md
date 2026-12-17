@@ -3,7 +3,7 @@ id: T-002
 title: List upstream's arm64 game versions from the CLI
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -25,14 +25,14 @@ paths:
 (name, version code, beta flag). This is the thinnest end-to-end slice of M3a: network, parsing and CLI, no sign-in.
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core versiondb::` passes, with parser tests for 3- and 4-element entries, an empty
+- [x] `cargo test -p launcher-core versiondb::` passes, with parser tests for 3- and 4-element entries, an empty
       list, a malformed entry (error names the index, not the body) and a non-200 response from a `mockito` server
-- [ ] `cargo test -p launcher-cli` passes, including a test that runs the `bmac` binary with `BMAC_VERSIONDB_URL`
+- [x] `cargo test -p launcher-cli` passes, including a test that runs the `bmac` binary with `BMAC_VERSIONDB_URL`
       pointed at a `mockito` server and checks the printed lines
-- [ ] `cargo run -p launcher-cli -- versions remote | tail -3` prints three real versions (paste the output)
-- [ ] `cargo run -p launcher-cli -- versions remote --json | head -c 200` prints a JSON array of
+- [x] `cargo run -p launcher-cli -- versions remote | tail -3` prints three real versions (paste the output)
+- [x] `cargo run -p launcher-cli -- versions remote --json | head -c 200` prints a JSON array of
       `{ "name", "code", "beta" }` objects
-- [ ] `scripts/gate.sh fast` passes
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - Filtering to versions that run on this Mac (T-003). Caching or an embedded fallback copy of the list.
@@ -54,3 +54,14 @@ paths:
 - CLI subcommand group: `versions` (keep the existing `version` command).
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `bmac versions remote [--json]` over a shared ureq client (`http.rs`, errors
+  carry no URL, headers or body; 4 MiB and 60 s caps for small fetches). `BMAC_VERSIONDB_URL` applies only in debug
+  builds. Tests use mockito only.
+- 2026-12-17 security review (automated): version names reached the terminal unchecked. Fixed: names must match
+  `[0-9A-Za-z][0-9A-Za-z.+-]{0,63}`; one bad name fails the whole list (all 414 real names pass).
+- 2026-12-17 reviewer: PASS. Two fixes applied: the override rule is a parameter so debug tests cover both cases;
+  `RemoteVersion` fields are private, so every instance passed the name check.
+- 2026-12-17 merged as 5e94932 via task-finish (rebase, full gate PASS, squash, push).
+- Follow-ups: CA roots (bundled webpki-roots, CDLA-Permissive-2.0) and proxy policy go to S-6 / ADR-006.
