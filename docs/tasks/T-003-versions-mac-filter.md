@@ -3,7 +3,7 @@ id: T-003
 title: Show only game versions that run on this Mac by default
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [T-002]
 e2e: false
 paths:
@@ -19,13 +19,13 @@ paths:
 (1.19.70 to 1.21.73), newest first. `--all` shows everything, with betas and out-of-range versions marked.
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core compat::` passes, with tests for version-name ordering (`1.21.72.01` vs
+- [x] `cargo test -p launcher-core compat::` passes, with tests for version-name ordering (`1.21.72.01` vs
       `1.21.80.3`, `1.20.70.06`), the two range bounds, a beta inside the range, and a name that does not parse
-- [ ] `cargo run -p launcher-cli -- versions remote | head -1` prints `1.21.72.01` (paste the output)
-- [ ] `cargo run -p launcher-cli -- versions remote --all | grep -c beta` is greater than 0, and those lines are
+- [x] `cargo run -p launcher-cli -- versions remote | head -1` prints `1.21.72.01` (paste the output)
+- [x] `cargo run -p launcher-cli -- versions remote --all | grep -c beta` is greater than 0, and those lines are
       marked as beta and outside the supported range where they are
-- [ ] `--json` output gains `"runs_on_this_mac": true|false`
-- [ ] `scripts/gate.sh fast` passes
+- [x] `--json` output gains `"runs_on_this_mac": true|false`
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - Any check of a downloaded folder (M1 registry). The 1.26.x MoltenVK path: it waits on S-1 / ADR-001.
@@ -40,3 +40,10 @@ paths:
 - Nasir chose an older game version for S-1 on 2026-12-17 (docs/STATUS.md).
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `compat.rs` holds the macOS arm64 range 1.19.70 to 1.21.73 (ADR-001) and
+  numeric version ordering. `bmac versions remote` shows in-range releases newest first (48 today); `--all` shows
+  every version with a 4th column `in-range`/`out-of-range`; JSON gains `runs_on_this_mac` (true for in-range betas).
+- 2026-12-17 reviewer: PASS. 21 of 22 mutations caught (the survivor changes nothing). One stale comment fixed.
+- 2026-12-17 merged as 50c334d via task-finish (rebase, full gate PASS, squash, push).

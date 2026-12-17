@@ -3,7 +3,7 @@ id: T-004
 title: Expose the remote version list as a Tauri command
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-003]
 e2e: false
 paths:
