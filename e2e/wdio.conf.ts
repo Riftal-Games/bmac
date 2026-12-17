@@ -23,10 +23,13 @@ export const config: WebdriverIO.Config = {
   logLevel: "warn",
   outputDir: path.join(root, "e2e/logs"),
   mochaOpts: { ui: "bdd", timeout: 60_000 },
+  // WebDriver screenshots need no macOS Screen Recording permission, unlike `screencapture`.
+  // Failures are always captured; BMAC_SCREENSHOTS=1 captures every test, for UI evidence.
   afterTest: async (test, _context, { passed }) => {
-    if (!passed) {
+    if (!passed || process.env.BMAC_SCREENSHOTS === "1") {
       const name = test.title.replace(/[^a-z0-9]+/gi, "-");
-      await browser.saveScreenshot(path.join(root, `e2e/screenshots/${name}.png`));
+      const prefix = passed ? "" : "FAILED-";
+      await browser.saveScreenshot(path.join(root, `e2e/screenshots/${prefix}${name}.png`));
     }
   },
 };

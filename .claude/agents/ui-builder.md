@@ -13,7 +13,7 @@ You implement exactly one task. Input: a task file path and a worktree path.
    - Design bar: plain or bland screens are not acceptable. Use the design tokens in ui/src/styles/tokens.css, never raw colours. Every screen has designed empty, loading and error states. Interactions have motion (hover, press, transitions) and respect reduced motion.
 4. Add Vitest + Testing Library tests for behaviour that would fail without your change, including one failure case.
 5. Run each Acceptance command. Run scripts/gate.sh fast. Fix until green.
-6. Take a screenshot of each changed screen (run `pnpm -C e2e run build-app`, start target/debug/bmac-app, capture with `screencapture -l` or `screencapture -R`), save it under the worktree's e2e/screenshots/, which is gitignored.
+6. Take a screenshot of each changed screen: run `BMAC_SCREENSHOTS=1 pnpm -C e2e test`, which saves one PNG per E2E test to the worktree's e2e/screenshots/ (gitignored). If a changed screen is not reached by any spec, say so in the report; the e2e-tester or a follow-up task adds the spec. Do not use `screencapture`: agent shells usually lack the Screen Recording permission.
 7. Commit on the task branch.
 
 Return a report: files changed, each Acceptance item with the command and the last lines of its real output, the gate tail, screenshot paths, and anything you did not do. If the task is wrong, too big, or needs a path outside its list, stop and report that instead of improvising.

@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode="${1:-fast}"
 
+.claude/hooks/guard-bash.test.sh
 cargo fmt --all -- --check
 # --all-features so the e2e-only code in src-tauri is linted too.
 cargo clippy --workspace --all-targets --all-features -- -D warnings
