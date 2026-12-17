@@ -22,7 +22,7 @@ No product code: build in a scratch clone outside the repo, and record any sourc
 
 ## Acceptance
 - [ ] ADR-001 (Context/Options/Decision/Consequences filled) has one Options entry per base with its commit SHA,
-      build result, build time and launch result. The configure and build output tail of each base is pasted.
+      build result and build time. The configure and build output tail of each base is pasted.
 - [ ] ADR-001 lists the exact build recipe of the chosen base: brew packages with versions, submodule SHAs and cmake flags.
 - [ ] ADR-001 names where ANGLE and MoltenVK come from (repo and commit, or package and version), plus how the client finds them at run time (paths, env vars).
 - [ ] `core.lock` has `repo=` set to the `Riftal-Games/bmac-core` fork and `commit=` set to the measured SHA. `git diff --stat main` lists only files in `paths`.

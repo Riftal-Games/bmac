@@ -79,4 +79,6 @@ Decisions waiting on Nasir, by ADR:
 - ADR-005: launcher licence; distribution (source-only, signed launcher, full app); Apple Developer account; FMOD;
   JIT entitlements; plus the other questions listed in the ADR.
 
-Follow-ups logged: docs/upstream/licenses.md misses x-signin-ui-qt's MIT LICENSE.org; ADR-005 predates ADR-002.
+Follow-ups logged: bmac-core's .gitmodules uses relative URLs, so cloning the fork fails; fix in scripts/fetch-core.sh
+(rewrite submodule URLs to minecraft-linux after init, keeping the fork identical to upstream) as M1's first task;
+S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses.md misses x-signin-ui-qt's MIT LICENSE.org; ADR-005 predates ADR-002.
