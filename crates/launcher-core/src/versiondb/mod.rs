@@ -9,6 +9,7 @@ use std::fmt;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::compat;
 use crate::endpoints::Endpoints;
 use crate::http::{Http, HttpError};
 
@@ -30,6 +31,7 @@ const MAX_NAME_LEN: usize = 64;
 ///     code: 1,
 ///     beta: false,
 ///     roll_forward_to: None,
+///     runs_on_this_mac: true,
 /// };
 /// ```
 ///
@@ -44,6 +46,7 @@ pub struct RemoteVersion {
     beta: bool,
     #[serde(skip_serializing)]
     roll_forward_to: Option<u64>,
+    runs_on_this_mac: bool,
 }
 
 impl RemoteVersion {
@@ -57,6 +60,7 @@ impl RemoteVersion {
             code,
             beta,
             roll_forward_to: None,
+            runs_on_this_mac: compat::runs_on_this_mac(name),
         })
     }
 
@@ -70,6 +74,12 @@ impl RemoteVersion {
 
     pub fn beta(&self) -> bool {
         self.beta
+    }
+
+    /// Whether the name is inside the range upstream supports on macOS arm64 ([`compat::MACOS_ARM64`]).
+    /// Says nothing about betas, which also need the account to be in the Play beta programme.
+    pub fn runs_on_this_mac(&self) -> bool {
+        self.runs_on_this_mac
     }
 
     /// Highest version code of the roll-forward range starting at `code`, when the entry has one.

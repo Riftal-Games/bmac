@@ -1,5 +1,6 @@
 //! All launcher logic. No Tauri imports: everything here is reachable from the `bmac` CLI.
 
+pub mod compat;
 pub mod endpoints;
 pub mod http;
 pub mod versiondb;

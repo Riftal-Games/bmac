@@ -2,6 +2,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::Endpoints;
 use launcher_core::http::Http;
 use launcher_core::versiondb::{self, RemoteVersion};
@@ -24,11 +25,16 @@ enum Command {
 
 #[derive(Subcommand)]
 enum VersionsCommand {
-    /// List the arm64 game versions in upstream's versiondb: name, version code, beta or release.
+    /// List the game versions in upstream's arm64 versiondb, newest first: name, version code, beta or
+    /// release, and in-range or out-of-range for the game versions upstream supports on macOS arm64.
+    /// Without --all, only releases in that range.
     Remote {
-        /// Print a JSON array of {"name", "code", "beta"} objects instead of lines.
+        /// Print a JSON array of {"name", "code", "beta", "runs_on_this_mac"} objects instead of lines.
         #[arg(long)]
         json: bool,
+        /// List betas and versions outside the supported range too.
+        #[arg(long)]
+        all: bool,
     },
 }
 
@@ -39,18 +45,28 @@ fn main() -> ExitCode {
             println!("{}", launcher_core::app_version());
             ExitCode::SUCCESS
         }
-        Command::Versions(VersionsCommand::Remote { json }) => versions_remote(json),
+        Command::Versions(VersionsCommand::Remote { json, all }) => {
+            let selection = if all {
+                Selection::All
+            } else {
+                Selection::ReleasesForThisMac
+            };
+            versions_remote(json, selection)
+        }
     }
 }
 
-fn versions_remote(json: bool) -> ExitCode {
+fn versions_remote(json: bool, selection: Selection) -> ExitCode {
     let versions = match versiondb::fetch_remote(&Http::new(), &Endpoints::from_env()) {
-        Ok(versions) => versions,
+        Ok(versions) => compat::select(versions, selection),
         Err(error) => {
             eprintln!("bmac: {error}");
             return ExitCode::FAILURE;
         }
     };
+    if versions.is_empty() && selection == Selection::ReleasesForThisMac {
+        eprintln!("bmac: no release in the list runs on this Mac; --all lists every version");
+    }
     let text = if json {
         match serde_json::to_string(&versions) {
             Ok(text) => text + "\n",
@@ -67,7 +83,16 @@ fn versions_remote(json: bool) -> ExitCode {
 
 fn version_line(version: &RemoteVersion) -> String {
     let channel = if version.beta() { "beta" } else { "release" };
-    format!("{}\t{}\t{channel}\n", version.name(), version.code())
+    let range = if version.runs_on_this_mac() {
+        "in-range"
+    } else {
+        "out-of-range"
+    };
+    format!(
+        "{}\t{}\t{channel}\t{range}\n",
+        version.name(),
+        version.code()
+    )
 }
 
 /// Writes to stdout, treating a reader that stops early (`| head`) as success rather than a panic.

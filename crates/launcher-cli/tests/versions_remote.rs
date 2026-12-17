@@ -6,9 +6,11 @@
 
 use std::process::{Command, Output};
 
-// Hand-written list in the upstream format. Not copied from the versiondb repo.
-const LIST: &str =
-    r#"[[900000101,"1.0.1.1",0],[900000202,"1.0.2.2",1],[900000303,"1.0.3.3",0,900000399]]"#;
+// Hand-written list in the upstream format, in file order (oldest first). Not copied from the versiondb repo.
+const LIST: &str = concat!(
+    r#"[[971906301,"1.19.63.01",0],[972107003,"1.21.70.03",0],[972107020,"1.21.70.20",1],"#,
+    r#"[972107201,"1.21.72.01",0],[972108003,"1.21.80.3",0,972108099],[972108020,"1.21.80.20",1]]"#,
+);
 const LIST_PATH: &str = "/versions.arm64-v8a.json.min";
 
 fn bmac(server: &mockito::Server, args: &[&str]) -> Output {
@@ -24,20 +26,39 @@ fn stdout(output: &Output) -> String {
 }
 
 #[test]
-fn versions_remote_prints_one_line_per_version() {
+fn versions_remote_prints_only_releases_that_run_on_this_mac_newest_first() {
     let mut server = mockito::Server::new();
     let mock = server.mock("GET", LIST_PATH).with_body(LIST).create();
     let output = bmac(&server, &["versions", "remote"]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         stdout(&output),
-        "1.0.1.1\t900000101\trelease\n1.0.2.2\t900000202\tbeta\n1.0.3.3\t900000303\trelease\n"
+        "1.21.72.01\t972107201\trelease\tin-range\n1.21.70.03\t972107003\trelease\tin-range\n"
     );
     mock.assert();
 }
 
 #[test]
-fn versions_remote_json_prints_name_code_beta_objects() {
+fn versions_remote_all_marks_betas_and_versions_outside_the_range() {
+    let mut server = mockito::Server::new();
+    server.mock("GET", LIST_PATH).with_body(LIST).create();
+    let output = bmac(&server, &["versions", "remote", "--all"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        stdout(&output),
+        concat!(
+            "1.21.80.20\t972108020\tbeta\tout-of-range\n",
+            "1.21.80.3\t972108003\trelease\tout-of-range\n",
+            "1.21.72.01\t972107201\trelease\tin-range\n",
+            "1.21.70.20\t972107020\tbeta\tin-range\n",
+            "1.21.70.03\t972107003\trelease\tin-range\n",
+            "1.19.63.01\t971906301\trelease\tout-of-range\n",
+        )
+    );
+}
+
+#[test]
+fn versions_remote_json_prints_releases_that_run_on_this_mac() {
     let mut server = mockito::Server::new();
     server.mock("GET", LIST_PATH).with_body(LIST).create();
     let output = bmac(&server, &["versions", "remote", "--json"]);
@@ -46,11 +67,44 @@ fn versions_remote_json_prints_name_code_beta_objects() {
     assert_eq!(
         printed,
         serde_json::json!([
-            { "name": "1.0.1.1", "code": 900000101, "beta": false },
-            { "name": "1.0.2.2", "code": 900000202, "beta": true },
-            { "name": "1.0.3.3", "code": 900000303, "beta": false },
+            { "name": "1.21.72.01", "code": 972107201, "beta": false, "runs_on_this_mac": true },
+            { "name": "1.21.70.03", "code": 972107003, "beta": false, "runs_on_this_mac": true },
         ])
     );
+}
+
+#[test]
+fn versions_remote_json_all_prints_every_version_with_runs_on_this_mac() {
+    let mut server = mockito::Server::new();
+    server.mock("GET", LIST_PATH).with_body(LIST).create();
+    let output = bmac(&server, &["versions", "remote", "--json", "--all"]);
+    assert!(output.status.success(), "{output:?}");
+    let printed: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(
+        printed,
+        serde_json::json!([
+            { "name": "1.21.80.20", "code": 972108020, "beta": true, "runs_on_this_mac": false },
+            { "name": "1.21.80.3", "code": 972108003, "beta": false, "runs_on_this_mac": false },
+            { "name": "1.21.72.01", "code": 972107201, "beta": false, "runs_on_this_mac": true },
+            { "name": "1.21.70.20", "code": 972107020, "beta": true, "runs_on_this_mac": true },
+            { "name": "1.21.70.03", "code": 972107003, "beta": false, "runs_on_this_mac": true },
+            { "name": "1.19.63.01", "code": 971906301, "beta": false, "runs_on_this_mac": false },
+        ])
+    );
+}
+
+#[test]
+fn versions_remote_with_no_release_for_this_mac_prints_nothing_and_points_to_all() {
+    let mut server = mockito::Server::new();
+    server
+        .mock("GET", LIST_PATH)
+        .with_body(r#"[[972107020,"1.21.70.20",1],[972108003,"1.21.80.3",0]]"#)
+        .create();
+    let output = bmac(&server, &["versions", "remote"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("--all"), "{stderr}");
 }
 
 #[test]
@@ -91,6 +145,7 @@ fn versions_remote_fails_on_name_with_terminal_escape_without_printing_it() {
     for args in [
         &["versions", "remote"][..],
         &["versions", "remote", "--json"],
+        &["versions", "remote", "--all"],
     ] {
         let output = bmac(&server, args);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
