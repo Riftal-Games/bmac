@@ -3,7 +3,7 @@ id: T-008
 title: Download a file with progress, resume and integrity checks
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-002, S-6]
 e2e: false
 paths:

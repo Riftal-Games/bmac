@@ -3,7 +3,7 @@ id: T-007
 title: Extract base and split APKs into a game version folder
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [T-006]
 e2e: false
 paths:
@@ -18,14 +18,14 @@ paths:
 `mcpelauncher-client -dg` expects, atomically, and refuses inputs that would give a broken or unsafe folder.
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core extract` passes against APKs from `apk::fixture` (T-006), covering: the mapping table below, the
+- [x] `cargo test -p launcher-core extract` passes against APKs from `apk::fixture` (T-006), covering: the mapping table below, the
       manifest taken from the base APK only, mixed package or versionCode refused, a package outside the three
       allowed ones refused, a missing `lib/arm64-v8a/libminecraftpe.so` refused
-- [ ] A zip entry with `..`, an absolute path or a symlink is refused (zip-slip test), and nothing is written outside
+- [x] A zip entry with `..`, an absolute path or a symlink is refused (zip-slip test), and nothing is written outside
       the temp folder
-- [ ] An interrupted or failed extraction leaves no `versions/<versionName>` folder (temp folder, then rename)
-- [ ] `paths::data_dir()` is `~/Library/Application Support/bmac` unless `BMAC_DATA_DIR` is set (tests use a temp dir)
-- [ ] `scripts/gate.sh fast` passes
+- [x] An interrupted or failed extraction leaves no `versions/<versionName>` folder (temp folder, then rename)
+- [x] `paths::data_dir()` is `~/Library/Application Support/bmac` unless `BMAC_DATA_DIR` is set (tests use a temp dir)
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - A CLI command that imports APKs from disk: ADR-002 question 2 (APK import without a licence check) is open, so
@@ -45,3 +45,16 @@ paths:
   If `versions/<versionName>` already exists, refuse with a clear error; replacing is a later choice.
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `apk::extract::extract_version` checks every name, type, size and collision
+  before writing, extracts to `versions/.extract-*` and renames into place; refuses an existing version folder.
+  `paths::data_dir()` is bmac's own Application Support folder.
+- 2026-12-17 reviewer: PASS. 25 mutations caught; APFS case and Unicode-normalisation collisions refused. Fixes:
+  refuse a symlinked data or versions folder; `BMAC_DATA_DIR` only in debug builds (main session's call); dead
+  CRC block removed; read-limit and directory-with-data tests; race and no-fsync documented; tests trimmed.
+- Size: about 2,000 changed lines (about 950 tests) against the 400-line rule. Accepted rather than re-split; the
+  task should have been two (paths, extract). Planner note: count tests in the size estimate.
+- 2026-12-17 merged as c49bb6f via task-finish (rebase, full gate PASS, squash, push).
+- Follow-ups in T-016: clean leftover `.extract-*` folders; pass free disk space into the limits. Risk for T-023:
+  two entries mapping to one file are refused, where upstream keeps the last.
