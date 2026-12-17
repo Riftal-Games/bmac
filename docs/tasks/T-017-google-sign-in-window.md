@@ -3,7 +3,7 @@ id: T-017
 title: Sign in to Google in a bmac window
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [S-7, T-010]
 e2e: false
 paths:
@@ -22,15 +22,15 @@ for the `oauth_token` cookie as ADR-007 describes, closes the window, and hands 
 `{ state, email? }` or an error kind.
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core google::signin` passes: the cookie-picking function finds `oauth_token` (and
+- [x] `cargo test -p launcher-core google::signin` passes: the cookie-picking function finds `oauth_token` (and
       `user_id` if ADR-007 needs it) for the sign-in host only, ignores other hosts, and returns the redacting type
-- [ ] `cargo test -p bmac-app` passes, including tests that the command's result type serialises with no token field
+- [x] `cargo test -p bmac-app` passes, including tests that the command's result type serialises with no token field
       and that cancel (window closed) and timeout map to `cancelled` and `timed_out`
-- [ ] `grep -rn google-sign-in src-tauri/capabilities src-tauri/capabilities-e2e` prints nothing: the sign-in window
+- [x] `grep -rn google-sign-in src-tauri/capabilities src-tauri/capabilities-e2e` prints nothing: the sign-in window
       has no IPC access
-- [ ] The sign-in window uses a non-persistent data store (`incognito(true)`); no cookie outlives the window (code
+- [x] The sign-in window uses a non-persistent data store (`incognito(true)`); no cookie outlives the window (code
       cited in the report)
-- [ ] `scripts/gate.sh fast` passes
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - UI (T-019). Real sign-in: only Nasir signs in, in T-023. A fake sign-in page for automated runs is T-022.
@@ -58,3 +58,15 @@ for the `oauth_token` cookie as ADR-007 describes, closes the window, and hands 
 - Logic (cookie choice, timeout policy) lives in `launcher-core`; `src-tauri` only creates the window and calls it.
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `google::signin` (dot-boundary cookie match on the sign-in host, navigation
+  policy, 10-minute timeout, `AccountState {state, email?}`, `ErrorKind`); `SignInPage` with the debug-only
+  `BMAC_GOOGLE_SIGNIN_URL`; src-tauri `google_sign_in` (incognito, devtools off, popups denied, https-only
+  navigation, `cookies()` polled from spawn_blocking, cancel on Destroyed), `google_status`, `google_sign_out`.
+- 2026-12-17 reviewer: PASS; the page cannot reach app IPC, no cookie-match bypass, no leak. Fixes: an override on
+  the app's dev origin is refused (it would be a local origin with IPC); an injectable clock so a regression fails at
+  once; a release test through `from_env`.
+- Size: about 1,050 lines (about half tests) against the 400-line rule. Accepted.
+- 2026-12-17 merged as ce8b80c via task-finish (rebase, full gate with E2E PASS, squash, push).
+- Open for T-023: whether Google accepts this window and whether the navigation filter blocks part of its flow.

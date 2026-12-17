@@ -3,7 +3,7 @@ id: T-018
 title: Drive the Google Play download from Tauri commands
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-016]
 e2e: false
 paths:
@@ -31,6 +31,13 @@ Each is a thin wrapper over `launcher-core`.
 - UI (T-020, T-021). Download queues or several downloads at once: one at a time, a second call returns `busy`.
 
 ## Context
+- From T-017: with `BMAC_TOKEN_STORE=memory` each command opens a fresh empty store, so a debug sign-in is lost
+  between commands. Hold one `TokenStore` in Tauri state, built once from `Backend::from_env()`, and use it in every
+  google and download command (move T-017's commands onto it). T-022 depends on this.
+- From T-014 to T-016: `play::setup`/`terms`, `TermsConsent::from_user_action()`, `accept_terms`,
+  `install::download_version` with its `Event`s and cancel flag. Release-only tests go in launcher-core, not
+  src-tauri (the full gate fails on `cfg(not(debug_assertions))` there). Before reporting also run release clippy
+  and release tests.
 - Core API from T-013 to T-016. Tauri channels for streaming events: `tauri::ipc::Channel`.
 - FLAG: terms acceptance needs an explicit user click (T-014). Upstream accepts silently; bmac does not.
 - Blocking work runs on `tauri::async_runtime::spawn_blocking`.

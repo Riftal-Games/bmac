@@ -3,7 +3,7 @@ id: T-019
 title: Show the Google account state with sign-in and sign-out
 milestone: M3a
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-017]
 e2e: false
 paths:
@@ -28,6 +28,10 @@ The "Get the game" screen shows whether a Google account is signed in, a "Sign i
 - Terms screen (T-020), download (T-021).
 
 ## Context
+- From T-017 (merged): error kinds are exactly `cancelled`, `timed_out`, `refused`, `network`, `store`, `window`;
+  a second sign-in while the window is open fails with `window`. Check the Rust types in src-tauri/src/google.rs and
+  crates/launcher-core/src/google/signin for the exact JSON. Lazy-load the dev screens and respect reduced motion
+  (T-021 note).
 - Command contract from T-017: `google_sign_in() -> { state: "signed_in", email } | error kind`,
   `google_status() -> { state, email? }`, `google_sign_out()`.
 - The account-risk wording reflects ADR-002 option C and question 1. Upstream shows a similar notice
