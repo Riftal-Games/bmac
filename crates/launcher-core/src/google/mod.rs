@@ -2,3 +2,5 @@
 //! [`crate::keychain::Secret`].
 
 pub mod auth;
+pub mod device;
+pub mod proto;
