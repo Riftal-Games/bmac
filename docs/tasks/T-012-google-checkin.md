@@ -7,6 +7,10 @@ status: todo
 depends_on: [T-010, T-011]
 e2e: false
 paths:
+  - crates/launcher-core/src/keychain/**
+  - Cargo.toml
+  - Cargo.lock
+  - crates/launcher-core/Cargo.toml
   - crates/launcher-core/src/http.rs
   - crates/launcher-core/src/google/checkin/**
   - crates/launcher-core/src/google/proto/**
@@ -33,6 +37,9 @@ paths:
 - uploadDeviceConfig and toc (T-013).
 
 ## Context
+- From T-010: the service-token request (R2) needs the account e-mail, but `keychain::Key` holds only
+  `AccountToken`. Add the e-mail (and the other ADR-006 values check-in produces) as Keychain keys here; sign-out
+  must cover them. `http.rs` sends gzip bodies already compressed, so compress here (flate2 is already in the lock).
 - From T-008: `download::Download::http_origins` lists plain-http origins allowed in debug builds only; pass the
   mock server's origin from `Endpoints` when the Google endpoint override is active.
 - `[gpa] lib/playapi/checkin.cpp:24-33` (account cookie from the `ac2dm` service token), `:43-165` (request and
