@@ -9,6 +9,11 @@ export type GoogleAccountState =
   | { status: "signed_in"; email: string | null; failure: GoogleErrorKind | null }
   | { status: "signing_out"; email: string | null };
 
+/** Whether an account is stored. Signing out still counts until it finishes, since a failed sign-out keeps it. */
+export function hasAccount(state: GoogleAccountState): boolean {
+  return state.status === "signed_in" || state.status === "signing_out";
+}
+
 function settled(account: GoogleAccount): GoogleAccountState {
   return account.state === "signed_in"
     ? { status: "signed_in", email: account.email, failure: null }

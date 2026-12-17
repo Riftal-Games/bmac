@@ -3,6 +3,8 @@ import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GoogleAccount } from "./GoogleAccount";
+import { hasAccount, useGoogleAccount } from "./useGoogleAccount";
+import { useGoogleTerms } from "./useGoogleTerms";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -11,6 +13,8 @@ type Answer = () => Promise<unknown>;
 
 function backend(commands: Partial<Record<"google_status" | "google_sign_in" | "google_sign_out", Answer>>) {
   invoke.mockImplementation((command: string) => {
+    // Play's terms have their own tests (PlayTerms.test.tsx); here Google asks for none.
+    if (command === "google_setup") return Promise.resolve({ state: "not_required" });
     const answer = commands[command as keyof typeof commands];
     if (!answer) throw new Error(`unexpected command ${command}`);
     return answer();
@@ -22,6 +26,11 @@ const signedIn = async () => ({ state: "signed_in", email: "player@example.com" 
 
 function calls(command: string) {
   return invoke.mock.calls.filter(([name]) => name === command).length;
+}
+
+function Card() {
+  const account = useGoogleAccount();
+  return <GoogleAccount account={account} terms={useGoogleTerms(hasAccount(account.state))} />;
 }
 
 // The card's single live region; every state change rewrites its text instead of inserting a new status.
@@ -36,7 +45,7 @@ describe("GoogleAccount", () => {
 
   it("shows a loading state while the account is being checked", () => {
     backend({ google_status: () => new Promise(() => {}) });
-    render(<GoogleAccount />);
+    render(<Card />);
 
     expect(announcer()).toHaveTextContent("Checking your Google account");
     expect(screen.queryByRole("button", { name: "Sign in with Google" })).toBeNull();
@@ -44,7 +53,7 @@ describe("GoogleAccount", () => {
 
   it("explains the account risk before the first sign-in, with no credential field", async () => {
     backend({ google_status: signedOut });
-    const { container } = render(<GoogleAccount />);
+    const { container } = render(<Card />);
 
     const notice = await screen.findByRole("note", { name: "Before you sign in" });
     expect(notice).toHaveTextContent("You sign in on Google's own page, in a separate window.");
@@ -58,7 +67,7 @@ describe("GoogleAccount", () => {
 
   it("waits for the Google window while signing in, and ignores a second click", async () => {
     backend({ google_status: signedOut, google_sign_in: () => new Promise(() => {}) });
-    render(<GoogleAccount />);
+    render(<Card />);
 
     const button = await screen.findByRole("button", { name: "Sign in with Google" });
     await userEvent.click(button);
@@ -74,7 +83,7 @@ describe("GoogleAccount", () => {
 
   it("shows the e-mail once sign-in finishes and drops the notice", async () => {
     backend({ google_status: signedOut, google_sign_in: signedIn });
-    render(<GoogleAccount />);
+    render(<Card />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Sign in with Google" }));
 
@@ -87,7 +96,7 @@ describe("GoogleAccount", () => {
 
   it("shows an account that is already signed in, without an e-mail if none is stored", async () => {
     backend({ google_status: async () => ({ state: "signed_in" }) });
-    render(<GoogleAccount />);
+    render(<Card />);
 
     expect(await screen.findByText("Signed in to Google")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
@@ -95,7 +104,7 @@ describe("GoogleAccount", () => {
 
   it("never renders a token the backend might send", async () => {
     backend({ google_status: async () => ({ state: "signed_in", email: "player@example.com", token: "oauth2_4/secret" }) });
-    const { container } = render(<GoogleAccount />);
+    const { container } = render(<Card />);
 
     await screen.findByText("player@example.com");
     expect(container).not.toHaveTextContent("oauth2_4/secret");
@@ -118,7 +127,7 @@ describe("GoogleAccount", () => {
         return { state: "signed_in", email: "player@example.com" };
       },
     });
-    render(<GoogleAccount />);
+    render(<Card />);
     const button = await screen.findByRole("button", { name: "Sign in with Google" });
 
     await userEvent.click(button);
@@ -138,7 +147,7 @@ describe("GoogleAccount", () => {
 
   it("asks for confirmation before signing out, and does nothing on cancel", async () => {
     backend({ google_status: signedIn, google_sign_out: signedOut });
-    render(<GoogleAccount />);
+    render(<Card />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Sign out of Google?" });
@@ -154,7 +163,7 @@ describe("GoogleAccount", () => {
 
   it("signs out after confirmation and offers sign-in again", async () => {
     backend({ google_status: signedIn, google_sign_out: signedOut });
-    render(<GoogleAccount />);
+    render(<Card />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Sign out of Google?" });
@@ -168,7 +177,7 @@ describe("GoogleAccount", () => {
 
   it("stays signed in and says so when sign-out fails", async () => {
     backend({ google_status: signedIn, google_sign_out: async () => Promise.reject("store") });
-    render(<GoogleAccount />);
+    render(<Card />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Sign out" }));
@@ -180,7 +189,7 @@ describe("GoogleAccount", () => {
 
   it("keeps keyboard focus in the sign-out dialog and returns it to the trigger", async () => {
     backend({ google_status: signedIn, google_sign_out: signedOut });
-    render(<GoogleAccount />);
+    render(<Card />);
     const trigger = await screen.findByRole("button", { name: "Sign out" });
 
     trigger.focus();
@@ -218,7 +227,7 @@ describe("GoogleAccount", () => {
         return { state: "signed_out" };
       },
     });
-    render(<GoogleAccount />);
+    render(<Card />);
 
     const alert = await screen.findByRole("alert", { name: "Couldn't check the Google account" });
     await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
@@ -233,7 +242,7 @@ describe("GoogleAccount", () => {
     backend({ google_status: () => new Promise((resolve) => answers.push(resolve)) });
     render(
       <StrictMode>
-        <GoogleAccount />
+        <Card />
       </StrictMode>,
     );
     expect(answers).toHaveLength(2);

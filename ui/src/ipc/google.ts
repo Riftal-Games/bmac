@@ -50,3 +50,62 @@ export function googleSignIn(): Promise<GoogleAccount> {
 export function googleSignOut(): Promise<GoogleAccount> {
   return call("google_sign_out");
 }
+
+/**
+ * Whether Google Play asks for its terms. `content` is Google's text exactly as received, possibly markup, and is
+ * what {@link googleAcceptTerms} must be given back. Google's marketing checkbox text is dropped here: bmac always
+ * declines marketing e-mails, so nothing may offer that choice.
+ */
+export type GoogleTerms = { state: "not_required" } | { state: "required"; content: string };
+
+/** Why a Google Play setup or terms command failed, or `unknown` for anything outside the backend's contract. */
+export type GooglePlayErrorKind =
+  | "network"
+  | "refused"
+  | "store"
+  | "not_signed_in"
+  | "not_checked_in"
+  | "terms_changed"
+  | "unusable"
+  | "unknown";
+
+const playKinds: readonly GooglePlayErrorKind[] = [
+  "network",
+  "refused",
+  "store",
+  "not_signed_in",
+  "not_checked_in",
+  "terms_changed",
+  "unusable",
+];
+
+function toPlayKind(error: unknown): GooglePlayErrorKind {
+  return playKinds.find((kind) => kind === error) ?? "unknown";
+}
+
+async function playCall(command: string, args?: Record<string, unknown>): Promise<unknown> {
+  try {
+    return await (args ? invoke<unknown>(command, args) : invoke<unknown>(command));
+  } catch (error) {
+    throw toPlayKind(error);
+  }
+}
+
+/** Checks the device in and runs Google Play's setup; never accepts anything. Rejects with a {@link GooglePlayErrorKind}. */
+export async function googleSetup(): Promise<GoogleTerms> {
+  const { state, content } = ((await playCall("google_setup")) ?? {}) as { state?: unknown; content?: unknown };
+  if (state === "not_required") return { state: "not_required" };
+  if (state === "required" && typeof content === "string") return { state: "required", content };
+  throw "unknown" satisfies GooglePlayErrorKind;
+}
+
+/**
+ * Accepts Google Play's terms. Only the terms screen's Accept button may call this: that click is the user's
+ * consent (ADR-002). `shown` is the raw `content` from {@link googleSetup} that the screen displayed. Rejects with
+ * `terms_changed`, having accepted nothing, when Google now asks for other terms.
+ */
+export async function googleAcceptTerms(shown: string): Promise<"accepted" | "nothing_to_accept"> {
+  const answer = await playCall("google_accept_terms", { shown });
+  if (answer === "accepted" || answer === "nothing_to_accept") return answer;
+  throw "unknown" satisfies GooglePlayErrorKind;
+}

@@ -2,19 +2,11 @@ import { motion } from "motion/react";
 import { AlertDialog } from "radix-ui";
 import { useEffect, useId, useRef, type ReactNode, type Ref, type RefObject } from "react";
 import type { GoogleErrorKind } from "../ipc/google";
-import { useGoogleAccount, type GoogleAccountState } from "./useGoogleAccount";
-
-const ease = [0.22, 1, 0.36, 1] as const;
-
-const enter = {
-  initial: { opacity: 0, y: 6 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.24, ease },
-};
-
-const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-const pill = "rounded-full px-4 py-1.5 text-sm font-semibold transition-colors duration-(--duration-fast) ease-(--ease-out)";
-const quiet = `${pill} border border-border bg-surface text-text-muted hover:border-accent/50 hover:text-text ${focusRing}`;
+import { Spinner } from "./Spinner";
+import { danger, ease, enter, primary, quiet } from "./styles";
+import { PlayStatus, PlayTermsDialog } from "./PlayTerms";
+import type { GoogleAccountState, useGoogleAccount } from "./useGoogleAccount";
+import type { GoogleTermsState, useGoogleTerms } from "./useGoogleTerms";
 
 const signInFailures: Record<GoogleErrorKind, { title: string; body: string }> = {
   cancelled: { title: "Sign-in cancelled", body: "The Google window closed before sign-in finished. Nothing was stored." },
@@ -37,10 +29,6 @@ const signInFailures: Record<GoogleErrorKind, { title: string; body: string }> =
 
 function keychainHint(kind: GoogleErrorKind, store: string): string {
   return kind === "store" ? store : "Something unexpected went wrong. Try again.";
-}
-
-function Spinner() {
-  return <span aria-hidden className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />;
 }
 
 /** A danger report is an alert; a neutral one is announced through the card's live region instead. */
@@ -113,7 +101,7 @@ function SignedOut({
           onClick={waiting ? undefined : onSignIn}
           whileHover={waiting ? undefined : { y: -1 }}
           whileTap={waiting ? undefined : { scale: 0.96 }}
-          className={`flex items-center gap-2 bg-accent text-accent-ink shadow-[var(--glow-accent)] hover:bg-accent-strong aria-disabled:cursor-progress aria-disabled:opacity-70 ${pill} ${focusRing}`}
+          className={`flex items-center gap-2 aria-disabled:cursor-progress aria-disabled:opacity-70 ${primary}`}
         >
           {waiting && <Spinner />}
           Sign in with Google
@@ -190,10 +178,7 @@ function SignOutButton({
             </div>
             <div className="flex justify-end gap-2">
               <AlertDialog.Cancel className={quiet}>Cancel</AlertDialog.Cancel>
-              <AlertDialog.Action
-                onClick={onConfirm}
-                className={`${pill} border border-danger/40 bg-danger/10 text-danger hover:border-danger/70 hover:bg-danger/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger`}
-              >
+              <AlertDialog.Action onClick={onConfirm} className={danger}>
                 Sign out
               </AlertDialog.Action>
             </div>
@@ -209,11 +194,13 @@ function SignedIn({
   onSignOut,
   summaryRef,
   signOutRef,
+  children,
 }: {
   state: Extract<GoogleAccountState, { status: "signed_in" | "signing_out" }>;
   onSignOut: () => void;
   summaryRef: Ref<HTMLDivElement>;
   signOutRef: RefObject<HTMLButtonElement | null>;
+  children: ReactNode;
 }) {
   const failure = state.status === "signed_in" ? state.failure : null;
   return (
@@ -245,6 +232,7 @@ function SignedIn({
           {keychainHint(failure, "bmac couldn't remove the account token from the macOS Keychain. Try again.")}
         </Report>
       )}
+      {children}
     </motion.div>
   );
 }
@@ -279,12 +267,7 @@ function CheckFailed({ kind, onRetry }: { kind: GoogleErrorKind; onRetry: () => 
           {keychainHint(kind, "bmac couldn't read the macOS Keychain. If a Keychain prompt appeared, allow it.")}
         </span>
       </div>
-      <motion.button
-        type="button"
-        onClick={onRetry}
-        whileTap={{ scale: 0.96 }}
-        className={`${pill} border border-danger/40 bg-danger/10 text-danger hover:border-danger/70 hover:bg-danger/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger`}
-      >
+      <motion.button type="button" onClick={onRetry} whileTap={{ scale: 0.96 }} className={danger}>
         Retry
       </motion.button>
     </motion.div>
@@ -300,8 +283,25 @@ const badges: Record<GoogleAccountState["status"], { label: string; tone: string
   signing_out: { label: "Signing out", tone: "border-warning/40 bg-warning/10 text-warning" },
 };
 
+function playAnnouncement(terms: GoogleTermsState): string {
+  switch (terms.status) {
+    case "idle":
+      return "";
+    case "checking":
+      return terms.changed ? "Google changed its terms. Fetching the new text." : "Checking Google Play.";
+    case "check_failed":
+      return "";
+    case "required":
+      return "Google Play's terms need your answer. Downloads stay off until you accept them.";
+    case "not_required":
+      return "Google Play is ready.";
+    case "accepted":
+      return "You accepted Google Play's terms. Google Play is ready.";
+  }
+}
+
 /** What the card's live region says. Empty while an alert is on screen, since the alert is announced itself. */
-function announcement(state: GoogleAccountState): string {
+function announcement(state: GoogleAccountState, terms: GoogleTermsState): string {
   switch (state.status) {
     case "loading":
       return "Checking your Google account";
@@ -312,21 +312,34 @@ function announcement(state: GoogleAccountState): string {
       return state.failure ? "" : "Not signed in to Google";
     case "signing_in":
       return "Waiting for Google to finish the sign-in";
-    case "signed_in":
-      if (state.failure) return "";
-      return state.email ? `Signed in as ${state.email}` : "Signed in to Google. No e-mail is stored for this account.";
+    case "signed_in": {
+      if (state.failure || terms.status === "check_failed") return "";
+      const who = state.email ? `Signed in as ${state.email}.` : "Signed in to Google. No e-mail is stored for this account.";
+      return `${who} ${playAnnouncement(terms)}`.trim();
+    }
     case "signing_out":
       return "Signing out of Google";
   }
 }
 
-/** The Google account card on the developer-only "Get the game" screen. bmac shows no credential field. */
-export function GoogleAccount() {
-  const { state, signIn, signOut, retry } = useGoogleAccount();
+/**
+ * The Google account card on the developer-only "Get the game" screen, with Google Play's setup and terms for the
+ * signed-in account. bmac shows no credential field. The screen owns both hooks, since downloads depend on them.
+ */
+export function GoogleAccount({
+  account,
+  terms,
+}: {
+  account: ReturnType<typeof useGoogleAccount>;
+  terms: ReturnType<typeof useGoogleTerms>;
+}) {
+  const { state, signIn, signOut, retry } = account;
   const titleId = useId();
   const signInButton = useRef<HTMLButtonElement>(null);
   const summary = useRef<HTMLDivElement>(null);
   const signOutButton = useRef<HTMLButtonElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const playRow = useRef<HTMLDivElement>(null);
   const previous = useRef(state.status);
 
   useEffect(() => {
@@ -344,7 +357,15 @@ export function GoogleAccount() {
   else if (state.status === "error") body = <CheckFailed kind={state.kind} onRetry={retry} />;
   else if (state.status === "signed_out" || state.status === "signing_in")
     body = <SignedOut state={state} onSignIn={signIn} buttonRef={signInButton} />;
-  else body = <SignedIn state={state} onSignOut={signOut} summaryRef={summary} signOutRef={signOutButton} />;
+  else
+    body = (
+      <SignedIn state={state} onSignOut={signOut} summaryRef={summary} signOutRef={signOutButton}>
+        <PlayStatus terms={terms} reviewRef={reviewButton} rowRef={playRow} />
+      </SignedIn>
+    );
+
+  // The terms screen hands focus back to whatever now stands for the terms: Review after Not now, or the Play row.
+  const afterTerms = () => (reviewButton.current ?? playRow.current)?.focus();
 
   const badge = badges[state.status];
   return (
@@ -370,8 +391,9 @@ export function GoogleAccount() {
       </div>
       <div className="px-5 py-4">{body}</div>
       <p role="status" className="sr-only">
-        {announcement(state)}
+        {announcement(state, terms.state)}
       </p>
+      <PlayTermsDialog terms={terms} onClosed={afterTerms} />
     </section>
   );
 }

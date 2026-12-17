@@ -2,6 +2,8 @@ import { motion } from "motion/react";
 import { Switch } from "radix-ui";
 import { useId } from "react";
 import { GoogleAccount } from "../google/GoogleAccount";
+import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
+import { useGoogleTerms } from "../google/useGoogleTerms";
 import type { RemoteVersion } from "../ipc/versions";
 import { useRemoteVersions, type RemoteVersionsState } from "./useRemoteVersions";
 
@@ -196,6 +198,9 @@ function ListBody({
 /** Developer-only: shown when `isDevMode()` is on. */
 export function GetTheGame() {
   const { state, all, setAll, retry } = useRemoteVersions();
+  const account = useGoogleAccount();
+  // `terms.ready` is what downloads wait for: false while Google's terms are required and unanswered.
+  const terms = useGoogleTerms(hasAccount(account.state));
   const switchId = useId();
   const count = state.status === "ready" ? state.versions.length : null;
 
@@ -236,7 +241,7 @@ export function GetTheGame() {
         </div>
       </header>
 
-      <GoogleAccount />
+      <GoogleAccount account={account} terms={terms} />
 
       <div className="overflow-hidden rounded-lg border border-border bg-bg-raised shadow-[var(--shadow-raised)]">
         <div className="flex items-center justify-between border-b border-border bg-surface/40 px-5 py-2.5 text-xs">
