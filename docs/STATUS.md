@@ -1,11 +1,11 @@
 # Status
 Milestone: M0 (bootstrap and spikes)
 Last merged: S-4 (42239bd)
-In progress: (none)
+In progress: S-1 (build phase; launch waits on game files)
 Next: S-1, which waits on Nasir
-Blocked: S-1 on Nasir (human checkpoint)
+Blocked: S-1 launch step on game files from Nasir
 Waiting on Nasir (S-1):
-- A game version on disk in BMAC_GAME_DIR. Upstream's macOS launcher lists up to 1.21.73; is an older version acceptable, or can you supply 1.26.x?
+- A game version on disk: older version accepted (2026-12-17). Download one (1.21.73 or earlier) in the upstream launcher, then set BMAC_GAME_DIR in .env.local.
 - Create Riftal-Games/bmac-core yourself, or approve the agent running the fork once ADR-001 is drafted.
 - Screen Recording permission for the agent shell, or one screenshot of the running game taken by hand.
 - For M3: if Google Play download is sound but carries terms-of-service or account risk, keep it or go import-only?
@@ -14,7 +14,7 @@ Waiting on Nasir (S-1):
 | id | title | area | status |
 |---|---|---|---|
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
-| S-1 | Choose the engine base for bmac-core (ADR-001) | core | todo (needs S-2, game files, fork approval) |
+| S-1 | Choose the engine base for bmac-core (ADR-001) | core | in_progress (build phase; launch needs game files, pin needs the fork) |
 | S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |
 | S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | done (ADR-003 proposed, 3 questions for Nasir) |
 | S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | done (ADR-004 accepted) |

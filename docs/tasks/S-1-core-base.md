@@ -3,7 +3,7 @@ id: S-1
 title: Choose the engine base for bmac-core (ADR-001)
 milestone: M0
 area: core
-status: todo
+status: in_progress
 depends_on: [S-2]
 e2e: false
 paths:
@@ -15,7 +15,8 @@ paths:
 
 ## Goal
 Answer: which base, upstream `mcpelauncher-manifest` main or the bedrock-mc fork, builds on this Mac and starts
-a 1.26.x game from the terminal with OpenGL ES 3.1? Build both, measure, pick one.
+a game from the terminal? Build both, measure, pick one. The game on disk is an older version (1.21.73 or earlier,
+Nasir's choice on 2026-12-17), so this spike proves build and launch; OpenGL ES 3.1 on 1.26.x stays open.
 Time box: two sittings. If neither base renders by then, stop and write the ADR with what was measured.
 No product code: build in a scratch clone outside the repo, and record any source change as a diff or PR link in the ADR.
 
@@ -25,7 +26,8 @@ No product code: build in a scratch clone outside the repo, and record any sourc
 - [ ] ADR-001 lists the exact build recipe of the chosen base: brew packages with versions, submodule SHAs and cmake flags.
 - [ ] ADR-001 names where ANGLE and MoltenVK come from (repo and commit, or package and version), plus how the client finds them at run time (paths, env vars).
 - [ ] A terminal launch of the game in `$BMAC_GAME_DIR` with the chosen base is pasted in ADR-001: the exact command, and a log tail
-      that contains `Loaded Minecraft library` and a GL version line reporting OpenGL ES 3.1. The game version is stated.
+      that contains `Loaded Minecraft library` and the GL version line, with the OpenGL ES version it reports. The game
+      version is stated. ADR-001 Consequences lists the ES 3.1 check on a 1.26.x build as open, with what it needs.
 - [ ] `core.lock` has `repo=` set to the `Riftal-Games/bmac-core` fork and `commit=` set to the measured SHA. `git diff --stat main` lists only files in `paths`.
 
 ## Out of scope
@@ -35,8 +37,9 @@ No product code: build in a scratch clone outside the repo, and record any sourc
 - `scripts/smoke-launch.sh`, any Rust code.
 
 ## Context
-- Needs Nasir before start: a game version he owns on disk, with `BMAC_GAME_DIR` set to that version folder in
-  `.env.local` (docs/PLAN.md, M0). Ideally a 1.26.x version, because ES 3.1 is the question.
+- Needs Nasir before the launch step: a game version he owns on disk (1.21.73 or earlier, downloaded through the
+  upstream launcher), with `BMAC_GAME_DIR` set to that version folder in `.env.local` (docs/PLAN.md, M0).
+  Building and measuring both bases does not need it and can run first.
 - Needs Nasir mid-spike: after the Decision is drafted, Nasir creates the fork
   (`gh repo fork <base> --org Riftal-Games --fork-name bmac-core`) or approves that command. Pin `core.lock` only after the fork exists.
 - docs/PLAN.md "Facts checked on 17 Dec 2026": upstream macOS is experimental (game 1.19.70 to 1.21.73); ANGLE Metal
