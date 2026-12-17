@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-011 (baa97f0)
-In progress: T-025, T-012
+Last merged: T-025 (3dacbd6)
+In progress: T-012
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -59,7 +59,7 @@ blocks the window at T-023, stop and ask.
 | T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | todo |
 | T-023 | Record Nasir's manual Google Play download check | docs | todo |
 | T-024 | Sign dev builds with a local identity when one is configured | infra | done |
-| T-025 | Run the release-only tests in the full gate | infra | in_progress |
+| T-025 | Run the release-only tests in the full gate | infra | done |
 
 ## Notes
 - Bootstrap done 2026-12-17. `just gate-full` passes on main; the task loop ran end to end once (T-001).
@@ -85,6 +85,6 @@ Decisions waiting on Nasir, by ADR:
   JIT entitlements; plus the other questions listed in the ADR. New crates since ADR-006 to include in the licence
   review: prost-derive (Apache-2.0), itertools and either (MIT OR Apache-2.0), all via T-011.
 
-Follow-ups logged: bmac-core's .gitmodules uses relative URLs, so cloning the fork fails; fix in scripts/fetch-core.sh
+Follow-ups logged: paths.rs has no release-only test that `BMAC_DATA_DIR` is ignored in release (T-025). bmac-core's .gitmodules uses relative URLs, so cloning the fork fails; fix in scripts/fetch-core.sh
 (rewrite submodule URLs to minecraft-linux after init, keeping the fork identical to upstream) as M1's first task;
 S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses.md misses x-signin-ui-qt's MIT LICENSE.org; ADR-005 predates ADR-002.
