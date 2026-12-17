@@ -35,6 +35,8 @@ split APKs, download cookie, and each file's size and `signature`. `bmac version
 - Downloading the files (T-008, T-016). `details` and `purchase` calls.
 
 ## Context
+- From T-008: `download::Download::http_origins` lists plain-http origins allowed in debug builds only; pass the
+  mock server's origin from `Endpoints` when the Google endpoint override is active.
 - ADR-002 steps 4 and 5: a delivery answer with a URL is what upstream calls a "verified licence"
   (`[ui] googleplayapi.cpp:176-183`). `[gpa] lib/playapi/api.cpp:195-220` (query fields), `proto/play_download.proto:63-94`.
   Apache-2.0: read for behaviour, write fresh Rust (subject to ADR-005).

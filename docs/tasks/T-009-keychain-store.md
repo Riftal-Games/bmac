@@ -3,7 +3,7 @@ id: T-009
 title: Keep Google tokens only in the macOS Keychain
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [S-6, T-024]
 e2e: false
 paths:

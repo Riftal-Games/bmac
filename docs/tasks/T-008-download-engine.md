@@ -3,7 +3,7 @@ id: T-008
 title: Download a file with progress, resume and integrity checks
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [T-002, S-6]
 e2e: false
 paths:
@@ -21,14 +21,14 @@ download cookie), reports progress, resumes with an HTTP `Range` request, checks
 ADR-006 says Play gives one, the hash, then renames to the final file.
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core download::` passes against `mockito`, covering: full download; resume from an
+- [x] `cargo test -p launcher-core download::` passes against `mockito`, covering: full download; resume from an
       existing `.part` (server answers 206); server ignores `Range` (answers 200, restart from zero); size mismatch;
       hash mismatch; cancel through a flag
-- [ ] Progress callbacks are monotonic and the last one equals the expected size (test)
-- [ ] A failed check deletes the `.part` file and returns an error naming the check, never the URL or a header value
+- [x] Progress callbacks are monotonic and the last one equals the expected size (test)
+- [x] A failed check deletes the `.part` file and returns an error naming the check, never the URL or a header value
       (test asserts the error text has no fixture URL, query string or cookie)
-- [ ] Free disk space is checked before starting, against the expected size (test with an injected free-space value)
-- [ ] `scripts/gate.sh fast` passes
+- [x] Free disk space is checked before starting, against the expected size (test with an injected free-space value)
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - Google-specific requests (T-015). Parallel downloads. Choosing what to download (T-016).
@@ -45,3 +45,14 @@ ADR-006 says Play gives one, the hash, then renames to the final file.
 - HTTP client: `ureq` via `crates/launcher-core/src/http.rs` (T-002).
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `download::download` streams to `<target>.part`, resumes with Range/206,
+  follows at most 5 redirects itself (headers and cookie only to the first origin), https on every hop unless a
+  debug-only `http_origins` entry allows it, checks size then SHA-256/SHA-1 (`Digest::from_play`, ADR-006 decision 8),
+  then renames. Free space via `rustix::fs::statfs` (main session's call; rustix already in the lock via Tauri).
+- 2026-12-17 reviewer: PASS, no leak found. Fixes: a 416 or misplaced 206 no longer leaves a resume stuck forever;
+  strict Content-Range; RFC 3986 Location handling; cancel before each request; real deletion tests.
+- Size: about 1,250 lines, mostly tests, against the 400-line rule. Accepted.
+- 2026-12-17 merged as 36e3261 via task-finish (rebase, full gate PASS, squash, push).
+- Notes: ureq's trace log prints full URLs, so a future logger must cap `ureq` at debug. No CLI command yet (T-016).

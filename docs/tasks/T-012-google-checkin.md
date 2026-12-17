@@ -33,6 +33,8 @@ paths:
 - uploadDeviceConfig and toc (T-013).
 
 ## Context
+- From T-008: `download::Download::http_origins` lists plain-http origins allowed in debug builds only; pass the
+  mock server's origin from `Endpoints` when the Google endpoint override is active.
 - `[gpa] lib/playapi/checkin.cpp:24-33` (account cookie from the `ac2dm` service token), `:43-165` (request and
   response fields, gzip body, Dalvik user agent). Apache-2.0: read for behaviour, write fresh Rust (subject to ADR-005).
 - `[ui] googleplayapi.cpp:42-94` keeps check-in state in a settings group; bmac uses the token store (T-009).
