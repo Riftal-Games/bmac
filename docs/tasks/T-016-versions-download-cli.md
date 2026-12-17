@@ -7,6 +7,10 @@ status: in_progress
 depends_on: [T-007, T-008, T-015]
 e2e: false
 paths:
+  - crates/launcher-cli/Cargo.toml
+  - crates/launcher-core/Cargo.toml
+  - Cargo.toml
+  - Cargo.lock
   - crates/launcher-core/src/install/**
   - crates/launcher-core/src/lib.rs
   - crates/launcher-core/tests/install*.rs
