@@ -3,7 +3,7 @@ id: S-7
 title: Record how a Tauri webview gets Google's oauth_token cookie (ADR-007)
 milestone: M3a
 area: docs
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:

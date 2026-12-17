@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-005 (bd9e533)
-In progress: T-006, T-024
+Last merged: T-024 (513f8d8)
+In progress: T-006 (review), S-7
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -34,7 +34,7 @@ page load by an agent allowed for S-7 (no account, nothing typed); developer-onl
 | id | title | area | status |
 |---|---|---|---|
 | S-6 | Choose crates and record the Play protocol for a Rust Google Play client (ADR-006) | docs | done (ADR-006) |
-| S-7 | Record how a Tauri webview gets Google's oauth_token cookie (ADR-007) | docs | todo |
+| S-7 | Record how a Tauri webview gets Google's oauth_token cookie (ADR-007) | docs | in_progress |
 | T-002 | List upstream's arm64 game versions from the CLI | backend | done |
 | T-003 | Show only game versions that run on this Mac by default | backend | done |
 | T-004 | Expose the remote version list as a Tauri command | backend | done |
@@ -57,7 +57,7 @@ page load by an agent allowed for S-7 (no account, nothing typed); developer-onl
 | T-021 | Download a listed game version with progress | ui | todo |
 | T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | todo |
 | T-023 | Record Nasir's manual Google Play download check | docs | todo |
-| T-024 | Sign dev builds with a local identity when one is configured | infra | in_progress |
+| T-024 | Sign dev builds with a local identity when one is configured | infra | done |
 
 ## Notes
 - Bootstrap done 2026-12-17. `just gate-full` passes on main; the task loop ran end to end once (T-001).
