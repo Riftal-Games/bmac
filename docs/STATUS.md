@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-019 (9551ed9)
-In progress: T-018
+Last merged: T-018 (ce5e8e7)
+In progress: T-020, T-026
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -52,15 +52,15 @@ blocks the window at T-023, stop and ask.
 | T-015 | Ask Google Play for the download plan of a game version | backend | done |
 | T-016 | Download a game version from Google Play into a version folder | backend | done |
 | T-017 | Sign in to Google in a bmac window | backend | done |
-| T-018 | Drive the Google Play download from Tauri commands | backend | in_progress |
+| T-018 | Drive the Google Play download from Tauri commands | backend | done |
 | T-019 | Show the Google account state with sign-in and sign-out | ui | done |
-| T-020 | Ask the user to accept Google Play's terms with an explicit click | ui | todo |
+| T-020 | Ask the user to accept Google Play's terms with an explicit click | ui | in_progress |
 | T-021 | Download a listed game version with progress | ui | todo |
 | T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | todo |
 | T-023 | Record Nasir's manual Google Play download check | docs | todo |
 | T-024 | Sign dev builds with a local identity when one is configured | infra | done |
 | T-025 | Run the release-only tests in the full gate | infra | done |
-| T-026 | Move the shown-terms check and the version lookup into launcher-core | backend | todo |
+| T-026 | Move the shown-terms check and the version lookup into launcher-core | backend | in_progress |
 
 ## Notes
 - Bootstrap done 2026-12-17. `just gate-full` passes on main; the task loop ran end to end once (T-001).

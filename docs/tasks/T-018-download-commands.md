@@ -3,7 +3,7 @@ id: T-018
 title: Drive the Google Play download from Tauri commands
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [T-016]
 e2e: false
 paths:
@@ -22,14 +22,14 @@ The UI can run the whole download through async Tauri commands: `google_setup` (
 Each is a thin wrapper over `launcher-core`.
 
 ## Acceptance
-- [ ] `cargo test -p bmac-app` passes, with serialisation tests for `TermsState` (`not_required` |
+- [x] `cargo test -p bmac-app` passes, with serialisation tests for `TermsState` (`not_required` |
       `required { content, marketing_checkbox_text }`) and every download event
       (`started`, `progress { file, done, total }`, `extracting`, `finished { path }`, `failed { kind }`, `cancelled`)
-- [ ] No command or event carries a URL, cookie or token (test on the serialised forms)
-- [ ] `google_accept_terms` is the only place that builds a `TermsConsent`, with a comment that only the terms
+- [x] No command or event carries a URL, cookie or token (test on the serialised forms)
+- [x] `google_accept_terms` is the only place that builds a `TermsConsent`, with a comment that only the terms
       screen's Accept button may call it; `google_setup` and `versions_download` never accept terms
-- [ ] Progress events are throttled (at most about 10 per second per file)
-- [ ] `scripts/gate.sh fast` passes
+- [x] Progress events are throttled (at most about 10 per second per file)
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - UI (T-020, T-021). Download queues or several downloads at once: one at a time, a second call returns `busy`.
@@ -52,3 +52,19 @@ Each is a thin wrapper over `launcher-core`.
 - Blocking work runs on `tauri::async_runtime::spawn_blocking`.
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `google_setup`, `google_accept_terms(shown)`, `versions_download(name,
+  onEvent)`, `versions_download_cancel(name)`; one shared `TokenStore` in Tauri state for every command; fixed
+  `ErrorKind` strings for every command (incl. `versions_remote`); one download at a time (`busy`); events
+  `started`, `progress`, `extracting`, then exactly one of `finished {path, apks_left}`, `failed {kind}`, `cancelled`.
+- Main-session decisions: IPC defence in depth after an automated security check of T-017 (all commands declared in
+  build.rs's app manifest, granted only to `main` through the `main-window` permission set, every command refuses a
+  non-`main` caller); `google_accept_terms` takes the exact text shown and refuses with `terms_changed` if Google's
+  current terms differ, sending nothing; `finished` carries `apks_left`. Paths widened to build.rs, capabilities and
+  permissions. Navigation in the sign-in window stays https-wide (company single sign-on).
+- 2026-12-17 reviewer: PASS; one consent path, nine commands guarded, nine mutations caught. Fixes: explicit error
+  mapping, source-scan tests for the window guard and the command lists, temp folder cleanup.
+- Size: about 1,450 lines (about half tests, about 100 generated permission files) against the 400-line rule.
+- 2026-12-17 merged as ce5e8e7 via task-finish (rebase, full gate with E2E PASS, squash, push).
+- Follow-up: T-026 (terms-match rule and version lookup into launcher-core).

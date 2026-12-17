@@ -3,7 +3,7 @@ id: T-026
 title: Move the shown-terms check and the version lookup into launcher-core
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-018]
 e2e: false
 paths:

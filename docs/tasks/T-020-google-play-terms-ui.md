@@ -3,7 +3,7 @@ id: T-020
 title: Ask the user to accept Google Play's terms with an explicit click
 milestone: M3a
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-018, T-019]
 e2e: false
 paths:
@@ -28,10 +28,17 @@ Only a click on Accept calls `google_accept_terms`.
 - Download progress (T-021).
 
 ## Context
+- Contract as merged in T-018 (check src-tauri/src/google.rs and ipc.rs for the exact JSON):
+  `google_setup() -> {state: "not_required"} | {state: "required", content, marketing_checkbox_text | null}`;
+  `google_accept_terms(shown) -> "accepted" | "nothing_to_accept"`, error kind `terms_changed` when Google's terms no
+  longer equal `shown` (then show the new terms by calling `google_setup` again; never accept them automatically).
+  `shown` is the exact raw `content` string from `google_setup`, not the rendered text. Errors are fixed snake_case
+  strings; unknown ones become `unknown`.
+- Main session, 2026-12-17: never insert Google's content as HTML (no `dangerouslySetInnerHTML`). If it contains
+  markup, parse it with `DOMParser` into an inert document and render only its text, keeping paragraph and line
+  breaks; nothing from it executes or loads. Ignore `marketing_checkbox_text` (bmac always declines).
 - FLAG: upstream's Qt UI accepts the Play terms silently (ADR-002 step 3). Nasir asked for the user to see the
   request and click Accept themselves. Do not auto-accept on any path, including retries and re-sign-in.
-- Contract from T-018: `google_setup() -> { terms: "not_required" } | { terms: "required", content,
-  marketing_checkbox_text }`, `google_accept_terms()`.
 - `tosContent` may be HTML from Google (S-6 / ADR-006 records what it looks like).
 
 ## Log
