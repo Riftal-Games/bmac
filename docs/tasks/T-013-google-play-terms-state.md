@@ -7,6 +7,7 @@ status: in_progress
 depends_on: [T-012]
 e2e: false
 paths:
+  - crates/launcher-core/src/google/checkin/tests.rs
   - crates/launcher-core/src/keychain/mod.rs
   - crates/launcher-core/src/keychain/tests.rs
   - crates/launcher-cli/tests/google.rs
