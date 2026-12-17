@@ -41,6 +41,20 @@ A git commit -q -m "Close S-5" && sed -n '1p' docs/STATUS.md
 A git push -q origin main && grep -f patterns.txt notes.txt
 B git commit -m x -n && echo done
 B git push origin main -f; echo done
+B git commit -m "a;b" -n
+B git commit -m 'x | y' -n
+B git push origin "x;y" -f
+B git push origin 'main&&' --force
+B git commit -anm x
+B git -C /tmp/repo commit -n -m x
+B bash -c "git commit -n -m x"
+B eval git push -f origin main
+B git commit -m "unbalanced -n
+A git commit -m "-n is a sed flag"
+A git commit -m "drop the merge step"
+A git commit -F msg.txt
+A git push origin main; sed -n '1p' f
+A git status | grep -n main
 CASES
 [ "$fails" -eq 0 ] || exit 1
 echo "guard-bash: all cases pass"
