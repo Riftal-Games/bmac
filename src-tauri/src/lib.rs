@@ -1,5 +1,7 @@
 //! Tauri commands. Thin wrappers over `launcher-core`; no logic lives here.
 
+mod google;
+
 use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::Endpoints;
 use launcher_core::http::Http;
@@ -50,7 +52,13 @@ pub fn run() {
         });
 
     builder
-        .invoke_handler(tauri::generate_handler![app_version, versions_remote])
+        .invoke_handler(tauri::generate_handler![
+            app_version,
+            versions_remote,
+            google::google_status,
+            google::google_sign_in,
+            google::google_sign_out,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running the bmac app");
 }
