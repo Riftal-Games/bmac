@@ -17,6 +17,7 @@ export const config: WebdriverIO.Config = {
         // Built by `pnpm run build-app`: a debug build with the `e2e` feature and embedded UI.
         appBinaryPath: path.join(root, "target/debug/bmac-app"),
         driverProvider: "embedded",
+        embeddedPort: Number(process.env.BMAC_WDIO_PORT ?? 4445),
       },
     ],
   ],

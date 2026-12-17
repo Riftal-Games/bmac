@@ -11,11 +11,14 @@ concurrency:
 
 jobs:
   gate:
-    runs-on: macos-26
+    # Pushes and pull requests from branches of this repo run on the self-hosted Mac (label `bmac`).
+    # Pull requests from forks are untrusted code, so they always run on GitHub's hosted Mac and
+    # never reach the self-hosted machine.
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64", "bmac"]') || 'macos-26' }}
     timeout-minutes: 60
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
+      # A port of its own, so a CI run cannot collide with a local E2E run on the same Mac.
+      BMAC_WDIO_PORT: "4455"
     steps:
       - uses: actions/checkout@v7
 
@@ -29,10 +32,18 @@ jobs:
         run: |
           rustup toolchain install
           rustup show active-toolchain
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - uses: Swatinem/rust-cache@v2
 
+      # Hosted runners start empty, so they cache through GitHub. The self-hosted Mac keeps its own
+      # sccache, cargo registry and core build cache on disk between runs.
+      - name: Use the GitHub cache for sccache
+        if: runner.environment == 'github-hosted'
+        run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+      - if: runner.environment == 'github-hosted'
+        uses: mozilla-actions/sccache-action@v0.0.11
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@v2
       - name: Core build cache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/Library/Caches/bmac/core
