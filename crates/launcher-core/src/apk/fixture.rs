@@ -1,4 +1,5 @@
-//! Synthetic APKs for tests: a tiny binary manifest for a made-up, non-game package, zipped.
+//! Synthetic APKs for tests: a tiny binary manifest for a made-up, non-game package, zipped, and helpers that
+//! build zips with chosen entries or damage their headers in ways a zip writer refuses to.
 //!
 //! Test code only, behind the `fixtures` feature. Nothing here comes from a real APK. The manifest uses the
 //! chunk layout Android's build tools write (string pool, resource map, namespace, `<manifest>`, end chunks),
@@ -223,6 +224,133 @@ pub fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         .finish()
         .expect("finish an in-memory zip")
         .into_inner()
+}
+
+/// One entry of a fixture zip made by [`zip_entries`].
+#[derive(Debug, Clone, Copy)]
+pub enum Entry<'a> {
+    /// A deflated regular file.
+    File(&'a str, &'a [u8]),
+    /// A directory entry. The name should end with `/`.
+    Dir(&'a str),
+    /// A symlink entry: Unix mode `S_IFLNK`, with the target stored as the entry's data.
+    Symlink(&'a str, &'a str),
+}
+
+/// A zip with the given entries, in the given order.
+pub fn zip_entries(entries: &[Entry<'_>]) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for entry in entries {
+        match entry {
+            Entry::File(name, bytes) => {
+                writer
+                    .start_file(*name, options)
+                    .expect("start an in-memory zip entry");
+                writer
+                    .write_all(bytes)
+                    .expect("write an in-memory zip entry");
+            }
+            Entry::Dir(name) => writer
+                .add_directory(*name, options)
+                .expect("add an in-memory zip directory"),
+            Entry::Symlink(name, target) => writer
+                .add_symlink(*name, *target, options)
+                .expect("add an in-memory zip symlink"),
+        }
+    }
+    writer
+        .finish()
+        .expect("finish an in-memory zip")
+        .into_inner()
+}
+
+/// A change to one entry's headers that a zip writer would refuse to make.
+#[derive(Debug, Clone, Copy)]
+pub enum Patch<'a> {
+    /// Gives the entry another name of the same length, any bytes, in both the local and the central header.
+    Rename(&'a [u8]),
+    /// Sets the uncompressed size both headers declare, leaving the data as it is.
+    DeclaredSize(u32),
+    /// Sets the Unix mode, file type bits included, and marks the entry as made on Unix.
+    UnixMode(u32),
+    /// Sets the compression method in both headers, leaving the data as it is.
+    Method(u16),
+    /// Sets the general-purpose flag that marks the entry as encrypted.
+    Encrypted,
+}
+
+const LOCAL_HEADER: u32 = 0x0403_4b50;
+const CENTRAL_HEADER: u32 = 0x0201_4b50;
+const END_OF_CENTRAL_DIRECTORY: u32 = 0x0605_4b50;
+
+/// Applies `patch` to every entry named `name` in a zip made by [`zip`] or [`zip_entries`] (no zip64, no data
+/// descriptors, no archive comment). Panics if no entry has that name.
+pub fn patch_entry(zip: &mut [u8], name: &str, patch: Patch<'_>) {
+    let end = zip.len() - 22;
+    assert_eq!(
+        u32_at(zip, end),
+        END_OF_CENTRAL_DIRECTORY,
+        "fixture zip has a comment"
+    );
+    let count = usize::from(u16_at(zip, end + 10));
+    let mut central = u32_at(zip, end + 16) as usize;
+    let mut found = false;
+    for _ in 0..count {
+        assert_eq!(u32_at(zip, central), CENTRAL_HEADER);
+        let name_len = usize::from(u16_at(zip, central + 28));
+        let extra_len = usize::from(u16_at(zip, central + 30));
+        let comment_len = usize::from(u16_at(zip, central + 32));
+        let local = u32_at(zip, central + 42) as usize;
+        assert_eq!(u32_at(zip, local), LOCAL_HEADER);
+        let local_name_len = usize::from(u16_at(zip, local + 26));
+        if &zip[central + 46..central + 46 + name_len] == name.as_bytes() {
+            found = true;
+            match patch {
+                Patch::Rename(to) => {
+                    assert_eq!(to.len(), name.len(), "a rename keeps the name length");
+                    assert_eq!(local_name_len, name_len);
+                    zip[central + 46..central + 46 + name_len].copy_from_slice(to);
+                    zip[local + 30..local + 30 + name_len].copy_from_slice(to);
+                }
+                Patch::DeclaredSize(size) => {
+                    set_u32(zip, central + 24, size);
+                    set_u32(zip, local + 22, size);
+                }
+                Patch::UnixMode(mode) => {
+                    // The high byte of "version made by" is the host system; 3 is Unix.
+                    zip[central + 5] = 3;
+                    set_u32(zip, central + 38, mode << 16);
+                }
+                Patch::Method(method) => {
+                    set_u16(zip, central + 10, method);
+                    set_u16(zip, local + 8, method);
+                }
+                Patch::Encrypted => {
+                    zip[central + 8] |= 1;
+                    zip[local + 6] |= 1;
+                }
+            }
+        }
+        central += 46 + name_len + extra_len + comment_len;
+    }
+    assert!(found, "no fixture entry named {name:?}");
+}
+
+fn u16_at(data: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([data[at], data[at + 1]])
+}
+
+fn u32_at(data: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
+fn set_u16(data: &mut [u8], at: usize, value: u16) {
+    data[at..at + 2].copy_from_slice(&value.to_le_bytes());
+}
+
+fn set_u32(data: &mut [u8], at: usize, value: u32) {
+    data[at..at + 4].copy_from_slice(&value.to_le_bytes());
 }
 
 /// Ids from Android's public `android.R.attr` table.

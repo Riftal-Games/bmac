@@ -78,6 +78,13 @@ pub fn read_info(path: &Path) -> Result<ApkInfo, ApkError> {
 /// Reads the manifest of an APK held by `reader`.
 pub fn read_info_from<R: Read + Seek>(reader: R) -> Result<ApkInfo, ApkError> {
     let mut archive = ZipArchive::new(reader).map_err(ApkError::Zip)?;
+    read_manifest(&mut archive).map(|(_, info)| info)
+}
+
+/// Reads the manifest of an open APK: its bytes, and what they parse to.
+pub(in crate::apk) fn read_manifest<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+) -> Result<(Vec<u8>, ApkInfo), ApkError> {
     let entry = archive
         .by_name(MANIFEST_ENTRY)
         .map_err(|error| match error {
@@ -85,11 +92,20 @@ pub fn read_info_from<R: Read + Seek>(reader: R) -> Result<ApkInfo, ApkError> {
             other => ApkError::Zip(other),
         })?;
     let claimed = entry.size();
-    read_entry(entry, claimed)
+    let bytes = read_entry_bytes(entry, claimed)?;
+    let info = parse(&bytes).map_err(ApkError::Manifest)?;
+    Ok((bytes, info))
 }
 
 /// Reads and parses a manifest entry whose zip directory gives `claimed` as its size.
-fn read_entry(mut entry: impl Read, claimed: u64) -> Result<ApkInfo, ApkError> {
+#[cfg(test)]
+fn read_entry(entry: impl Read, claimed: u64) -> Result<ApkInfo, ApkError> {
+    let bytes = read_entry_bytes(entry, claimed)?;
+    parse(&bytes).map_err(ApkError::Manifest)
+}
+
+/// Reads a manifest entry whose zip directory gives `claimed` as its size, at most one byte past the limit.
+fn read_entry_bytes(mut entry: impl Read, claimed: u64) -> Result<Vec<u8>, ApkError> {
     if claimed > MAX_MANIFEST_BYTES {
         return Err(ApkError::Manifest(ManifestError::TooLarge {
             size: claimed,
@@ -103,7 +119,7 @@ fn read_entry(mut entry: impl Read, claimed: u64) -> Result<ApkInfo, ApkError> {
         .take(MAX_MANIFEST_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(ApkError::Read)?;
-    parse(&bytes).map_err(ApkError::Manifest)
+    Ok(bytes)
 }
 
 /// Parses a binary `AndroidManifest.xml`.

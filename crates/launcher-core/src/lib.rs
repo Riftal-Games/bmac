@@ -4,6 +4,7 @@ pub mod apk;
 pub mod compat;
 pub mod endpoints;
 pub mod http;
+pub mod paths;
 pub mod versiondb;
 
 /// The launcher's version, shared by the CLI, the Tauri app and the UI.

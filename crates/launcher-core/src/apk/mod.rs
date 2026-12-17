@@ -1,5 +1,6 @@
 //! Android APK files: reading what bmac needs from them.
 
+pub mod extract;
 #[cfg(any(test, feature = "fixtures"))]
 #[doc(hidden)]
 pub mod fixture;
