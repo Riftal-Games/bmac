@@ -48,13 +48,22 @@ struct Google {
 
 impl Google {
     fn serving(toc_body: Vec<u8>) -> Self {
+        Self::serving_in_turn(vec![toc_body])
+    }
+
+    /// Answers each `toc` with the next body, and with the last one from then on.
+    fn serving_in_turn(toc_bodies: Vec<Vec<u8>>) -> Self {
         let mut server = mockito::Server::new();
         server
             .mock("POST", "/auth")
             .with_body(format!("Auth={MARKET_AUTH}\n"))
             .create();
         server.mock("GET", "/fdfe/userSettings").create();
-        server.mock("GET", "/fdfe/toc").with_body(toc_body).create();
+        let last = toc_bodies.len() - 1;
+        for (index, body) in toc_bodies.into_iter().enumerate() {
+            let toc = server.mock("GET", "/fdfe/toc").with_body(body);
+            if index < last { toc.expect(1) } else { toc }.create();
+        }
         let accept = server
             .mock("POST", Matcher::Regex("acceptTos".into()))
             .expect(0)
@@ -154,4 +163,26 @@ fn a_failed_accept_reports_the_error_after_the_terms_were_shown() {
         "bmac: accepting the Google Play terms failed: the server answered HTTP 403\n"
     );
     accept.assert();
+}
+
+#[test]
+fn terms_that_change_after_they_were_printed_are_not_accepted() {
+    let later = toc(&[
+        field(3, b"<p>Other fake terms</p>"),
+        field(7, TOS_TOKEN.as_bytes()),
+    ]
+    .concat());
+    let google = Google::serving_in_turn(vec![toc_with_terms(), later]);
+    let output = google.bmac("changed", &["--accept"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(
+        text(&output.stdout),
+        format!("terms: Google asks you to accept the Google Play terms\n{TERMS}\n")
+    );
+    assert_eq!(
+        text(&output.stderr),
+        "bmac: accepting the Google Play terms failed: Google asks for other terms than the ones shown, so \
+         nothing was sent\n"
+    );
+    google.accept.assert();
 }

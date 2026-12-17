@@ -359,7 +359,8 @@ fn with_no_terms_asked_for_nothing_is_accepted_and_no_consent_is_made() {
     play.accept.assert();
 }
 
-/// The app's sources, without their test files: only `google_accept_terms` may make a consent.
+/// The app's sources, without their test files: only `google_accept_terms` may make a consent, and only
+/// google.rs may accept terms.
 #[test]
 fn only_google_accept_terms_makes_a_terms_consent() {
     let google = include_str!("../google.rs");
@@ -370,12 +371,14 @@ fn only_google_accept_terms_makes_a_terms_consent() {
         .and_then(|rest| rest.split("\n}\n").next())
         .unwrap();
     assert!(command.contains("TermsConsent::from_user_action;"));
+    assert_eq!(google.matches("play::accept_shown_terms(").count(), 1);
     for other in [
         include_str!("../lib.rs"),
         include_str!("../ipc.rs"),
         include_str!("../download.rs"),
+        include_str!("../main.rs"),
     ] {
         assert!(!other.contains("from_user_action"));
-        assert!(!other.contains("play::accept_terms") && !other.contains("TermsConsent"));
+        assert!(!other.contains("accept_shown_terms") && !other.contains("TermsConsent"));
     }
 }

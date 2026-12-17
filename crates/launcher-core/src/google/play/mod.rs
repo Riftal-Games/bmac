@@ -1,7 +1,8 @@
 //! Google Play's device setup (R4 to R6 in `docs/upstream/google-play.md`): `userSettings`, `toc`, then
 //! `uploadDeviceConfig` and a second `toc` only when Google asks (ADR-006 decision 9). Setup reads whether Google
-//! asks for its terms to be accepted and never accepts them. Only [`accept_terms`] sends `acceptTos` (R7), and it
-//! needs a [`TermsConsent`], which only a user's explicit action creates (ADR-002, ADR-006).
+//! asks for its terms to be accepted and never accepts them. Only [`accept_shown_terms`] sends `acceptTos` (R7):
+//! only for the terms the user was shown, and with a [`TermsConsent`], which only a user's explicit action creates
+//! (ADR-002, ADR-006).
 //!
 //! [`PlayError`] never holds a token, id, e-mail or URL.
 
@@ -100,8 +101,8 @@ impl From<TocResponse> for Toc {
 }
 
 /// The user's explicit request to accept the Google Play terms they were shown. It has no public field and no
-/// `Default`, `Clone`, `Copy` or `Deserialize`, so no code path can make one or keep one for later; [`accept_terms`]
-/// takes it by value.
+/// `Default`, `Clone`, `Copy` or `Deserialize`, so no code path can make one or keep one for later;
+/// [`accept_shown_terms`] takes it by value.
 pub struct TermsConsent(());
 
 impl TermsConsent {
@@ -113,7 +114,7 @@ impl TermsConsent {
 }
 
 /// The terms Google asks for now, read by a fresh setup. Holds the token to accept them in memory only.
-pub struct Terms<'a> {
+pub(crate) struct Terms<'a> {
     session: Session<'a>,
     toc: Toc,
 }
@@ -152,6 +153,8 @@ pub enum PlayError {
     /// The answer lacks this part.
     Missing(&'static str),
     Store(keychain::Error),
+    /// Google asks for terms other than the ones the user was shown, so nothing was sent.
+    TermsChanged,
 }
 
 impl PlayError {
@@ -170,6 +173,9 @@ impl PlayError {
             Self::Unreadable => f.write_str("Google's answer is unreadable"),
             Self::Missing(part) => write!(f, "Google's answer has no {part}"),
             Self::Store(error) => write!(f, "{error}"),
+            Self::TermsChanged => {
+                f.write_str("Google asks for other terms than the ones shown, so nothing was sent")
+            }
         }
     }
 }
@@ -217,8 +223,8 @@ pub fn setup(
     Ok(terms(http, google, store)?.toc.terms)
 }
 
-/// Runs [`setup`] and keeps its last `toc`, so the terms shown are the ones [`accept_terms`] accepts.
-pub fn terms<'a>(
+/// Runs [`setup`] and keeps its last `toc`, the one whose token accepts its terms.
+pub(crate) fn terms<'a>(
     http: &'a Http,
     google: &Google,
     store: &'a dyn TokenStore,
@@ -233,9 +239,29 @@ pub fn terms<'a>(
     Ok(Terms { session, toc })
 }
 
+/// Reads the terms with a fresh setup and accepts them only when they are byte for byte `shown`: the raw `content`
+/// of the [`TermsState`] the user was shown, not its printed form. `consent` is called only then, so a consent is
+/// made only for the terms the user saw. Other terms fail with [`PlayError::TermsChanged`] and send nothing.
+pub fn accept_shown_terms(
+    http: &Http,
+    google: &Google,
+    store: &dyn TokenStore,
+    shown: &str,
+    consent: impl FnOnce() -> TermsConsent,
+) -> Result<Acceptance, AcceptError> {
+    let terms = terms(http, google, store)?;
+    match terms.state() {
+        TermsState::NotRequired => Ok(Acceptance::NothingToAccept),
+        TermsState::Required { content, .. } if content != shown => {
+            Err(AcceptError(PlayError::TermsChanged))
+        }
+        TermsState::Required { .. } => accept_terms(terms, consent()),
+    }
+}
+
 /// Accepts the terms `terms` holds with their fresh token, always with marketing e-mails off. Sent once: a 401 is
 /// not retried, so one consent sends at most one `acceptTos`.
-pub fn accept_terms(terms: Terms<'_>, consent: TermsConsent) -> Result<Acceptance, AcceptError> {
+fn accept_terms(terms: Terms<'_>, consent: TermsConsent) -> Result<Acceptance, AcceptError> {
     let TermsConsent(()) = consent;
     let Terms { session, toc } = terms;
     let token = match (&toc.terms, toc.tos_token) {

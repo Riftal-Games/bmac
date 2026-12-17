@@ -9,13 +9,13 @@ use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::{Endpoints, Google};
 use launcher_core::google::auth::Client;
 use launcher_core::google::play::delivery::{self, DeliveryError};
-use launcher_core::google::play::{self, TermsConsent, TermsState};
+use launcher_core::google::play::{self, Acceptance, TermsConsent, TermsState};
 use launcher_core::google::{self as google_client, checkin};
 use launcher_core::http::Http;
 use launcher_core::install::{self, Event};
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
 use launcher_core::paths;
-use launcher_core::versiondb::{self, RemoteVersion};
+use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
 
 #[derive(Parser)]
 #[command(name = "bmac", version = launcher_core::app_version(), about = "Mac launcher for Minecraft Bedrock")]
@@ -232,30 +232,41 @@ fn google_setup() -> CliResult<String> {
     Ok(format!("device checked in\n{terms}"))
 }
 
-/// Passing `--accept` is the user's explicit action (ADR-002): the only place the CLI makes a [`TermsConsent`].
+/// Passing `--accept` is the user's explicit action (ADR-002): the only place the CLI makes a [`TermsConsent`],
+/// and only for the terms it just printed.
 fn google_terms(accept: bool) -> CliResult<String> {
     let store = open_store()?;
     let http = Http::new();
-    let terms = play::terms(&http, &Google::from_env(), &*store)?;
-    match (terms.state(), accept) {
+    let google = Google::from_env();
+    let state = play::setup(&http, &google, &*store)?;
+    let shown = match (&state, accept) {
         (TermsState::NotRequired, true) => return Ok("nothing to accept".into()),
-        (state, false) => {
-            let how = match state {
-                TermsState::Required { .. } => "\nRun \"bmac google terms --accept\" to accept",
-                TermsState::NotRequired => "",
-            };
-            return Ok(format!("{state}{how}"));
+        (TermsState::Required { .. }, false) => {
+            return Ok(format!(
+                "{state}\nRun \"bmac google terms --accept\" to accept"
+            ));
         }
-        (TermsState::Required { .. }, true) => {}
-    }
+        (TermsState::NotRequired, false) => return Ok(state.to_string()),
+        (TermsState::Required { content, .. }, true) => content,
+    };
     // The user sees what they accept before it is sent; if the terms cannot be printed, nothing is sent.
     let mut stdout = io::stdout().lock();
-    writeln!(stdout, "{}", terms.state())
+    writeln!(stdout, "{state}")
         .and_then(|()| stdout.flush())
         .map_err(|_| "could not print the terms; nothing was accepted")?;
     drop(stdout);
-    play::accept_terms(terms, TermsConsent::from_user_action())?;
-    Ok("terms accepted".into())
+    let accepted = play::accept_shown_terms(
+        &http,
+        &google,
+        &*store,
+        shown,
+        TermsConsent::from_user_action,
+    )?;
+    Ok(match accepted {
+        Acceptance::Accepted => "terms accepted",
+        Acceptance::NothingToAccept => "nothing to accept",
+    }
+    .into())
 }
 
 fn apk_info(file: &Path) -> ExitCode {
@@ -295,16 +306,13 @@ fn versions_remote(json: bool, selection: Selection) -> ExitCode {
 
 /// The version code of `name` in the version list, which is read before anything is sent to Google.
 fn version_code(name: &str) -> CliResult<u64> {
-    let versions = versiondb::fetch_remote(&Http::new(), &Endpoints::from_env())?;
-    let version = versions
-        .iter()
-        .find(|version| version.name() == name)
-        .ok_or_else(|| {
-            format!(
-                "{name:?} is not in the version list; \"bmac versions remote --all\" lists them"
-            )
-        })?;
-    Ok(version.code())
+    match versiondb::code_of(&Http::new(), &Endpoints::from_env(), name) {
+        Err(VersionDbError::NotListed) => Err(format!(
+            "{name:?} is not in the version list; \"bmac versions remote --all\" lists them"
+        )
+        .into()),
+        found => Ok(found?),
+    }
 }
 
 fn versions_check(name: &str) -> ExitCode {

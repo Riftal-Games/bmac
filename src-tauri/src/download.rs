@@ -201,8 +201,8 @@ async fn run(
     emit(last);
 }
 
-/// Looks the version code up in the version list, as `bmac versions download` does, then downloads. Returns the
-/// version folder and how many APKs could not be deleted.
+/// Looks the version code up with launcher-core's `versiondb::code_of`, as `bmac versions download` does, then
+/// downloads. Returns the version folder and how many APKs could not be deleted.
 fn fetch(
     job: &Job,
     name: &str,
@@ -212,11 +212,7 @@ fn fetch(
     let store = job.store.clone()?;
     let data_dir = job.data_dir.clone()?;
     let http = Http::new();
-    let code = versiondb::fetch_remote(&http, &job.endpoints)?
-        .iter()
-        .find(|version| version.name() == name)
-        .ok_or(ErrorKind::UnknownVersion)?
-        .code();
+    let code = versiondb::code_of(&http, &job.endpoints, name)?;
     if cancel.load(Ordering::SeqCst) {
         return Err(ErrorKind::Cancelled);
     }

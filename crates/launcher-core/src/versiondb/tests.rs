@@ -269,3 +269,40 @@ fn fetch_remote_reports_malformed_body() {
         })
     );
 }
+
+#[test]
+fn code_of_returns_the_code_of_the_exact_name() {
+    let mut server = mockito::Server::new();
+    let mock = server
+        .mock("GET", "/versions.arm64-v8a.json.min")
+        .with_body(THREE_ENTRIES)
+        .create();
+    let code = code_of(&Http::new(), &endpoints_for(&server), "1.0.2.2");
+    assert_eq!(code, Ok(900000202));
+    mock.assert();
+}
+
+#[test]
+fn code_of_refuses_a_name_not_in_the_list() {
+    let mut server = mockito::Server::new();
+    server
+        .mock("GET", "/versions.arm64-v8a.json.min")
+        .with_body(THREE_ENTRIES)
+        .create();
+    for name in ["1.0.2", "1.0.2.20", "1.0.2.2 ", "", "1.0.2.2\n"] {
+        let error = code_of(&Http::new(), &endpoints_for(&server), name).unwrap_err();
+        assert_eq!(error, VersionDbError::NotListed, "{name:?}");
+        assert_eq!(error.to_string(), "the version is not in the version list");
+    }
+}
+
+#[test]
+fn code_of_passes_on_a_failed_download() {
+    let mut server = mockito::Server::new();
+    server
+        .mock("GET", "/versions.arm64-v8a.json.min")
+        .with_status(404)
+        .create();
+    let error = code_of(&Http::new(), &endpoints_for(&server), "1.0.2.2").unwrap_err();
+    assert_eq!(error, VersionDbError::Http(HttpError::Status(404)));
+}

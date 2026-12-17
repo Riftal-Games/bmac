@@ -250,8 +250,7 @@ async fn setup(google: Google, store: Result<Store, keychain::Error>) -> Result<
     .await
 }
 
-/// Reads the terms with a fresh setup and, when they are byte for byte the `shown` ones, calls `consent` and
-/// accepts them, with marketing e-mails always declined.
+/// launcher-core's `play::accept_shown_terms`, which calls `consent` only for the `shown` terms.
 async fn accept(
     google: Google,
     store: Result<Store, keychain::Error>,
@@ -260,16 +259,7 @@ async fn accept(
 ) -> Result<Accepted, ErrorKind> {
     let store = store?;
     ipc::blocking(move || {
-        let http = Http::new();
-        let terms = play::terms(&http, &google, &*store)?;
-        match terms.state() {
-            TermsState::NotRequired => return Ok(Accepted::NothingToAccept),
-            TermsState::Required { content, .. } if *content != shown => {
-                return Err(ErrorKind::TermsChanged);
-            }
-            TermsState::Required { .. } => {}
-        }
-        match play::accept_terms(terms, consent()) {
+        match play::accept_shown_terms(&Http::new(), &google, &*store, &shown, consent) {
             Ok(Acceptance::Accepted) => Ok(Accepted::Accepted),
             Ok(Acceptance::NothingToAccept) => Ok(Accepted::NothingToAccept),
             Err(error) => Err(error.0.into()),

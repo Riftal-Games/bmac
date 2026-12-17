@@ -99,6 +99,16 @@ pub fn fetch_remote(
     parse_list(&body).map_err(VersionDbError::Parse)
 }
 
+/// The version code of the entry named exactly `name` in the downloaded list. Fails with
+/// [`VersionDbError::NotListed`] when no entry has that name.
+pub fn code_of(http: &Http, endpoints: &Endpoints, name: &str) -> Result<u64, VersionDbError> {
+    fetch_remote(http, endpoints)?
+        .iter()
+        .find(|version| version.name() == name)
+        .map(RemoteVersion::code)
+        .ok_or(VersionDbError::NotListed)
+}
+
 pub fn list_url(endpoints: &Endpoints) -> String {
     format!("{}/{LIST_FILE}", endpoints.versiondb.trim_end_matches('/'))
 }
@@ -220,6 +230,8 @@ impl std::error::Error for ParseError {}
 pub enum VersionDbError {
     Http(HttpError),
     Parse(ParseError),
+    /// No entry has the name asked for.
+    NotListed,
 }
 
 impl fmt::Display for VersionDbError {
@@ -227,6 +239,7 @@ impl fmt::Display for VersionDbError {
         match self {
             Self::Http(error) => write!(f, "could not download the version list: {error}"),
             Self::Parse(error) => error.fmt(f),
+            Self::NotListed => f.write_str("the version is not in the version list"),
         }
     }
 }

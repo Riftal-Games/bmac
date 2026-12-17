@@ -400,6 +400,16 @@ pub mod mock {
             let state = terms.state().clone();
             (state, accept_terms(terms, consent))
         }
+
+        /// Accepts the terms only if they are `shown`, as both the app and `bmac google terms --accept` do.
+        fn accept_shown(
+            &self,
+            store: &MemoryStore,
+            shown: &str,
+            consent: impl FnOnce() -> TermsConsent,
+        ) -> Result<Acceptance, AcceptError> {
+            accept_shown_terms(&Http::new(), &self.endpoint(), store, shown, consent)
+        }
     }
 
     pub fn checked_in() -> MemoryStore {
@@ -667,6 +677,89 @@ pub mod mock {
         google.serve_setup(super::toc(&[field(22, COOKIE_1.as_bytes())]));
         let store = checked_in();
         assert_eq!(ready(&Http::new(), &google.endpoint(), &store), Ok(()));
+        google.accept.assert();
+    }
+
+    fn no_consent() -> TermsConsent {
+        panic!("a consent was made")
+    }
+
+    #[test]
+    fn the_shown_terms_are_accepted_with_one_consent_and_one_accept_tos() {
+        let mut google = Google::new();
+        let setup = google.serve_setup(toc_with_terms(COOKIE_1));
+        let accept = google
+            .accept_once()
+            .with_body(wrapper_with(22, &[]))
+            .create();
+        let store = checked_in();
+        let mut consents = 0;
+
+        let accepted = google.accept_shown(&store, TERMS, || {
+            consents += 1;
+            TermsConsent::from_user_action()
+        });
+
+        assert_eq!(accepted, Ok(Acceptance::Accepted));
+        assert_eq!(consents, 1);
+        for mock in setup.iter().chain([&accept, &google.accept]) {
+            mock.assert();
+        }
+    }
+
+    /// The printed form of the terms is not what was shown: the comparison is with the raw content.
+    #[test]
+    fn terms_other_than_the_shown_ones_are_terms_changed_and_nothing_is_sent() {
+        let printed = TermsState::Required {
+            content: TERMS.into(),
+            marketing_checkbox_text: None,
+        }
+        .to_string();
+        for shown in [
+            "<p>Older fake terms</p>",
+            &format!("{TERMS} "),
+            "",
+            &printed,
+        ] {
+            let mut google = Google::new();
+            google.serve_setup(toc_with_terms(COOKIE_1));
+            let store = checked_in();
+
+            let error = google.accept_shown(&store, shown, no_consent).unwrap_err();
+
+            assert_eq!(error, AcceptError(PlayError::TermsChanged), "{shown:?}");
+            assert_eq!(
+                error.to_string(),
+                "accepting the Google Play terms failed: Google asks for other terms than the ones shown, so \
+                 nothing was sent"
+            );
+            google.accept.assert();
+        }
+    }
+
+    #[test]
+    fn with_no_terms_asked_for_nothing_is_sent_and_no_consent_is_made() {
+        let mut google = Google::new();
+        let setup = google.serve_setup(super::toc(&[field(22, COOKIE_1.as_bytes())]));
+        let store = checked_in();
+
+        let accepted = google.accept_shown(&store, TERMS, no_consent);
+
+        assert_eq!(accepted, Ok(Acceptance::NothingToAccept));
+        for mock in setup.iter().chain([&google.accept]) {
+            mock.assert();
+        }
+    }
+
+    #[test]
+    fn a_failed_setup_makes_no_consent_and_sends_nothing() {
+        let google = Google::new();
+        let store = checked_in();
+        store.delete(Key::AndroidId).unwrap();
+
+        let accepted = google.accept_shown(&store, TERMS, no_consent);
+
+        assert_eq!(accepted, Err(AcceptError(PlayError::NotCheckedIn)));
         google.accept.assert();
     }
 }

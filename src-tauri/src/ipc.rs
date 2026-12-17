@@ -148,6 +148,7 @@ impl From<PlayError> for ErrorKind {
             PlayError::Refused(_) => Self::Refused,
             PlayError::Unreadable | PlayError::Missing(_) => Self::Unusable,
             PlayError::Store(_) => Self::Store,
+            PlayError::TermsChanged => Self::TermsChanged,
         }
     }
 }
@@ -167,6 +168,7 @@ impl From<VersionDbError> for ErrorKind {
         match error {
             VersionDbError::Http(_) => Self::Network,
             VersionDbError::Parse(_) => Self::Unusable,
+            VersionDbError::NotListed => Self::UnknownVersion,
         }
     }
 }

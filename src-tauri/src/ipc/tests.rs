@@ -1,6 +1,7 @@
 use launcher_core::google::play::PlayError;
 use launcher_core::google::signin::WINDOW_LABEL;
 use launcher_core::keychain::{self, Backend, Key, Secret};
+use launcher_core::versiondb::VersionDbError;
 use serde_json::json;
 
 use super::{ErrorKind, MAIN_WINDOW, Tokens, main_only};
@@ -44,6 +45,11 @@ fn error_kinds_are_fixed_snake_case_strings() {
             "terms_not_accepted",
         ),
         (ErrorKind::from(PlayError::NotCheckedIn), "not_checked_in"),
+        (ErrorKind::from(PlayError::TermsChanged), "terms_changed"),
+        (
+            ErrorKind::from(VersionDbError::NotListed),
+            "unknown_version",
+        ),
         (ErrorKind::from(PlayError::NoEmail), "not_signed_in"),
         (
             ErrorKind::from(PlayError::Refused("Google's own words".to_owned())),

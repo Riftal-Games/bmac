@@ -216,3 +216,33 @@ fn download_refuses_an_installed_version_and_leaves_it_alone() {
     );
     assert_eq!(fs::read_to_string(&kept).unwrap(), "kept");
 }
+
+#[test]
+fn download_refuses_a_name_not_in_the_version_list_and_asks_google_nothing() {
+    let mut server = mockito::Server::new();
+    let data = scratch("unknown");
+    server
+        .mock("GET", "/versions.arm64-v8a.json.min")
+        .with_body(LIST)
+        .create();
+    let google = [
+        server
+            .mock("GET", Matcher::Regex("^/(fdfe|apk)/".into()))
+            .expect(0)
+            .create(),
+        server.mock("POST", Matcher::Any).expect(0).create(),
+    ];
+
+    let output = bmac(&server, &data, "1.21.72");
+
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(
+        text(&output.stderr),
+        "bmac: \"1.21.72\" is not in the version list; \"bmac versions remote --all\" lists them\n"
+    );
+    for mock in google {
+        mock.assert();
+    }
+    assert!(!data.exists());
+}
