@@ -4,7 +4,7 @@ title: Keep Google tokens only in the macOS Keychain
 milestone: M3a
 area: backend
 status: todo
-depends_on: [S-6]
+depends_on: [S-6, T-024]
 e2e: false
 paths:
   - Cargo.toml
@@ -37,6 +37,8 @@ string type that never prints its value. `bmac google status` says whether a Goo
 - Getting a token (T-010). Item names beyond the account token: ADR-006 lists them; later tasks add them.
 
 ## Context
+- Dev builds are signed with Nasir's own development identity when `BMAC_SIGN_IDENTITY` is set in `.env.local`
+  (T-024), so the Keychain asks only once. Without it, expect a prompt after each rebuild; record what happens.
 - PLAN M4 rule, adopted here for Google: tokens only in the macOS Keychain, never in files, logs or the repo.
   Upstream keeps them in a settings file with the key beside it (ADR-002 step 7); bmac does not.
 - Keychain crate: ADR-006. Service name prefix `games.riftal.bmac.google` (the app identifier in

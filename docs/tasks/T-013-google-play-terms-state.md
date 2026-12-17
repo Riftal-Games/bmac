@@ -7,6 +7,7 @@ status: todo
 depends_on: [T-012]
 e2e: false
 paths:
+  - crates/launcher-core/src/http.rs
   - crates/launcher-core/src/google/play/**
   - crates/launcher-core/src/google/proto/**
   - crates/launcher-core/src/google/mod.rs

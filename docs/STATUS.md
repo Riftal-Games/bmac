@@ -25,7 +25,9 @@ S-1 decisions (Nasir, 2026-12-17): base is upstream mcpelauncher-manifest `ng` p
 Riftal-Games/bmac-core created; ANGLE copied from the installed upstream app for the launch; game files come from
 bmac's own download (T-023), so the launch moved to S-8.
 
-M3a decisions (Nasir, 2026-12-17): versions go in bmac's own Application Support folder; one Google sign-in
+M3a decisions (Nasir, 2026-12-17): no device ids sent to Google (like upstream); bundled CA roots for Google
+requests (no download behind HTTPS-inspecting proxies); dev builds signed with Nasir's Apple Development identity
+when BMAC_SIGN_IDENTITY is set (T-024); versions go in bmac's own Application Support folder; one Google sign-in
 page load by an agent allowed for S-7 (no account, nothing typed); developer-only until ADR-005; test version 1.21.72.01.
 
 ## M3a task list (planned 2026-12-17)
@@ -55,6 +57,7 @@ page load by an agent allowed for S-7 (no account, nothing typed); developer-onl
 | T-021 | Download a listed game version with progress | ui | todo |
 | T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | todo |
 | T-023 | Record Nasir's manual Google Play download check | docs | todo |
+| T-024 | Sign dev builds with a local identity when one is configured | infra | todo |
 
 ## Notes
 - Bootstrap done 2026-12-17. `just gate-full` passes on main; the task loop ran end to end once (T-001).

@@ -34,6 +34,8 @@ ADR-006 says Play gives one, the hash, then renames to the final file.
 - Google-specific requests (T-015). Parallel downloads. Choosing what to download (T-016).
 
 ## Context
+- From S-6 (ADR-006): ureq drops the `Cookie` header on every redirect, so follow download redirects in bmac's own
+  code and resend the cookie only to the same host. Extend `http.rs` for headers, 206 and 3xx statuses.
 - Upstream compares no checksum (ADR-002 step 5, `[ui] googleapkdownloadtask.cpp:77-227`); this check is bmac's own.
 - `AndroidAppDeliveryData.downloadSize` / `signature` and the same per split (`[gpa] proto/play_download.proto:63-90`).
   What `signature` encodes, and so which hash (if any) to check, is in ADR-006. If ADR-006 leaves it open, check

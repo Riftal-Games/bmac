@@ -7,6 +7,7 @@ status: in_progress
 depends_on: []
 e2e: false
 paths:
+  - docs/decisions/ADR-002-getting-the-game.md
   - docs/decisions/ADR-006-*.md
   - docs/upstream/google-play.md
 ---

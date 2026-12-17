@@ -18,14 +18,14 @@ paths:
 
 ## Goal
 `launcher-core` has one fixed Android device profile (the one ADR-006 names) that produces the
-`DeviceConfigurationProto`, the checkin build fields and the Finsky and checkin user agents, plus device ids
-generated once and kept in the token store (T-009).
+`DeviceConfigurationProto`, the checkin build fields and the Finsky and checkin user agents. It sends no device ids
+(no MAC, serial or MEID; logging id 0), like the shipped upstream launcher (ADR-006, confirmed by Nasir 2026-12-17).
 
 ## Acceptance
 - [ ] `cargo test -p launcher-core google::device` passes, including a test that the encoded
       `DeviceConfigurationProto` decodes back with `arm64-v8a` in `nativePlatform` and the GL ES version ADR-006 gives
-- [ ] Generated ids (MAC, serial, MEID or whatever ADR-006 lists) are created once, stored, and reused: a test with
-      the in-memory store shows two loads give the same ids
+- [ ] The checkin build fields carry no MAC, serial or MEID and logging id 0: a test decodes the encoded request
+      and checks those fields are absent or 0
 - [ ] The Finsky user agent string matches the format in ADR-006 (test with the expected string)
 - [ ] No value in the profile comes from a GPL-3.0 file; the profile's source file names its origin and licence
       in one comment line

@@ -7,6 +7,7 @@ status: todo
 depends_on: [T-009]
 e2e: false
 paths:
+  - crates/launcher-core/src/http.rs
   - crates/launcher-core/src/google/**
   - crates/launcher-core/src/endpoints.rs
   - crates/launcher-core/src/lib.rs
@@ -37,6 +38,9 @@ from it. `bmac google sign-in --oauth-token-stdin` runs the exchange with the to
   bmac never handles a Google password.
 
 ## Context
+- From S-6 (ADR-006): extend `crates/launcher-core/src/http.rs` here for every later Google request, not just
+  this one: POST bodies (form and gzip), per-request headers and user agent, the body of 4xx answers (auth puts
+  `Error=` there; never log it), no redirects (`max_redirects(0)`) and HTTPS only in release builds.
 - ADR-002 step 2; `[gpa] lib/playapi/login.cpp:12-59` (form fields, `ACCESS_TOKEN=1`, `add_account=1`,
   `droidguard_results=null`), `:61-109` (response `key=value` lines), `:126-134` (service tokens). Apache-2.0:
   read for behaviour, write fresh Rust (subject to ADR-005).
