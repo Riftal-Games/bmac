@@ -3,7 +3,7 @@ id: T-022
 title: Test sign-in, terms and download end to end against a local mock Google
 milestone: M3a
 area: infra
-status: todo
+status: in_progress
 depends_on: [T-021]
 e2e: true
 paths:
@@ -30,6 +30,16 @@ mock server that bmac's debug endpoint overrides point at. No request leaves the
 - A real Google account or any Google host. Screenshots of Google's real page.
 
 ## Context
+- Main session, 2026-12-17: e2e/wdio.conf.ts already passes `env: { BMAC_TOKEN_STORE: "memory" }` to the app
+  (T-019; @wdio/tauri-service 1.5.1 merges `options.env` after `process.env`, verified in its source), so the
+  environment does reach the app. Add the mock's variables there the same way; a temp `BMAC_DATA_DIR` per run.
+- UI as merged (T-019/T-020/T-021): read ui/src/google/ and ui/src/versions/ for the exact button names and texts.
+  The terms dialog opens on the terms text; Accept is a button named "Accept". Download buttons are named
+  "Download <name>". The developer screens are on in debug builds (`__BMAC_DEV__`).
+- Also check in the real window that "Copy path" works (WKWebView `navigator.clipboard`); if it fails, record it
+  and say so, don't fix UI here (ui/ is outside this task's paths).
+- Keychain check: `security find-generic-password -s games.riftal.bmac.google` with no `-w` before and after, and
+  compare exit codes only; never print or read a secret.
 - From T-005's review: debug E2E builds turn developer mode on, so every E2E run currently fetches the real
   version list. Point the version endpoints at the local mock for all E2E runs (BMAC_VERSIONDB_URL works in debug builds).
 - Mock server: a `launcher-core` example (feature `fixtures`) that serves the versiondb list, a fake sign-in page,

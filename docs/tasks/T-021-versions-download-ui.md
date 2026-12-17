@@ -3,7 +3,7 @@ id: T-021
 title: Download a listed game version with progress
 milestone: M3a
 area: ui
-status: in_progress
+status: done
 depends_on: [T-005, T-018, T-020]
 e2e: false
 paths:
@@ -18,12 +18,12 @@ Each version that runs on this Mac has a Download button. Pressing it streams pr
 folder path and a Copy button.
 
 ## Acceptance
-- [ ] `pnpm -C ui test --run` passes, with tests (mocked channel events) for progress, extracting, finished with
+- [x] `pnpm -C ui test --run` passes, with tests (mocked channel events) for progress, extracting, finished with
       path, cancelled, failed with each `kind`, and Retry calling `versions_download` again
-- [ ] Download is disabled with a reason when signed out or when terms are required (tests)
-- [ ] Only one download runs at a time; other buttons are disabled while it runs (test)
-- [ ] Progress is announced to assistive tech (`role="progressbar"` with `aria-valuenow`) and respects reduced motion
-- [ ] `scripts/gate.sh fast` passes
+- [x] Download is disabled with a reason when signed out or when terms are required (tests)
+- [x] Only one download runs at a time; other buttons are disabled while it runs (test)
+- [x] Progress is announced to assistive tech (`role="progressbar"` with `aria-valuenow`) and respects reduced motion
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - Launching the downloaded version (M1). Revealing the folder in Finder (needs an opener plugin; later).
@@ -46,3 +46,15 @@ folder path and a Copy button.
 - Screens from T-005 (list), T-019 (account), T-020 (terms).
 
 ## Log
+- 2026-12-17 ui-builder: Download button per runnable version, per-file progress bars, Cancel, Retry, finished path
+  with Copy, a plain message for every error kind, `apks_left` note. Download enabled only when signed in and
+  `terms.ready`. T-005 items: developer screens lazy behind a build-time flag, no row delays under reduced motion,
+  tokens.
+- 2026-12-17 reviewer: PASS. Fixes: "part kept" only on cancel (extraction failures delete the downloads folder); a
+  run that returns with no last event ends `internal` after 2 s; leaving the screen cancels the download;
+  terms_not_accepted / terms_changed re-read the terms (never accept) so the terms screen reopens; clipboard write
+  inside the click; `__BMAC_DEV__` Vite define replaces `isDevMode` (paths widened to vite.config.ts and
+  vite-env.d.ts; release build has no GetTheGame chunk); `already_installed` is a neutral note.
+- Not checked in the real window yet: Copy path through `navigator.clipboard` in WKWebView (T-022).
+- Size: about 1,350 lines (about 480 tests, about 110 message text) against the 400-line rule.
+- 2026-12-17 merged as b080a2b via task-finish (rebase, full gate with E2E PASS, squash, push).
