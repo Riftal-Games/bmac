@@ -3,7 +3,7 @@ id: T-007
 title: Extract base and split APKs into a game version folder
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-006]
 e2e: false
 paths:

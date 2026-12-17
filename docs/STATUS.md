@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-024 (513f8d8)
-In progress: T-006 (review), S-7
+Last merged: T-006 (84b0c92)
+In progress: S-7, T-007
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -39,8 +39,8 @@ page load by an agent allowed for S-7 (no account, nothing typed); developer-onl
 | T-003 | Show only game versions that run on this Mac by default | backend | done |
 | T-004 | Expose the remote version list as a Tauri command | backend | done |
 | T-005 | Show the downloadable game versions in the app | ui | done |
-| T-006 | Read package and version from an APK's binary manifest | backend | in_progress |
-| T-007 | Extract base and split APKs into a game version folder | backend | todo |
+| T-006 | Read package and version from an APK's binary manifest | backend | done |
+| T-007 | Extract base and split APKs into a game version folder | backend | in_progress |
 | T-008 | Download a file with progress, resume and integrity checks | backend | todo |
 | T-009 | Keep Google tokens only in the macOS Keychain | backend | todo |
 | T-010 | Exchange a Google sign-in token for a stored account token | backend | todo |
