@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-017 (ce8b80c)
-In progress: T-018, T-019
+Last merged: T-019 (9551ed9)
+In progress: T-018
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -53,7 +53,7 @@ blocks the window at T-023, stop and ask.
 | T-016 | Download a game version from Google Play into a version folder | backend | done |
 | T-017 | Sign in to Google in a bmac window | backend | done |
 | T-018 | Drive the Google Play download from Tauri commands | backend | in_progress |
-| T-019 | Show the Google account state with sign-in and sign-out | ui | in_progress |
+| T-019 | Show the Google account state with sign-in and sign-out | ui | done |
 | T-020 | Ask the user to accept Google Play's terms with an explicit click | ui | todo |
 | T-021 | Download a listed game version with progress | ui | todo |
 | T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | todo |
