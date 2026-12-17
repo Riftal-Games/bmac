@@ -7,6 +7,7 @@ use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::Endpoints;
 use launcher_core::http::Http;
+use launcher_core::keychain::{self, Backend};
 use launcher_core::versiondb::{self, RemoteVersion};
 
 #[derive(Parser)]
@@ -26,6 +27,17 @@ enum Command {
     /// Android APK files.
     #[command(subcommand)]
     Apk(ApkCommand),
+    /// The Google account bmac downloads game versions with. Its items live only in the login keychain.
+    #[command(subcommand)]
+    Google(GoogleCommand),
+}
+
+#[derive(Subcommand)]
+enum GoogleCommand {
+    /// Print "signed in" or "not signed in". Never prints a token.
+    Status,
+    /// Delete every Google item bmac keeps in the Keychain. Exits 0 when there is nothing to delete.
+    SignOut,
 }
 
 #[derive(Subcommand)]
@@ -69,6 +81,36 @@ fn main() -> ExitCode {
             versions_remote(json, selection)
         }
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
+        Command::Google(command) => google(command),
+    }
+}
+
+fn google(command: GoogleCommand) -> ExitCode {
+    let line = Backend::from_env().and_then(|backend| {
+        let store = backend.open();
+        match command {
+            GoogleCommand::Status => keychain::signed_in(&*store).map(|signed_in| {
+                if signed_in {
+                    "signed in"
+                } else {
+                    "not signed in"
+                }
+            }),
+            GoogleCommand::SignOut => keychain::sign_out(&*store).map(|deleted| {
+                if deleted == 0 {
+                    "nothing to delete"
+                } else {
+                    "signed out"
+                }
+            }),
+        }
+    });
+    match line {
+        Ok(line) => write_stdout(&format!("{line}\n")),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 

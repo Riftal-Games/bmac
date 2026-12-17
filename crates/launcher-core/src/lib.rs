@@ -5,6 +5,7 @@ pub mod compat;
 pub mod download;
 pub mod endpoints;
 pub mod http;
+pub mod keychain;
 pub mod paths;
 pub mod versiondb;
 
