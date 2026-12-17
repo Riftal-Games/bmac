@@ -5,6 +5,7 @@
 //!
 //! [`PlayError`] never holds a token, id, e-mail or URL.
 
+pub mod delivery;
 #[cfg(test)]
 mod tests;
 
@@ -245,7 +246,7 @@ pub fn accept_terms(terms: Terms<'_>, consent: TermsConsent) -> Result<Acceptanc
         .call(&Request::AcceptTos(token))
         .map_err(PlayError::Http);
     answer
-        .and_then(parse_as::<AcceptTosAnswer>)?
+        .and_then(parse)?
         .payload
         .and_then(|payload| payload.accept_tos_response)
         .map(|_| Acceptance::Accepted)
@@ -255,8 +256,18 @@ pub fn accept_terms(terms: Terms<'_>, consent: TermsConsent) -> Result<Acceptanc
 /// Runs setup and fails with [`PlayError::TermsNotAccepted`] while Google asks for terms, as every Play call after
 /// setup does first. Never accepts them.
 pub fn ready(http: &Http, google: &Google, store: &dyn TokenStore) -> Result<(), PlayError> {
-    match terms(http, google, store)?.toc.terms {
-        TermsState::NotRequired => Ok(()),
+    ready_session(http, google, store).map(|_| ())
+}
+
+/// [`ready`], keeping its session for the Play call that follows.
+fn ready_session<'a>(
+    http: &'a Http,
+    google: &Google,
+    store: &'a dyn TokenStore,
+) -> Result<Session<'a>, PlayError> {
+    let Terms { session, toc } = terms(http, google, store)?;
+    match toc.terms {
+        TermsState::NotRequired => Ok(session),
         TermsState::Required { .. } => Err(PlayError::TermsNotAccepted),
     }
 }
@@ -266,24 +277,9 @@ enum Request {
     Toc,
     UploadDeviceConfig(Vec<u8>),
     AcceptTos(Secret),
+    /// The version code of [`delivery::PACKAGE`].
+    Delivery(u64),
 }
-
-/// `ResponseWrapper` read only for `payload.acceptTosResponse` [22], play_respone.proto:93-94,103 (Google-Play-API
-/// 873b957, Apache-2.0; subject to ADR-005).
-#[derive(Clone, PartialEq, prost::Message)]
-struct AcceptTosAnswer {
-    #[prost(message, optional, tag = "1")]
-    payload: Option<AcceptTosPayload>,
-}
-
-#[derive(Clone, PartialEq, prost::Message)]
-struct AcceptTosPayload {
-    #[prost(message, optional, tag = "22")]
-    accept_tos_response: Option<AcceptTosResponse>,
-}
-
-#[derive(Clone, PartialEq, prost::Message)]
-struct AcceptTosResponse {}
 
 /// What every Play request needs. No `Debug`: it holds tokens and ids.
 struct Session<'a> {
@@ -383,10 +379,18 @@ impl<'a> Session<'a> {
 
     fn call(&self, request: &Request) -> Result<Answer, HttpError> {
         let (path, config_token) = match request {
-            Request::UserSettings => ("userSettings", false),
-            Request::Toc => ("toc", true),
-            Request::UploadDeviceConfig(_) => ("uploadDeviceConfig", true),
-            Request::AcceptTos(_) => ("acceptTos", false),
+            Request::UserSettings => ("userSettings".to_owned(), false),
+            Request::Toc => ("toc".to_owned(), true),
+            Request::UploadDeviceConfig(_) => ("uploadDeviceConfig".to_owned(), true),
+            Request::AcceptTos(_) => ("acceptTos".to_owned(), false),
+            // The query upstream sends, [gpa] lib/playapi/api.cpp:199-216; neither value needs escaping.
+            Request::Delivery(code) => (
+                format!(
+                    "delivery?doc={}&ot=1&vc={code}&fdcf=1&fdcf=2",
+                    delivery::PACKAGE
+                ),
+                false,
+            ),
         };
         let authorization = format!("GoogleLogin auth={}", self.service_token.expose());
         let mut headers = vec![
@@ -427,7 +431,7 @@ impl<'a> Session<'a> {
                 post(Body::Form(&[("toscme", "false"), ("tost", token.expose())]))
             }
             Request::UploadDeviceConfig(body) => post(Body::Bytes(body)),
-            Request::UserSettings | Request::Toc => self.http.get(&Get {
+            Request::UserSettings | Request::Toc | Request::Delivery(_) => self.http.get(&Get {
                 url: &url,
                 user_agent: &user_agent,
                 headers: &headers,
@@ -511,12 +515,8 @@ fn shown(message: &str) -> String {
     shown
 }
 
+/// A 200 answer as a `ResponseWrapper`; any other answer as Google's message if it sent one, else its status.
 fn parse(answer: Answer) -> Result<ResponseWrapper, PlayError> {
-    parse_as(answer)
-}
-
-/// A 200 answer as `M`; any other answer as Google's message if it sent one, else its status.
-fn parse_as<M: Message + Default>(answer: Answer) -> Result<M, PlayError> {
     if answer.status != 200 {
         let message = ResponseWrapper::decode(answer.body.as_slice())
             .ok()
@@ -528,5 +528,5 @@ fn parse_as<M: Message + Default>(answer: Answer) -> Result<M, PlayError> {
             PlayError::Refused,
         ));
     }
-    M::decode(answer.body.as_slice()).map_err(|_| PlayError::Unreadable)
+    ResponseWrapper::decode(answer.body.as_slice()).map_err(|_| PlayError::Unreadable)
 }

@@ -5,19 +5,19 @@ use prost::encoding::{WireType, encode_key, encode_varint};
 
 use super::*;
 
-const TERMS: &str = "<p>Fake Play terms for tests</p>";
-const MARKETING: &str = "Fake marketing opt-in for tests";
-const TOS_TOKEN: &str = "fake-tos-token-for-tests";
-const COOKIE_1: &str = "fake-toc-cookie-1-for-tests";
-const COOKIE_2: &str = "fake-toc-cookie-2-for-tests";
-const CONFIG_TOKEN: &str = "fake-device-config-token-for-tests";
-const MARKET_AUTH: &str = "fake-androidmarket-auth-for-tests";
-const ANDROID_ID: &str = "feedfacecafebeef";
-const CONSISTENCY: &str = "fake-consistency-token-for-tests";
-const EMAIL: &str = "player@example.test";
+pub const TERMS: &str = "<p>Fake Play terms for tests</p>";
+pub const MARKETING: &str = "Fake marketing opt-in for tests";
+pub const TOS_TOKEN: &str = "fake-tos-token-for-tests";
+pub const COOKIE_1: &str = "fake-toc-cookie-1-for-tests";
+pub const COOKIE_2: &str = "fake-toc-cookie-2-for-tests";
+pub const CONFIG_TOKEN: &str = "fake-device-config-token-for-tests";
+pub const MARKET_AUTH: &str = "fake-androidmarket-auth-for-tests";
+pub const ANDROID_ID: &str = "feedfacecafebeef";
+pub const CONSISTENCY: &str = "fake-consistency-token-for-tests";
+pub const EMAIL: &str = "player@example.test";
 
 // Wire bytes built field by field with upstream's numbers, independent of the prost structs.
-fn field(tag: u32, value: &[u8]) -> Vec<u8> {
+pub fn field(tag: u32, value: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     encode_key(tag, WireType::LengthDelimited, &mut out);
     encode_varint(value.len() as u64, &mut out);
@@ -32,15 +32,15 @@ fn flag(tag: u32) -> Vec<u8> {
     out
 }
 
-fn wrapper_with(payload_tag: u32, message: &[u8]) -> Vec<u8> {
+pub fn wrapper_with(payload_tag: u32, message: &[u8]) -> Vec<u8> {
     field(1, &field(payload_tag, message))
 }
 
-fn toc(parts: &[Vec<u8>]) -> Vec<u8> {
+pub fn toc(parts: &[Vec<u8>]) -> Vec<u8> {
     wrapper_with(6, &parts.concat())
 }
 
-fn toc_with_terms(cookie: &str) -> Vec<u8> {
+pub fn toc_with_terms(cookie: &str) -> Vec<u8> {
     toc(&[
         field(3, TERMS.as_bytes()),
         field(6, MARKETING.as_bytes()),
@@ -62,7 +62,7 @@ fn toc_response(bytes: &[u8]) -> TocResponse {
         .unwrap()
 }
 
-fn assert_hides_secrets(text: &str) {
+pub fn assert_hides_secrets(text: &str) {
     for secret in [
         TOS_TOKEN,
         COOKIE_1,
@@ -289,7 +289,7 @@ fn consent_cannot_be_defaulted_copied_or_read_from_data() {
 
 // The tests below talk to a plain-http mock, which only debug builds allow.
 #[cfg(debug_assertions)]
-mod mock {
+pub mod mock {
     use mockito::{Matcher, Mock, Server, ServerGuard};
 
     use super::*;
@@ -300,19 +300,19 @@ mod mock {
         wrapper_with(28, &field(1, CONFIG_TOKEN.as_bytes()))
     }
 
-    struct Google {
-        server: ServerGuard,
-        accept: Mock,
-        service_tokens: Mock,
+    pub struct Google {
+        pub server: ServerGuard,
+        pub accept: Mock,
+        pub service_tokens: Mock,
     }
 
     impl Google {
-        fn new() -> Self {
+        pub fn new() -> Self {
             Self::expecting_service_tokens(1)
         }
 
         /// `accept` counts every `acceptTos` request, whatever it carries; none is expected.
-        fn expecting_service_tokens(count: usize) -> Self {
+        pub fn expecting_service_tokens(count: usize) -> Self {
             let mut server = Server::new();
             let service_tokens = server
                 .mock("POST", "/auth")
@@ -333,7 +333,7 @@ mod mock {
 
         /// A Play request carrying every header ADR-006 lists, and the toc cookie and device config token only
         /// as given.
-        fn play(
+        pub fn play(
             &mut self,
             method: &str,
             path: &str,
@@ -360,7 +360,7 @@ mod mock {
                 .match_header("x-dfe-device-config-token", value(config_token))
         }
 
-        fn endpoint(&self) -> crate::endpoints::Google {
+        pub fn endpoint(&self) -> crate::endpoints::Google {
             crate::endpoints::Google {
                 base: self.server.url(),
             }
@@ -371,7 +371,7 @@ mod mock {
         }
 
         /// userSettings, then one toc answering `toc_body`.
-        fn serve_setup(&mut self, toc_body: Vec<u8>) -> [Mock; 2] {
+        pub fn serve_setup(&mut self, toc_body: Vec<u8>) -> [Mock; 2] {
             [
                 self.play("GET", "userSettings", None, None).create(),
                 self.play("GET", "toc", None, None)
@@ -402,7 +402,7 @@ mod mock {
         }
     }
 
-    fn checked_in() -> MemoryStore {
+    pub fn checked_in() -> MemoryStore {
         let store = MemoryStore::default();
         for (key, value) in [
             (Key::AccountToken, "fake-account-token-for-tests"),

@@ -7,6 +7,7 @@ use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::{Endpoints, Google};
 use launcher_core::google::auth::Client;
+use launcher_core::google::play::delivery::{self, DeliveryError};
 use launcher_core::google::play::{self, TermsConsent, TermsState};
 use launcher_core::google::{self as google_client, checkin};
 use launcher_core::http::Http;
@@ -90,6 +91,13 @@ enum VersionsCommand {
         #[arg(long)]
         all: bool,
     },
+    /// Ask Google Play whether the signed-in account may download a game version, named as in the version list.
+    /// Prints "licensed: yes, 1 base + N splits, <total MB>", or "licensed: no, <why>" and exits non-zero. Never
+    /// accepts Google Play's terms, and never prints a download URL, cookie or token.
+    Check {
+        /// The version name, for example 1.21.72.01.
+        name: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -110,6 +118,7 @@ fn main() -> ExitCode {
             };
             versions_remote(json, selection)
         }
+        Command::Versions(VersionsCommand::Check { name }) => versions_check(&name),
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
         Command::Google(command) => google(command),
     }
@@ -270,6 +279,41 @@ fn versions_remote(json: bool, selection: Selection) -> ExitCode {
         versions.iter().map(version_line).collect()
     };
     write_stdout(&text)
+}
+
+/// Maps the name to its version code through the version list before anything is sent to Google.
+fn versions_check(name: &str) -> ExitCode {
+    let versions = match versiondb::fetch_remote(&Http::new(), &Endpoints::from_env()) {
+        Ok(versions) => versions,
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(version) = versions.iter().find(|version| version.name() == name) else {
+        eprintln!(
+            "bmac: {name:?} is not in the version list; \"bmac versions remote --all\" lists them"
+        );
+        return ExitCode::FAILURE;
+    };
+    let store = match open_store() {
+        Ok(store) => store,
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match delivery::plan(&Http::new(), &Google::from_env(), &*store, version.code()) {
+        Ok(plan) => write_stdout(&format!("{plan}\n")),
+        Err(error @ DeliveryError::NotOffered { .. }) => {
+            let _ = write_stdout(&format!("licensed: no, {error}\n"));
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn version_line(version: &RemoteVersion) -> String {
