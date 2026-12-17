@@ -40,6 +40,8 @@ Time box: half a sitting. Research only: no product code. No sign-in, no credent
 - Typing anything into the Google page.
 
 ## Context
+- Nasir allows one load of Google's sign-in page in bmac's test window (2026-12-17): no account, nothing typed,
+  only to see whether Google accepts the window. Record the result in ADR-007; do not repeat it.
 - Found while planning (verify): `tauri-2.12.7/src/webview/mod.rs:2405-2449` (cookie API), `:1067-1079` (incognito),
   `:535` (`on_navigation`), `:695` (`on_page_load`), `:1015` (`user_agent`); `wry-0.57.4/src/wkwebview/mod.rs:278`
   (non-persistent store), `:1278-1326` (cookie reads).

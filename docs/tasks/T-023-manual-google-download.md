@@ -33,6 +33,7 @@ then records what Nasir reports. This is the only task in M3a that contacts Goog
 - Any agent typing, reading or storing credentials (hard rule 2). Agents never run `google sign-in`.
 
 ## Context
+- Version to download: 1.21.72.01 (Nasir, 2026-12-17).
 - Before this task, M3a has never contacted Google; every earlier test used `mockito` or the T-022 mock.
 - The checklist in `docs/manual/M3a-google-download.md` lists the exact steps and what to paste back, and how to
   undo: `bmac google sign-out`, then remove the "Android" device from the Google account's device list if wanted.

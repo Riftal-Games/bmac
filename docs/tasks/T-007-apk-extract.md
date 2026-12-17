@@ -33,6 +33,7 @@ paths:
 - Registering the folder for launch (M1 registry). Reading or writing upstream's `versions.ini`.
 
 ## Context
+- Versions go in bmac's own `~/Library/Application Support/bmac/versions/`, never upstream's `mcpelauncher` folder (Nasir, 2026-12-17).
 - Mapping (ADR-002 step 6, `[ext] include/mcpelauncher/minecraft_extract_utils.h:19-39`):
   `assets/...` to `assets/...`; `res/raw/...` to `assets/...`; `res/drawable-xxxhdpi-v4/icon.png` to `assets/icon.png`;
   `lib/...` to `lib/...`; base `AndroidManifest.xml` to `AndroidManifest.xml`.

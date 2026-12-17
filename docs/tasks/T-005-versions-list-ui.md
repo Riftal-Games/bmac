@@ -26,6 +26,9 @@ A "Get the game" screen lists the versions that run on this Mac, newest first, t
 - Download button and progress (T-021). Google account UI (T-019). New E2E specs (T-022).
 
 ## Context
+- Developer-only for now (Nasir, 2026-12-17): the "Get the game" screen and everything after it stay hidden from
+  normal users until ADR-005's distribution choices are made. Show it only in debug builds or when `BMAC_DEV=1`
+  is set; the later UI tasks (T-019 to T-021) reuse the same switch.
 - Command contract from T-004: `versions_remote(all: bool) -> [{ name, code, beta, runs_on_this_mac }]`.
 - Existing frame and tokens: `ui/src/App.tsx`, `ui/src/WindowFooter.tsx`, `ui/src/styles/tokens.css`.
 - Wording: no Minecraft logo or Minecraft name as a title (ADR-005 section D).

@@ -20,6 +20,9 @@ Waiting on Nasir (S-1):
 | S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | done (ADR-004 accepted) |
 | S-5 | Lay out license, bundling and signing options for Nasir (ADR-005) | docs | done (ADR-005 proposed, 11 questions for Nasir) |
 
+M3a decisions (Nasir, 2026-12-17): versions go in bmac's own Application Support folder; one Google sign-in
+page load by an agent allowed for S-7 (no account, nothing typed); developer-only until ADR-005; test version 1.21.72.01.
+
 ## M3a task list (planned 2026-12-17)
 | id | title | area | status |
 |---|---|---|---|
