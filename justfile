@@ -4,9 +4,16 @@ set dotenv-filename := ".env.local"
 default:
     @just --list
 
-# Run the app with hot reload
+# Run the app with hot reload; each build is signed when BMAC_SIGN_IDENTITY is set
 dev:
-    pnpm tauri dev
+    CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="{{justfile_directory()}}/scripts/sign-dev.sh --run games.riftal.bmac" pnpm tauri dev
+
+# Build the bmac CLI, sign it when BMAC_SIGN_IDENTITY is set, and run it with the given arguments
+[positional-arguments]
+bmac *args:
+    cargo build -p launcher-cli
+    scripts/sign-dev.sh target/debug/bmac games.riftal.bmac.cli
+    target/debug/bmac "$@"
 
 # Fast gate: format, lint, types, unit tests
 gate:

@@ -49,6 +49,23 @@ Not verified: the bedrock-mc fork's README. Spike S-1 covers it. Upstream build 
   only), so the owner's home path, git config and credentials stay out of the job.
 - CI's E2E uses WebDriver port 4455 (`BMAC_WDIO_PORT`); local runs use 4445, so both can run at once.
 - A CI run opens the app window on the runner's desktop during E2E, and runs only while that user is logged in.
+- CI never has `BMAC_SIGN_IDENTITY`, so `scripts/sign-dev.sh` prints SKIP there and builds stay ad-hoc signed.
+
+### Dev build signing
+
+- macOS ties Keychain access to a binary's designated requirement. An ad-hoc signature's requirement is the
+  binary's hash, so every rebuild asks for Keychain access again.
+- With `BMAC_SIGN_IDENTITY` set (in `.env.local`, to a codesigning identity on this Mac), `scripts/sign-dev.sh`
+  signs dev builds with that identity and a fixed identifier: `games.riftal.bmac` for the app,
+  `games.riftal.bmac.cli` for the CLI. The requirement then stays the same across rebuilds. The line in
+  `.env.local` takes the identity's SHA-1 hash or full name from `security find-identity -v -p codesigning`:
+  `BMAC_SIGN_IDENTITY=<sha1-or-identity-name>`. Leave it unset to skip signing.
+- `just dev` signs each build through a cargo runner, the E2E build (`pnpm -C e2e test`) signs after building, and
+  `just bmac <args>` builds, signs and runs the CLI. `just` loads `.env.local`; a plain `pnpm` run needs the
+  variable exported in the shell.
+- `just dev` needs a checkout path without spaces, `"` or `$`: cargo splits the runner setting on whitespace.
+- Dev signing only: no hardened runtime, entitlements, secure timestamp or notarization (ADR-005). The first
+  signing may ask Nasir to let `codesign` use the key; agents never answer that prompt.
 
 ## Crate split
 
