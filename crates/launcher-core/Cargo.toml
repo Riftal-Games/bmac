@@ -9,6 +9,13 @@ publish.workspace = true
 # Builders for synthetic APKs (`apk::fixture`), for tests only. Off by default so no build ships them.
 fixtures = []
 
+# The local mock Google the E2E spec `google-download` drives the app against. `test = true` so the gate runs its
+# tests, which check it against launcher-core's own client.
+[[example]]
+name = "mock_google"
+required-features = ["fixtures"]
+test = true
+
 [dependencies]
 base64.workspace = true
 flate2.workspace = true
