@@ -1,8 +1,8 @@
 # Status
 Milestone: M0 (bootstrap and spikes)
-Last merged: T-001 (96db640)
-In progress: S-2, S-5
-Next: S-2 and S-5 (in parallel), then S-3 and S-4. S-1 waits on S-2 and on Nasir
+Last merged: S-2 (f302aa8)
+In progress: S-3, S-5 (in review)
+Next: S-4 after S-5 merges. S-1 waits on Nasir (S-2 is done)
 Blocked: (none)
 Waiting on Nasir (S-1):
 - A game version on disk in BMAC_GAME_DIR. Upstream's macOS launcher lists up to 1.21.73; is an older version acceptable, or can you supply 1.26.x?
@@ -15,8 +15,8 @@ Waiting on Nasir (S-1):
 |---|---|---|---|
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | todo (needs S-2, game files, fork approval) |
-| S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | in_progress |
-| S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | todo |
+| S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |
+| S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | in_progress |
 | S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | todo |
 | S-5 | Lay out license, bundling and signing options for Nasir (ADR-005) | docs | in_progress |
 

@@ -3,7 +3,7 @@ id: S-3
 title: Record how upstream Xbox sign-in works without the Qt UI (ADR-003)
 milestone: M0
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
