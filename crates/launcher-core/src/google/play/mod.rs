@@ -1,6 +1,7 @@
 //! Google Play's device setup (R4 to R6 in `docs/upstream/google-play.md`): `userSettings`, `toc`, then
-//! `uploadDeviceConfig` and a second `toc` only when Google asks (ADR-006 decision 9). It reads whether Google asks
-//! for its terms to be accepted and never accepts them: that takes an explicit user step (ADR-002).
+//! `uploadDeviceConfig` and a second `toc` only when Google asks (ADR-006 decision 9). Setup reads whether Google
+//! asks for its terms to be accepted and never accepts them. Only [`accept_terms`] sends `acceptTos` (R7), and it
+//! needs a [`TermsConsent`], which only a user's explicit action creates (ADR-002, ADR-006).
 //!
 //! [`PlayError`] never holds a token, id, e-mail or URL.
 
@@ -47,10 +48,14 @@ impl fmt::Display for TermsState {
         match self {
             Self::NotRequired => f.write_str("terms: accepted or not required"),
             Self::Required { content, .. } => {
-                let lines = content.replace("\r\n", "\n").replace('\r', "\n");
-                let text: String = lines
+                let text: String = content
+                    .replace("\r\n", "\n")
                     .chars()
-                    .map(|c| if c == '\t' { ' ' } else { c })
+                    .map(|c| match c {
+                        '\r' | '\u{85}' | '\u{2028}' | '\u{2029}' => '\n',
+                        '\t' => ' ',
+                        c => c,
+                    })
                     .filter(|&c| c == '\n' || !hidden(c))
                     .collect();
                 write!(
@@ -93,9 +98,43 @@ impl From<TocResponse> for Toc {
     }
 }
 
+/// The user's explicit request to accept the Google Play terms they were shown. It has no public field and no
+/// `Default`, `Clone`, `Copy` or `Deserialize`, so no code path can make one or keep one for later; [`accept_terms`]
+/// takes it by value.
+pub struct TermsConsent(());
+
+impl TermsConsent {
+    /// Call only from a user's explicit action: `bmac google terms --accept`, or the Accept button of the terms
+    /// screen. Never from setup, download, retry or error handling.
+    pub fn from_user_action() -> Self {
+        Self(())
+    }
+}
+
+/// The terms Google asks for now, read by a fresh setup. Holds the token to accept them in memory only.
+pub struct Terms<'a> {
+    session: Session<'a>,
+    toc: Toc,
+}
+
+impl Terms<'_> {
+    pub fn state(&self) -> &TermsState {
+        &self.toc.terms
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Acceptance {
+    Accepted,
+    /// Google asked for no terms, so nothing was sent.
+    NothingToAccept,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayError {
     NotSignedIn,
+    /// Google asks for its terms to be accepted, and only the user can accept them.
+    TermsNotAccepted,
     /// An account token is stored without its e-mail.
     NoEmail,
     /// No android id is stored: the device has not been checked in.
@@ -114,10 +153,11 @@ pub enum PlayError {
     Store(keychain::Error),
 }
 
-impl fmt::Display for PlayError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Google Play setup failed: ")?;
+impl PlayError {
+    /// The text after the step that failed.
+    fn reason(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::TermsNotAccepted => f.write_str("Google asks for its terms to be accepted"),
             Self::NotSignedIn => f.write_str("not signed in"),
             Self::NoEmail => {
                 f.write_str("the stored Google account has no e-mail; sign out and sign in again")
@@ -133,7 +173,38 @@ impl fmt::Display for PlayError {
     }
 }
 
+impl fmt::Display for PlayError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if *self == Self::TermsNotAccepted {
+            return f.write_str(
+                "Google Play terms not accepted: run \"bmac google terms\" to read them",
+            );
+        }
+        f.write_str("Google Play setup failed: ")?;
+        self.reason(f)
+    }
+}
+
 impl std::error::Error for PlayError {}
+
+/// Why the `acceptTos` request failed, worded apart from setup failures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcceptError(pub PlayError);
+
+impl fmt::Display for AcceptError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("accepting the Google Play terms failed: ")?;
+        self.0.reason(f)
+    }
+}
+
+impl std::error::Error for AcceptError {}
+
+impl From<PlayError> for AcceptError {
+    fn from(error: PlayError) -> Self {
+        Self(error)
+    }
+}
 
 /// Runs Play's device setup for the checked-in device, stores the toc cookie and device config token, and returns
 /// the terms state of the last `toc`.
@@ -142,6 +213,15 @@ pub fn setup(
     google: &Google,
     store: &dyn TokenStore,
 ) -> Result<TermsState, PlayError> {
+    Ok(terms(http, google, store)?.toc.terms)
+}
+
+/// Runs [`setup`] and keeps its last `toc`, so the terms shown are the ones [`accept_terms`] accepts.
+pub fn terms<'a>(
+    http: &'a Http,
+    google: &Google,
+    store: &'a dyn TokenStore,
+) -> Result<Terms<'a>, PlayError> {
     let mut session = Session::open(http, google, store)?;
     session.send(Request::UserSettings)?;
     let mut toc = session.toc()?;
@@ -149,14 +229,61 @@ pub fn setup(
         session.upload_device_config()?;
         toc = session.toc()?;
     }
-    Ok(toc.terms)
+    Ok(Terms { session, toc })
+}
+
+/// Accepts the terms `terms` holds with their fresh token, always with marketing e-mails off. Sent once: a 401 is
+/// not retried, so one consent sends at most one `acceptTos`.
+pub fn accept_terms(terms: Terms<'_>, consent: TermsConsent) -> Result<Acceptance, AcceptError> {
+    let TermsConsent(()) = consent;
+    let Terms { session, toc } = terms;
+    let token = match (&toc.terms, toc.tos_token) {
+        (TermsState::Required { .. }, Some(token)) => token,
+        _ => return Ok(Acceptance::NothingToAccept),
+    };
+    let answer = session
+        .call(&Request::AcceptTos(token))
+        .map_err(PlayError::Http);
+    answer
+        .and_then(parse_as::<AcceptTosAnswer>)?
+        .payload
+        .and_then(|payload| payload.accept_tos_response)
+        .map(|_| Acceptance::Accepted)
+        .ok_or(AcceptError(PlayError::Missing("terms acceptance")))
+}
+
+/// Runs setup and fails with [`PlayError::TermsNotAccepted`] while Google asks for terms, as every Play call after
+/// setup does first. Never accepts them.
+pub fn ready(http: &Http, google: &Google, store: &dyn TokenStore) -> Result<(), PlayError> {
+    match terms(http, google, store)?.toc.terms {
+        TermsState::NotRequired => Ok(()),
+        TermsState::Required { .. } => Err(PlayError::TermsNotAccepted),
+    }
 }
 
 enum Request {
     UserSettings,
     Toc,
     UploadDeviceConfig(Vec<u8>),
+    AcceptTos(Secret),
 }
+
+/// `ResponseWrapper` read only for `payload.acceptTosResponse` [22], play_respone.proto:93-94,103 (Google-Play-API
+/// 873b957, Apache-2.0; subject to ADR-005).
+#[derive(Clone, PartialEq, prost::Message)]
+struct AcceptTosAnswer {
+    #[prost(message, optional, tag = "1")]
+    payload: Option<AcceptTosPayload>,
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+struct AcceptTosPayload {
+    #[prost(message, optional, tag = "22")]
+    accept_tos_response: Option<AcceptTosResponse>,
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+struct AcceptTosResponse {}
 
 /// What every Play request needs. No `Debug`: it holds tokens and ids.
 struct Session<'a> {
@@ -259,6 +386,7 @@ impl<'a> Session<'a> {
             Request::UserSettings => ("userSettings", false),
             Request::Toc => ("toc", true),
             Request::UploadDeviceConfig(_) => ("uploadDeviceConfig", true),
+            Request::AcceptTos(_) => ("acceptTos", false),
         };
         let authorization = format!("GoogleLogin auth={}", self.service_token.expose());
         let mut headers = vec![
@@ -279,20 +407,26 @@ impl<'a> Session<'a> {
         if let Some(cookie) = present(&self.toc_cookie) {
             headers.push(("x-dfe-cookie", cookie));
         }
+        if let Request::UploadDeviceConfig(_) = request {
+            headers.push(("content-type", "application/x-protobuf"));
+        }
         let url = format!("{}{path}", self.base);
         let user_agent = device::finsky_user_agent();
+        let post = |body| {
+            self.http.post(&Post {
+                url: &url,
+                user_agent: &user_agent,
+                headers: &headers,
+                body,
+                limit: ANSWER_LIMIT,
+                allow_http: self.allow_http,
+            })
+        };
         match request {
-            Request::UploadDeviceConfig(body) => {
-                headers.push(("content-type", "application/x-protobuf"));
-                self.http.post(&Post {
-                    url: &url,
-                    user_agent: &user_agent,
-                    headers: &headers,
-                    body: Body::Bytes(body),
-                    limit: ANSWER_LIMIT,
-                    allow_http: self.allow_http,
-                })
+            Request::AcceptTos(token) => {
+                post(Body::Form(&[("toscme", "false"), ("tost", token.expose())]))
             }
+            Request::UploadDeviceConfig(body) => post(Body::Bytes(body)),
             Request::UserSettings | Request::Toc => self.http.get(&Get {
                 url: &url,
                 user_agent: &user_agent,
@@ -348,8 +482,16 @@ fn hidden(c: char) -> bool {
                 | '\u{202a}'..='\u{202e}'
                 | '\u{2060}'..='\u{2064}'
                 | '\u{2066}'..='\u{2069}'
+                | '\u{00ad}'
+                | '\u{034f}'
+                | '\u{180e}'
+                | '\u{3164}'
+                | '\u{206a}'..='\u{206f}'
                 | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{fe00}'..='\u{fe0f}'
                 | '\u{e0000}'..='\u{e007f}'
+                | '\u{e0100}'..='\u{e01ef}'
         )
 }
 
@@ -369,11 +511,14 @@ fn shown(message: &str) -> String {
     shown
 }
 
-/// A 200 answer as a `ResponseWrapper`; any other answer as Google's message if it sent one, else its status.
 fn parse(answer: Answer) -> Result<ResponseWrapper, PlayError> {
-    let wrapper = ResponseWrapper::decode(answer.body.as_slice());
+    parse_as(answer)
+}
+
+/// A 200 answer as `M`; any other answer as Google's message if it sent one, else its status.
+fn parse_as<M: Message + Default>(answer: Answer) -> Result<M, PlayError> {
     if answer.status != 200 {
-        let message = wrapper
+        let message = ResponseWrapper::decode(answer.body.as_slice())
             .ok()
             .and_then(|wrapper| wrapper.commands?.display_error_message)
             .map(|message| shown(&message))
@@ -383,5 +528,5 @@ fn parse(answer: Answer) -> Result<ResponseWrapper, PlayError> {
             PlayError::Refused,
         ));
     }
-    wrapper.map_err(|_| PlayError::Unreadable)
+    M::decode(answer.body.as_slice()).map_err(|_| PlayError::Unreadable)
 }

@@ -1,0 +1,157 @@
+//! Runs `bmac google terms` against a mock Google, with the in-memory store seeded with fake values.
+//!
+//! Debug builds only, as in `google.rs`: a release binary ignores the store and endpoint overrides.
+#![cfg(debug_assertions)]
+
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+use mockito::{Matcher, Mock, ServerGuard};
+
+const TERMS: &str = "<p>Fake Play terms for tests</p>";
+const TOS_TOKEN: &str = "fake-tos-token-for-tests";
+const MARKET_AUTH: &str = "fake-androidmarket-auth-for-tests";
+const SEED: &str = "account_token=fake-account-token-for-tests\nemail=player@example.test\n\
+                    android_id=feedfacecafebeef\ncheckin_consistency_token=fake-consistency-for-tests\n";
+
+fn varint(mut value: usize, out: &mut Vec<u8>) {
+    while value >= 0x80 {
+        out.push((value as u8 & 0x7f) | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+/// A length-delimited protobuf field.
+fn field(tag: usize, value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    varint(tag << 3 | 2, &mut out);
+    varint(value.len(), &mut out);
+    out.extend_from_slice(value);
+    out
+}
+
+/// A `ResponseWrapper` whose `payload.tocResponse` holds `toc`.
+fn toc(toc: &[u8]) -> Vec<u8> {
+    field(1, &field(6, toc))
+}
+
+fn toc_with_terms() -> Vec<u8> {
+    toc(&[field(3, TERMS.as_bytes()), field(7, TOS_TOKEN.as_bytes())].concat())
+}
+
+struct Google {
+    server: ServerGuard,
+    /// Counts every `acceptTos` request, whatever it carries.
+    accept: Mock,
+}
+
+impl Google {
+    fn serving(toc_body: Vec<u8>) -> Self {
+        let mut server = mockito::Server::new();
+        server
+            .mock("POST", "/auth")
+            .with_body(format!("Auth={MARKET_AUTH}\n"))
+            .create();
+        server.mock("GET", "/fdfe/userSettings").create();
+        server.mock("GET", "/fdfe/toc").with_body(toc_body).create();
+        let accept = server
+            .mock("POST", Matcher::Regex("acceptTos".into()))
+            .expect(0)
+            .create();
+        Self { server, accept }
+    }
+
+    fn bmac(&self, name: &str, args: &[&str]) -> Output {
+        let seed = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.seed"));
+        std::fs::write(&seed, SEED).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_bmac"))
+            .args(["google", "terms"])
+            .args(args)
+            .env("BMAC_TOKEN_STORE", "memory")
+            .env("BMAC_TOKEN_STORE_SEED", &seed)
+            .env("BMAC_GOOGLE_BASE_URL", self.server.url())
+            .output()
+            .expect("run bmac");
+        let all = format!("{}{}", text(&output.stdout), text(&output.stderr));
+        for secret in [
+            TOS_TOKEN,
+            MARKET_AUTH,
+            "fake-account",
+            "feedface",
+            "example.test",
+        ] {
+            assert!(!all.contains(secret), "{secret:?} leaked: {all}");
+        }
+        output
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+#[test]
+fn terms_prints_the_terms_and_how_to_accept_and_accepts_nothing() {
+    let google = Google::serving(toc_with_terms());
+    let output = google.bmac("terms_prints", &[]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        text(&output.stdout),
+        format!(
+            "terms: Google asks you to accept the Google Play terms\n{TERMS}\n\
+             Run \"bmac google terms --accept\" to accept\n"
+        )
+    );
+    google.accept.assert();
+}
+
+#[test]
+fn terms_accept_with_nothing_asked_prints_nothing_to_accept_and_sends_nothing() {
+    let google = Google::serving(toc(&[]));
+    let output = google.bmac("nothing_to_accept", &["--accept"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(text(&output.stdout), "nothing to accept\n");
+    google.accept.assert();
+}
+
+#[test]
+fn terms_accept_shows_the_terms_then_accepts_them_once_with_marketing_off() {
+    let mut google = Google::serving(toc_with_terms());
+    let accept = google
+        .server
+        .mock("POST", "/fdfe/acceptTos")
+        .match_body(format!("toscme=false&tost={TOS_TOKEN}").as_str())
+        .with_body(field(1, &field(22, &[])))
+        .expect(1)
+        .create();
+    let output = google.bmac("accept", &["--accept"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        text(&output.stdout),
+        format!(
+            "terms: Google asks you to accept the Google Play terms\n{TERMS}\nterms accepted\n"
+        )
+    );
+    accept.assert();
+    google.accept.assert();
+}
+
+#[test]
+fn a_failed_accept_reports_the_error_after_the_terms_were_shown() {
+    let mut google = Google::serving(toc_with_terms());
+    let accept = google
+        .server
+        .mock("POST", "/fdfe/acceptTos")
+        .with_status(403)
+        .expect(1)
+        .create();
+    let output = google.bmac("accept_fails", &["--accept"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(text(&output.stdout).contains(TERMS), "{output:?}");
+    assert_eq!(
+        text(&output.stderr),
+        "bmac: accepting the Google Play terms failed: the server answered HTTP 403\n"
+    );
+    accept.assert();
+}

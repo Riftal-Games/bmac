@@ -27,6 +27,7 @@ pub fn user_agent() -> String {
 #[derive(Clone)]
 pub struct Http {
     agent: Agent,
+    request_timeout: Duration,
 }
 
 impl Default for Http {
@@ -45,7 +46,18 @@ impl Http {
             .timeout_per_read(Some(READ_TIMEOUT))
             .build()
             .new_agent();
-        Self { agent }
+        Self {
+            agent,
+            request_timeout: SMALL_REQUEST_TIMEOUT,
+        }
+    }
+
+    #[cfg(all(test, debug_assertions))]
+    fn with_request_timeout(request_timeout: Duration) -> Self {
+        Self {
+            request_timeout,
+            ..Self::new()
+        }
     }
 
     /// GETs `url` and returns the body. Any status other than 2xx is an error, and so is a body
@@ -55,7 +67,7 @@ impl Http {
             .agent
             .get(url)
             .config()
-            .timeout_global(Some(SMALL_REQUEST_TIMEOUT))
+            .timeout_global(Some(self.request_timeout))
             .build()
             .call()
             .map_err(HttpError::from_ureq)?;
@@ -82,6 +94,7 @@ impl Http {
     pub fn post(&self, post: &Post) -> Result<Answer, HttpError> {
         let request = api_request(
             self.agent.post(post.url),
+            self.request_timeout,
             post.user_agent,
             post.headers,
             post.allow_http,
@@ -100,6 +113,7 @@ impl Http {
     pub fn get(&self, get: &Get) -> Result<Answer, HttpError> {
         let request = api_request(
             self.agent.get(get.url),
+            self.request_timeout,
             get.user_agent,
             get.headers,
             get.allow_http,
@@ -112,13 +126,14 @@ impl Http {
 /// `request` under ADR-006 decision 6: no redirects, https only unless allowed, any status returned.
 fn api_request<B>(
     request: ureq::RequestBuilder<B>,
+    timeout: Duration,
     user_agent: &str,
     headers: &[(&str, &str)],
     allow_http: bool,
 ) -> ureq::RequestBuilder<B> {
     let mut request = request
         .config()
-        .timeout_global(Some(SMALL_REQUEST_TIMEOUT))
+        .timeout_global(Some(timeout))
         .max_redirects(0)
         .https_only(!(ALLOW_HTTP && allow_http))
         .http_status_as_error(false)
@@ -527,6 +542,42 @@ mod tests {
             HttpError::Status(302)
         );
         target.assert();
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn get_body_over_limit_is_an_error() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("GET", "/toc")
+            .with_body("x".repeat(65))
+            .create();
+        let url = format!("{}/toc", server.url());
+        assert_eq!(
+            Http::new().get(&get_from(&url)).unwrap_err(),
+            HttpError::TooLarge
+        );
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_request_with_no_answer_times_out_without_url() {
+        // The listener's backlog takes the connection, so the request is sent and nothing ever answers it.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let url = format!("{base}/toc?token={SECRET}");
+        let http = Http::with_request_timeout(Duration::from_millis(300));
+        let started = std::time::Instant::now();
+        let error = http.get(&get_from(&url)).unwrap_err();
+        // Well under READ_TIMEOUT, so only the request timeout can have ended the call.
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(error, HttpError::Timeout);
+        assert_no_leak(&error, &base);
+        drop(listener);
     }
 
     #[test]

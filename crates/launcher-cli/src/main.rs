@@ -7,10 +7,10 @@ use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::{Endpoints, Google};
 use launcher_core::google::auth::Client;
-use launcher_core::google::play;
+use launcher_core::google::play::{self, TermsConsent, TermsState};
 use launcher_core::google::{self as google_client, checkin};
 use launcher_core::http::Http;
-use launcher_core::keychain::{self, Backend, Secret, TokenStore};
+use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
 use launcher_core::versiondb::{self, RemoteVersion};
 
 #[derive(Parser)]
@@ -53,7 +53,19 @@ enum GoogleCommand {
     /// "terms: Google asks you to accept the Google Play terms" followed by the terms text. Never accepts the terms
     /// and never prints an id or token.
     Setup,
+    /// Print the Google Play terms Google asks this account to accept, or "terms: accepted or not required".
+    /// Run "bmac google setup" first. Never accepts without --accept.
+    Terms {
+        /// Print the terms, then accept them for this account. Prints "terms accepted", or "nothing to accept"
+        /// when Google asks for none. Marketing e-mails are always declined.
+        #[arg(long)]
+        accept: bool,
+    },
 }
+
+/// Debug builds only, with `BMAC_TOKEN_STORE=memory`: a file of `<key name>=<value>` lines loaded into the empty
+/// in-memory store, so binary tests can start signed in and checked in with fake values.
+const STORE_SEED_ENV: &str = "BMAC_TOKEN_STORE_SEED";
 
 #[derive(Subcommand)]
 enum ApkCommand {
@@ -121,6 +133,7 @@ fn google(command: GoogleCommand) -> ExitCode {
             google_sign_in().map(|email| format!("signed in as {email}"))
         }
         GoogleCommand::Setup => google_setup(),
+        GoogleCommand::Terms { accept } => google_terms(accept),
         GoogleCommand::Status => google_store(|store| {
             keychain::signed_in(store).map(|yes| if yes { "signed in" } else { "not signed in" })
         }),
@@ -148,8 +161,27 @@ type CliResult<T> = Result<T, Box<dyn std::error::Error>>;
 fn google_store(
     run: impl FnOnce(&dyn TokenStore) -> Result<&'static str, keychain::Error>,
 ) -> CliResult<String> {
-    let store = Backend::from_env()?.open();
+    let store = open_store()?;
     Ok(run(&*store)?.to_owned())
+}
+
+/// The Keychain, or in debug builds the store `BMAC_TOKEN_STORE` names, seeded from `BMAC_TOKEN_STORE_SEED`.
+fn open_store() -> CliResult<Box<dyn TokenStore>> {
+    let backend = Backend::from_env()?;
+    let store = backend.open();
+    let seed = std::env::var_os(STORE_SEED_ENV).filter(|_| backend == Backend::Memory);
+    if let Some(path) = seed {
+        let text = std::fs::read_to_string(path).map_err(|_| "could not read the store seed")?;
+        for line in text.lines() {
+            let (name, value) = line.split_once('=').ok_or("bad line in the store seed")?;
+            let key = Key::ALL
+                .into_iter()
+                .find(|key| key.name() == name)
+                .ok_or("unknown key in the store seed")?;
+            store.set(key, &Secret::new(value))?;
+        }
+    }
+    Ok(store)
 }
 
 /// The error is a fixed category: it never holds the token, Google's answer or the URL.
@@ -163,7 +195,7 @@ fn google_sign_in() -> CliResult<String> {
     if oauth_token.expose().is_empty() {
         return Err("no token on stdin".into());
     }
-    let store = Backend::from_env()?.open();
+    let store = open_store()?;
     let http = Http::new();
     let client = Client::new(&http, &Google::from_env());
     Ok(google_client::sign_in(&client, &*store, &oauth_token)?)
@@ -171,12 +203,38 @@ fn google_sign_in() -> CliResult<String> {
 
 /// The error names the step and never holds an id, token or URL.
 fn google_setup() -> CliResult<String> {
-    let store = Backend::from_env()?.open();
+    let store = open_store()?;
     let http = Http::new();
     let google = Google::from_env();
     checkin::check_in(&http, &google, &*store)?;
     let terms = play::setup(&http, &google, &*store)?;
     Ok(format!("device checked in\n{terms}"))
+}
+
+/// Passing `--accept` is the user's explicit action (ADR-002): the only place the CLI makes a [`TermsConsent`].
+fn google_terms(accept: bool) -> CliResult<String> {
+    let store = open_store()?;
+    let http = Http::new();
+    let terms = play::terms(&http, &Google::from_env(), &*store)?;
+    match (terms.state(), accept) {
+        (TermsState::NotRequired, true) => return Ok("nothing to accept".into()),
+        (state, false) => {
+            let how = match state {
+                TermsState::Required { .. } => "\nRun \"bmac google terms --accept\" to accept",
+                TermsState::NotRequired => "",
+            };
+            return Ok(format!("{state}{how}"));
+        }
+        (TermsState::Required { .. }, true) => {}
+    }
+    // The user sees what they accept before it is sent; if the terms cannot be printed, nothing is sent.
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{}", terms.state())
+        .and_then(|()| stdout.flush())
+        .map_err(|_| "could not print the terms; nothing was accepted")?;
+    drop(stdout);
+    play::accept_terms(terms, TermsConsent::from_user_action())?;
+    Ok("terms accepted".into())
 }
 
 fn apk_info(file: &Path) -> ExitCode {

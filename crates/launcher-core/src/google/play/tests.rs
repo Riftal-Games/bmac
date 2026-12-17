@@ -205,6 +205,18 @@ fn invisible_and_direction_characters_are_dropped_from_everything_shown() {
         '\u{e0000}',
         '\u{e0041}',
         '\u{e007f}',
+        '\u{00ad}',
+        '\u{034f}',
+        '\u{180e}',
+        '\u{3164}',
+        '\u{206a}',
+        '\u{206f}',
+        '\u{fff9}',
+        '\u{fffb}',
+        '\u{fe00}',
+        '\u{fe0f}',
+        '\u{e0100}',
+        '\u{e01ef}',
     ];
     let text: String = hidden.iter().flat_map(|&c| ['x', c]).collect();
     let terms = TermsState::Required {
@@ -248,6 +260,33 @@ fn googles_message_is_shown_without_control_characters_and_capped() {
     );
 }
 
+#[test]
+fn unicode_line_and_paragraph_separators_print_as_line_breaks() {
+    let terms = TermsState::Required {
+        content: "a\u{85}b\u{2028}c\u{2029}d".into(),
+        marketing_checkbox_text: None,
+    };
+    assert!(terms.to_string().ends_with("\na\nb\nc\nd"), "{terms:?}");
+}
+
+/// Compiles only while `$t` lacks each listed trait: with the trait present, `some_item` is ambiguous.
+macro_rules! assert_not_impl {
+    ($t:ty: $($bound:path),+) => {$({
+        trait AmbiguousIfImpl<A> {
+            fn some_item() {}
+        }
+        impl<T: ?Sized> AmbiguousIfImpl<()> for T {}
+        struct Implemented;
+        impl<T: ?Sized + $bound> AmbiguousIfImpl<Implemented> for T {}
+        let _ = <$t as AmbiguousIfImpl<_>>::some_item;
+    })+};
+}
+
+#[test]
+fn consent_cannot_be_defaulted_copied_or_read_from_data() {
+    assert_not_impl!(TermsConsent: Default, Clone, Copy, serde::de::DeserializeOwned);
+}
+
 // The tests below talk to a plain-http mock, which only debug builds allow.
 #[cfg(debug_assertions)]
 mod mock {
@@ -272,6 +311,7 @@ mod mock {
             Self::expecting_service_tokens(1)
         }
 
+        /// `accept` counts every `acceptTos` request, whatever it carries; none is expected.
         fn expecting_service_tokens(count: usize) -> Self {
             let mut server = Server::new();
             let service_tokens = server
@@ -320,11 +360,45 @@ mod mock {
                 .match_header("x-dfe-device-config-token", value(config_token))
         }
 
-        fn setup(&self, store: &MemoryStore) -> Result<TermsState, PlayError> {
-            let google = crate::endpoints::Google {
+        fn endpoint(&self) -> crate::endpoints::Google {
+            crate::endpoints::Google {
                 base: self.server.url(),
-            };
-            setup(&Http::new(), &google, store)
+            }
+        }
+
+        fn setup(&self, store: &MemoryStore) -> Result<TermsState, PlayError> {
+            setup(&Http::new(), &self.endpoint(), store)
+        }
+
+        /// userSettings, then one toc answering `toc_body`.
+        fn serve_setup(&mut self, toc_body: Vec<u8>) -> [Mock; 2] {
+            [
+                self.play("GET", "userSettings", None, None).create(),
+                self.play("GET", "toc", None, None)
+                    .with_body(toc_body)
+                    .create(),
+            ]
+        }
+
+        /// The one acceptTos request bmac may send: marketing e-mails off and the token of the toc just read.
+        fn accept_once(&mut self) -> mockito::Mock {
+            self.play("POST", "acceptTos", Some(COOKIE_1), None)
+                .match_header("content-type", "application/x-www-form-urlencoded")
+                .match_body(Matcher::Exact(format!("toscme=false&tost={TOS_TOKEN}")))
+                .expect(1)
+        }
+
+        /// Reads the terms and, when given a consent, accepts them, in one process as `bmac google terms
+        /// --accept` does.
+        fn accept(
+            &self,
+            store: &MemoryStore,
+            consent: TermsConsent,
+        ) -> (TermsState, Result<Acceptance, AcceptError>) {
+            let http = Http::new();
+            let terms = terms(&http, &self.endpoint(), store).unwrap();
+            let state = terms.state().clone();
+            (state, accept_terms(terms, consent))
         }
     }
 
@@ -484,6 +558,115 @@ mod mock {
             Err(PlayError::NotSignedIn)
         );
         any.assert();
+        google.accept.assert();
+    }
+
+    fn required() -> TermsState {
+        TermsState::Required {
+            content: TERMS.into(),
+            marketing_checkbox_text: Some(MARKETING.into()),
+        }
+    }
+
+    #[test]
+    fn accepting_sends_the_fresh_toc_token_with_marketing_emails_off() {
+        let mut google = Google::new();
+        let setup = google.serve_setup(toc_with_terms(COOKIE_1));
+        let accept = google
+            .accept_once()
+            .with_body(wrapper_with(22, &[]))
+            .create();
+        let store = checked_in();
+
+        let accepted = google.accept(&store, TermsConsent::from_user_action());
+
+        assert_eq!(accepted, (required(), Ok(Acceptance::Accepted)));
+        for mock in setup.iter().chain([&accept, &google.accept]) {
+            mock.assert();
+        }
+    }
+
+    #[test]
+    fn accepting_when_google_asks_for_nothing_sends_nothing() {
+        let mut google = Google::new();
+        let setup = google.serve_setup(super::toc(&[field(22, COOKIE_1.as_bytes())]));
+        let store = checked_in();
+
+        let accepted = google.accept(&store, TermsConsent::from_user_action());
+
+        assert_eq!(
+            accepted,
+            (TermsState::NotRequired, Ok(Acceptance::NothingToAccept))
+        );
+        for mock in setup.iter().chain([&google.accept]) {
+            mock.assert();
+        }
+    }
+
+    #[test]
+    fn a_refused_accept_is_sent_once_and_never_retried() {
+        let mut google = Google::new();
+        google.serve_setup(toc_with_terms(COOKIE_1));
+        let accept = google.accept_once().with_status(401).create();
+        let store = checked_in();
+
+        let (_, accepted) = google.accept(&store, TermsConsent::from_user_action());
+        let error = accepted.unwrap_err();
+
+        assert_eq!(error, AcceptError(PlayError::Http(HttpError::Status(401))));
+        assert_eq!(
+            error.to_string(),
+            "accepting the Google Play terms failed: the server answered HTTP 401"
+        );
+        accept.assert();
+        google.service_tokens.assert();
+        google.accept.assert();
+        assert_hides_secrets(&format!("{error} {error:?}"));
+    }
+
+    #[test]
+    fn an_accept_answer_without_its_response_is_an_error() {
+        let mut google = Google::new();
+        google.serve_setup(toc_with_terms(COOKIE_1));
+        let accept = google
+            .accept_once()
+            .with_body(wrapper_with(6, &[]))
+            .create();
+        let store = checked_in();
+
+        let (_, accepted) = google.accept(&store, TermsConsent::from_user_action());
+
+        assert_eq!(
+            accepted,
+            Err(AcceptError(PlayError::Missing("terms acceptance")))
+        );
+        accept.assert();
+    }
+
+    #[test]
+    fn a_play_call_while_terms_are_required_fails_and_accepts_nothing() {
+        let mut google = Google::new();
+        let setup = google.serve_setup(toc_with_terms(COOKIE_1));
+        let store = checked_in();
+
+        let error = ready(&Http::new(), &google.endpoint(), &store).unwrap_err();
+
+        assert_eq!(error, PlayError::TermsNotAccepted);
+        assert_eq!(
+            error.to_string(),
+            "Google Play terms not accepted: run \"bmac google terms\" to read them"
+        );
+        for mock in setup.iter().chain([&google.accept]) {
+            mock.assert();
+        }
+    }
+
+    #[test]
+    fn a_play_call_with_no_terms_asked_goes_ahead() {
+        let mut google = Google::new();
+        google.serve_setup(super::toc(&[field(22, COOKIE_1.as_bytes())]));
+        let store = checked_in();
+        assert_eq!(ready(&Http::new(), &google.endpoint(), &store), Ok(()));
         google.accept.assert();
     }
 }
