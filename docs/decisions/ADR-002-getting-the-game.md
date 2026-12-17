@@ -60,6 +60,10 @@ MEID and serial number once and stores them, runs an Android device check-in at
 accepts the Play terms of service by calling `accept_tos` with no user step in that code path.
 [ui] `googleloginhelper.cpp:60-83`, `googleplayapi.cpp:106-167`; [gpa] `lib/playapi/device_info.cpp:276-310`, `lib/playapi/checkin.cpp:135`, `include/playapi/api.h:58` (Play API base URL `https://android.clients.google.com/fdfe/`), `include/playapi/api.h:82` (`accept_tos`)
 
+Correction (S-6): the shipped launcher never calls `generate_fields()`, and `updateDevice()` resets the profile after
+the stored ids are loaded, so it sends no MAC address, MEID or serial number and a logging id of 0.
+[ui] `googleloginhelper.cpp:55-57,138`. Details in ADR-006 and `docs/upstream/google-play.md`.
+
 **4. Licence check.** "Verified licence" means Google's `delivery` call returned a download URL for the
 package and version code. [ui] `googleplayapi.cpp:176-183`, `googleversionchannel.cpp:62-77`. Without it the UI
 starts the client with `--free-only`, which refuses full builds. [ui] `gamelauncher.cpp:42-44`; [cli] `src/main.cpp:591-594`
