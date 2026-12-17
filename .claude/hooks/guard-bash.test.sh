@@ -50,6 +50,16 @@ B git -C /tmp/repo commit -n -m x
 B bash -c "git commit -n -m x"
 B eval git push -f origin main
 B git commit -m "unbalanced -n
+B sudo git push -f origin main
+B timeout 60 git commit -n -m x
+B echo x | xargs git commit -n
+B bash -ec "git push -f"
+B su -c "git commit -n -m x"
+B ssh host "git push --force origin main"
+B git commit -m a#b -n
+B echo `git push -f origin main`
+B echo $(git push -f origin main)
+A git status # a comment
 A git commit -m "-n is a sed flag"
 A git commit -m "drop the merge step"
 A git commit -F msg.txt

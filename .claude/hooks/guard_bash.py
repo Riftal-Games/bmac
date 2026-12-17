@@ -17,8 +17,6 @@ import shlex
 import sys
 
 SEPARATORS = {";", "&", "&&", "|", "||", "(", ")", "|&", ";;"}
-WRAPPERS = {"env", "command", "exec", "nohup", "time", "nice", "builtin"}
-SHELLS = {"bash", "sh", "zsh", "dash"}
 # git commit short options that take a value: anything after them in a cluster is the value.
 COMMIT_VALUE_OPTS = set("mFCct")
 GIT_GLOBAL_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
@@ -53,9 +51,13 @@ def check_text_strict(cmd):
 
 
 def simple_commands(cmd):
-    # Newlines end commands too; inside quotes the replacement stays literal text.
-    lexer = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=";&|()")
+    # Newlines and backticks end commands too; inside quotes the replacement stays literal text.
+    text = cmd.replace("\n", " ; ").replace("`", " ; ")
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
     lexer.whitespace_split = True
+    # Bash starts a comment only at the start of a word, shlex anywhere in one. With no comment
+    # handling, a comment is checked like code: stricter, never looser.
+    lexer.commenters = ""
     current = []
     for token in lexer:
         if token in SEPARATORS:
@@ -66,18 +68,6 @@ def simple_commands(cmd):
             current.append(token)
     if current:
         yield current
-
-
-def strip_prefix(argv):
-    """Drops leading VAR=value assignments and wrappers such as `env` or `command`."""
-    i = 0
-    while i < len(argv):
-        tok = argv[i]
-        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok) or tok in WRAPPERS:
-            i += 1
-            continue
-        break
-    return argv[i:]
 
 
 def check_commit(args):
@@ -138,17 +128,16 @@ def check(cmd, depth=0):
         check_text_strict(cmd)
         return
     for argv in commands:
-        argv = strip_prefix(argv)
-        if not argv:
-            continue
-        name = argv[0].rsplit("/", 1)[-1]
-        if name == "git":
-            check_git(argv[1:])
-        elif name in SHELLS and "-c" in argv[1:]:
-            script_index = argv.index("-c") + 1
-            if script_index < len(argv):
-                check(argv[script_index], depth + 1)
-        elif name == "eval":
+        # git may follow any runner (sudo, timeout, xargs, env, ...), so every `git` word starts a
+        # git command, not only the first word.
+        for index, tok in enumerate(argv):
+            if tok.rsplit("/", 1)[-1] == "git":
+                check_git(argv[index + 1 :])
+        # A multi-word argument may be a script for another shell (bash -ec, su -c, ssh, eval).
+        for tok in argv:
+            if any(ch.isspace() for ch in tok):
+                check(tok, depth + 1)
+        if argv and argv[0] == "eval":
             check(" ".join(argv[1:]), depth + 1)
 
 
