@@ -1,10 +1,16 @@
+// The items marked `cfg(debug_assertions)` serve downloads from a plain-http mock server, which only the
+// debug-only http override allows. Release test builds leave them out and run the rest.
+
 use std::fs;
+#[cfg(debug_assertions)]
 use std::io::{Read, Write};
+#[cfg(debug_assertions)]
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mockito::{Matcher, Server};
+#[cfg(debug_assertions)]
 use sha2::Digest as _;
 
 use super::*;
@@ -15,14 +21,17 @@ const UA: &str = "AndroidDownloadManager/test";
 const FREE: &dyn Fn(&Path) -> io::Result<u64> = &|_| Ok(u64::MAX);
 
 /// Larger than one read buffer, so a download takes several reads.
+#[cfg(debug_assertions)]
 fn body() -> Vec<u8> {
     (0..300_000u32).map(|i| (i % 251) as u8).collect()
 }
 
+#[cfg(debug_assertions)]
 fn len(bytes: &[u8]) -> u64 {
     bytes.len() as u64
 }
 
+#[cfg(debug_assertions)]
 fn sha256(bytes: &[u8]) -> Digest {
     Digest::Sha256(sha2::Sha256::digest(bytes).as_slice().try_into().unwrap())
 }
@@ -77,6 +86,8 @@ fn get(url: &str, size: u64) -> Get<'_> {
 
 struct Outcome {
     result: Result<(), DownloadError>,
+    /// Only the plain-http tests read it, and release builds leave those out.
+    #[cfg_attr(not(debug_assertions), expect(dead_code))]
     progress: Vec<u64>,
 }
 
@@ -118,6 +129,7 @@ fn url(server: &Server, path: &str) -> String {
 }
 
 /// The first request's mock: answers whatever query the URL carries.
+#[cfg(debug_assertions)]
 fn mock(server: &mut Server, path: &str) -> mockito::Mock {
     server.mock("GET", path).match_query(Matcher::Any)
 }
@@ -131,6 +143,7 @@ fn assert_no_leak(error: &DownloadError) {
 }
 
 /// Answers one request with `response` as written, then closes the connection.
+#[cfg(debug_assertions)]
 fn raw_server(response: Vec<u8>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -146,6 +159,7 @@ fn raw_server(response: Vec<u8>) -> String {
     format!("http://{address}/file?token={TOKEN}")
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn full_download_sends_headers_and_reports_monotonic_progress() {
     let scratch = Scratch::new("full");
@@ -173,6 +187,7 @@ fn full_download_sends_headers_and_reports_monotonic_progress() {
     assert_eq!(outcome.progress.last(), Some(&len(&body)));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn resumes_from_part_when_server_answers_206() {
     let scratch = Scratch::new("resume");
@@ -202,6 +217,7 @@ fn resumes_from_part_when_server_answers_206() {
     assert_eq!(outcome.progress.last(), Some(&len(&body)));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn restarts_from_zero_when_server_ignores_range() {
     let scratch = Scratch::new("ignored-range");
@@ -223,6 +239,7 @@ fn restarts_from_zero_when_server_ignores_range() {
     assert!(outcome.progress.is_sorted(), "{:?}", outcome.progress);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn part_larger_than_the_size_restarts_without_range() {
     let scratch = Scratch::new("part-too-large");
@@ -240,6 +257,7 @@ fn part_larger_than_the_size_restarts_without_range() {
 
 /// A 206 at the wrong offset or a 416 would fail the same way on every later try, so the `.part` goes and the
 /// download starts again from zero.
+#[cfg(debug_assertions)]
 #[test]
 fn refused_or_misplaced_range_restarts_from_zero() {
     let body = body();
@@ -315,6 +333,7 @@ fn content_range_must_be_exactly_the_one_asked_for() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn size_mismatch_deletes_part_and_names_the_check() {
     let scratch = Scratch::new("size");
@@ -340,6 +359,7 @@ fn size_mismatch_deletes_part_and_names_the_check() {
     assert!(!scratch.target().exists());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn wrong_total_in_content_range_deletes_part() {
     let scratch = Scratch::new("wrong-total");
@@ -356,6 +376,7 @@ fn wrong_total_in_content_range_deletes_part() {
     assert!(!scratch.part().exists());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn hash_mismatch_deletes_part_and_names_the_check() {
     let scratch = Scratch::new("hash");
@@ -379,6 +400,7 @@ fn hash_mismatch_deletes_part_and_names_the_check() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn sha1_digest_is_checked() {
     let scratch = Scratch::new("sha1");
@@ -397,6 +419,7 @@ fn sha1_digest_is_checked() {
     assert_eq!(fs::read(scratch.target()).unwrap(), body);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn truncated_body_keeps_part_for_resume() {
     let scratch = Scratch::new("truncated");
@@ -411,6 +434,7 @@ fn truncated_body_keeps_part_for_resume() {
     assert!(!scratch.target().exists());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn cancel_stops_and_keeps_part() {
     let scratch = Scratch::new("cancel");
@@ -444,6 +468,7 @@ fn cancel_before_a_request_sends_none() {
     any.assert();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn redirect_to_same_host_keeps_cookie() {
     let scratch = Scratch::new("redirect-same");
@@ -462,6 +487,7 @@ fn redirect_to_same_host_keeps_cookie() {
     file.assert();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn redirect_to_other_host_drops_cookie() {
     let mut other = Server::new();
@@ -496,6 +522,7 @@ fn redirect_to_other_host_drops_cookie() {
     file.assert();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn redirect_with_userinfo_is_refused() {
     let scratch = Scratch::new("redirect-userinfo");
@@ -524,6 +551,7 @@ fn redirect_with_userinfo_is_refused() {
     none.assert();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn redirect_to_plain_http_elsewhere_is_refused() {
     let scratch = Scratch::new("redirect-http");
@@ -541,6 +569,7 @@ fn redirect_to_plain_http_elsewhere_is_refused() {
     none.assert();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn redirects_stop_after_five() {
     let scratch = Scratch::new("redirect-loop");
