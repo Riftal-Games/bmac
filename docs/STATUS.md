@@ -1,12 +1,12 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-018 (ce5e8e7)
-In progress: T-020, T-026
+Last merged: T-026 (fd157a2)
+In progress: T-020
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
-- A game version on disk: older version accepted (2026-12-17). Download one (1.21.73 or earlier) in the upstream launcher, then set BMAC_GAME_DIR in .env.local.
-- Create Riftal-Games/bmac-core yourself, or approve the agent running the fork once ADR-001 is drafted.
+- A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
+- bmac-core: decided 2026-12-17, the agent runs the fork (upstream mcpelauncher-manifest `ng` plus small patches).
 - Screen Recording permission for the agent shell, or one screenshot of the running game taken by hand.
 - Decided 2026-12-17: build in-app Google Play download now (milestone M3a, ahead of M1). Nasir accepts the account and terms risk described in ADR-002. Google's terms prompt is shown to the user, never accepted silently.
 
@@ -60,7 +60,7 @@ blocks the window at T-023, stop and ask.
 | T-023 | Record Nasir's manual Google Play download check | docs | todo |
 | T-024 | Sign dev builds with a local identity when one is configured | infra | done |
 | T-025 | Run the release-only tests in the full gate | infra | done |
-| T-026 | Move the shown-terms check and the version lookup into launcher-core | backend | in_progress |
+| T-026 | Move the shown-terms check and the version lookup into launcher-core | backend | done |
 
 ## Notes
 - Bootstrap done 2026-12-17. `just gate-full` passes on main; the task loop ran end to end once (T-001).
@@ -76,8 +76,8 @@ four of five spikes merged. Nothing launches the game yet; that is S-1, then M1.
 How to try: `just gate-full` runs every check and an E2E test against the real app. `just dev` opens the app.
 
 Decisions waiting on Nasir, by ADR:
-- S-1 (blocks M0): game version for BMAC_GAME_DIR (upstream lists up to 1.21.73; 1.26.x proves ES 3.1); who creates
-  Riftal-Games/bmac-core; Screen Recording permission or a manual screenshot for launch evidence.
+- S-1 (blocks M0): Screen Recording permission or a manual screenshot for launch evidence. (Game version and who
+  forks bmac-core: decided 2026-12-17, see above.)
 - ADR-002: Google Play download decided (M3a, risk accepted 2026-12-17). Still open: APK import without a licence
   check; sharing upstream's data folder.
 - ADR-003: a manual sign-in so an agent can list the files XAL writes (Keychain-only tokens need a core patch);
