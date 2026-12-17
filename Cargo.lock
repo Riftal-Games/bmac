@@ -322,6 +322,7 @@ name = "bmac-app"
 version = "0.1.0"
 dependencies = [
  "launcher-core",
+ "mockito",
  "serde",
  "serde_json",
  "tauri",
