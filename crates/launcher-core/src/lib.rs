@@ -1,5 +1,9 @@
 //! All launcher logic. No Tauri imports: everything here is reachable from the `bmac` CLI.
 
+pub mod endpoints;
+pub mod http;
+pub mod versiondb;
+
 /// The launcher's version, shared by the CLI, the Tauri app and the UI.
 pub fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
