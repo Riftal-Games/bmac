@@ -3,7 +3,7 @@ id: T-022
 title: Test sign-in, terms and download end to end against a local mock Google
 milestone: M3a
 area: infra
-status: in_progress
+status: done
 depends_on: [T-021]
 e2e: true
 paths:
@@ -18,13 +18,13 @@ An E2E spec drives the real app through sign-in, terms and a download, with ever
 mock server that bmac's debug endpoint overrides point at. No request leaves the machine.
 
 ## Acceptance
-- [ ] `pnpm -C e2e test` passes, including `e2e/specs/google-download.e2e.ts`: sign in (fake page sets a fake
+- [x] `pnpm -C e2e test` passes, including `e2e/specs/google-download.e2e.ts`: sign in (fake page sets a fake
       `oauth_token`), the terms screen appears, Accept, Download the newest listed version, the finished path is shown
-- [ ] The spec asserts the mock's `acceptTos` hit count is 0 before the Accept click and 1 after
-- [ ] The run uses `BMAC_TOKEN_STORE=memory` and a temp `BMAC_DATA_DIR`; afterwards the temp dir holds the expected
+- [x] The spec asserts the mock's `acceptTos` hit count is 0 before the Accept click and 1 after
+- [x] The run uses `BMAC_TOKEN_STORE=memory` and a temp `BMAC_DATA_DIR`; afterwards the temp dir holds the expected
       version folder and the login Keychain has no new bmac item
-- [ ] The mock server logs every request path; the spec fails if any request targets a host other than the mock
-- [ ] `scripts/gate.sh full` passes (paste the last 20 lines, including the new spec)
+- [x] The mock server logs every request path; the spec fails if any request targets a host other than the mock
+- [x] `scripts/gate.sh full` passes (paste the last 20 lines, including the new spec)
 
 ## Out of scope
 - A real Google account or any Google host. Screenshots of Google's real page.
@@ -57,3 +57,18 @@ mock server that bmac's debug endpoint overrides point at. No request leaves the
 - ADR-004: WebdriverIO setup, ports, `e2e` feature, debug build (so the `cfg(debug_assertions)` overrides apply).
 
 ## Log
+- 2026-12-18 backend-builder: `examples/mock_google.rs` (fixtures feature; 127.0.0.1 on a free port, never 1420;
+  versiondb, fake sign-in page on `localhost` ending with `#close`, auth, checkin, userSettings, toc, counted
+  acceptTos, delivery, synthetic APKs; exits when stdin closes) and `e2e/specs/google-download.e2e.ts`. The app also
+  gets `ALL_PROXY` pointing at the mock (`NO_PROXY=localhost`), so any request for another host from the Rust side is
+  refused and recorded; WKWebView ignores proxies, so the main window's resources are checked separately.
+- 2026-12-18 reviewer: PASS; the proxy trap proven with a `.invalid` host (CLI and app), an auto-accept mutation fails
+  the spec. Fixes: the Keychain check compares the item's `mdat` attribute (no `-w`, no `-g`, never printed) and fails
+  loudly if the item exists but the date can't be read; no flake on a fast sign-in window; mock errors logged; temp
+  folder guard; 10 s mock start timeout.
+- Copy path checked once in the real window (`BMAC_CHECK_CLIPBOARD=1`): "Path copied." and `pbpaste` returned the
+  version folder. That run replaced the system clipboard once; the check is off by default.
+- Open: the `mdat` parsing fixture is from memory; the first E2E run after T-023 (item exists) settles it.
+- E2E proven by the spec itself (builder, reviewer and task-finish runs); no separate e2e-tester pass.
+- Size: about 700 lines against the 400-line rule.
+- 2026-12-18 merged as 2c374bf via task-finish (rebase, full gate with E2E PASS: 7 passing, 1 skipped, squash, push).

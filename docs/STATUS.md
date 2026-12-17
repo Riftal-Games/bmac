@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-021 (b080a2b)
-In progress: T-022
+Last merged: T-022 (2c374bf)
+In progress: T-023 (waiting on Nasir: docs/manual/M3a-google-download.md)
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -56,8 +56,8 @@ blocks the window at T-023, stop and ask.
 | T-019 | Show the Google account state with sign-in and sign-out | ui | done |
 | T-020 | Ask the user to accept Google Play's terms with an explicit click | ui | done |
 | T-021 | Download a listed game version with progress | ui | done |
-| T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | in_progress |
-| T-023 | Record Nasir's manual Google Play download check | docs | todo |
+| T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | done |
+| T-023 | Record Nasir's manual Google Play download check | docs | in_progress |
 | T-024 | Sign dev builds with a local identity when one is configured | infra | done |
 | T-025 | Run the release-only tests in the full gate | infra | done |
 | T-026 | Move the shown-terms check and the version lookup into launcher-core | backend | done |

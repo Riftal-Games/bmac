@@ -3,7 +3,7 @@ id: T-023
 title: Record Nasir's manual Google Play download check
 milestone: M3a
 area: docs
-status: todo
+status: in_progress
 depends_on: [T-022]
 e2e: false
 paths:
@@ -49,3 +49,4 @@ then records what Nasir reports. This is the only task in M3a that contacts Goog
 - No personal paths, e-mails or machine names in the recorded output (CLAUDE.md).
 
 ## Log
+- 2026-12-18 main session: checklist written in docs/manual/M3a-google-download.md; waiting on Nasir.
