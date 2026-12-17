@@ -39,9 +39,12 @@ Not verified: the bedrock-mc fork's README. Spike S-1 covers it. Upstream build 
 
 ### CI
 
-- Pushes and same-repo pull requests run on a self-hosted Mac runner (labels `self-hosted, macOS, ARM64, bmac`),
-  installed in `/Users/Shared/bmac-runner` as a login service. Fork pull requests always run on GitHub's hosted
-  `macos-26` and never reach the self-hosted machine; the repo also requires approval for outside contributors.
+- Pushes to main run on a self-hosted Mac runner (labels `self-hosted, macOS, ARM64, bmac`), installed in
+  `/Users/Shared/bmac-runner` as a login service. Pull requests run on GitHub's hosted `macos-26`.
+- The security control is on the runner, not in `ci.yml` (a pull request runs its own copy of the workflow):
+  a job-started hook (`ACTIONS_RUNNER_HOOK_JOB_STARTED` in the runner's launchd plist) fails any job that is not
+  a push to main of this repo before its first step. The repo also requires approval for outside contributors'
+  workflows. The org is on GitHub Free, so runner groups pinned to a workflow ref are not available.
 - Job logs are public. The workflow points HOME at the runner's own `home/` folder (links to the Rust toolchain
   only), so the owner's home path, git config and credentials stay out of the job.
 - CI's E2E uses WebDriver port 4455 (`BMAC_WDIO_PORT`); local runs use 4445, so both can run at once.

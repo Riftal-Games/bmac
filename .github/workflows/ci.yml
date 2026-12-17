@@ -11,10 +11,10 @@ concurrency:
 
 jobs:
   gate:
-    # Pushes and pull requests from branches of this repo run on the self-hosted Mac (label `bmac`).
-    # Pull requests from forks are untrusted code, so they always run on GitHub's hosted Mac and
-    # never reach the self-hosted machine.
-    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64", "bmac"]') || 'macos-26' }}
+    # Pushes to main run on the self-hosted Mac (label `bmac`); pull requests run on GitHub's hosted Mac.
+    # This is routing, not the security control: a pull request runs its own copy of this file. The
+    # runner enforces it with a job-started hook that refuses anything but a push to main.
+    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted", "macOS", "ARM64", "bmac"]') || 'macos-26' }}
     timeout-minutes: 60
     env:
       # A port of its own, so a CI run cannot collide with a local E2E run on the same Mac.
