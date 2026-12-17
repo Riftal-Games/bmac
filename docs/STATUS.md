@@ -1,9 +1,9 @@
 # Status
 Milestone: M0 (bootstrap and spikes)
-Last merged: S-3 (6396966)
-In progress: S-4 (in review)
+Last merged: S-4 (42239bd)
+In progress: (none)
 Next: S-1, which waits on Nasir
-Blocked: (none)
+Blocked: S-1 on Nasir (human checkpoint)
 Waiting on Nasir (S-1):
 - A game version on disk in BMAC_GAME_DIR. Upstream's macOS launcher lists up to 1.21.73; is an older version acceptable, or can you supply 1.26.x?
 - Create Riftal-Games/bmac-core yourself, or approve the agent running the fork once ADR-001 is drafted.
@@ -17,7 +17,7 @@ Waiting on Nasir (S-1):
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | todo (needs S-2, game files, fork approval) |
 | S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |
 | S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | done (ADR-003 proposed, 3 questions for Nasir) |
-| S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | in_progress |
+| S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | done (ADR-004 accepted) |
 | S-5 | Lay out license, bundling and signing options for Nasir (ADR-005) | docs | done (ADR-005 proposed, 11 questions for Nasir) |
 
 ## Notes
@@ -26,3 +26,21 @@ Waiting on Nasir (S-1):
   (`e2e/specs/app-version.e2e.ts`). It still needs ADR-004 to record versions and limits.
 - Custom agents and skills in `.claude/` load when a Claude Code session starts. Start a new session before
   using `/run-task`, `/plan-milestone` or `/run-milestone`.
+
+## M0 checkpoint (2026-12-17)
+What works: bootstrap, the task loop (T-001), CI on the self-hosted Mac (pushes to main) and hosted macos-26 (PRs),
+four of five spikes merged. Nothing launches the game yet; that is S-1, then M1.
+
+How to try: `just gate-full` runs every check and an E2E test against the real app. `just dev` opens the app.
+
+Decisions waiting on Nasir, by ADR:
+- S-1 (blocks M0): game version for BMAC_GAME_DIR (upstream lists up to 1.21.73; 1.26.x proves ES 3.1); who creates
+  Riftal-Games/bmac-core; Screen Recording permission or a manual screenshot for launch evidence.
+- ADR-002: Google Play download (terms, account risk) or import-only for M3; APK import without a licence check;
+  sharing upstream's data folder.
+- ADR-003: a manual sign-in so an agent can list the files XAL writes (Keychain-only tokens need a core patch);
+  ship a bmac `mcpelauncher-webview` helper (A) or use the client's stdin/stdout mode (B).
+- ADR-005: launcher licence; distribution (source-only, signed launcher, full app); Apple Developer account; FMOD;
+  JIT entitlements; plus the other questions listed in the ADR.
+
+Follow-ups logged: docs/upstream/licenses.md misses x-signin-ui-qt's MIT LICENSE.org; ADR-005 predates ADR-002.
