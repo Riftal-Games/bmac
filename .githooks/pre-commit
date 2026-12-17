@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Enabled with: git config core.hooksPath .githooks
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+fail=0
+max_bytes=$((5 * 1024 * 1024))
+while IFS= read -r -d '' path; do
+  name="$(basename "$path")"
+  case "$name" in
+    *.apk|*.xapk|*.obb|*.so|*.dylib|.env*)
+      echo "pre-commit: refusing game or secret file: $path" >&2
+      fail=1
+      ;;
+  esac
+  size="$(git cat-file -s ":$path" 2>/dev/null || echo 0)"
+  if [ "$size" -gt "$max_bytes" ]; then
+    echo "pre-commit: refusing file over 5 MB: $path ($size bytes)" >&2
+    fail=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+[ "$fail" -eq 0 ] || exit 1
+
+cargo fmt --all -- --check
+pnpm -C ui lint

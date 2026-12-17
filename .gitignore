@@ -1,0 +1,19 @@
+target/
+node_modules/
+dist/
+.worktrees/
+.env*
+*.apk
+*.xapk
+*.obb
+*.so
+*.dylib
+.DS_Store
+e2e/logs/
+e2e/screenshots/
+src-tauri/gen/schemas/
+
+# Shared agent config is part of this repo, even where a global ignore hides it.
+!CLAUDE.md
+!.claude/
+.claude/settings.local.json

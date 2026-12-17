@@ -1,0 +1,9 @@
+packages:
+  - ui
+  - e2e
+
+# Driver downloaders for browsers we never drive, and esbuild's optional self-check.
+ignoredBuiltDependencies:
+  - edgedriver
+  - esbuild
+  - geckodriver

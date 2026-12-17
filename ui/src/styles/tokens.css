@@ -1,0 +1,38 @@
+/*
+ * Design tokens. Every colour, radius, shadow and timing in the UI comes from here.
+ * Tailwind reads them through the @theme block in index.css.
+ */
+:root {
+  color-scheme: dark;
+
+  --color-bg: oklch(0.17 0.012 160);
+  --color-bg-raised: oklch(0.21 0.014 160);
+  --color-surface: oklch(0.25 0.016 160);
+  --color-border: oklch(0.32 0.018 160);
+  --color-text: oklch(0.96 0.01 140);
+  --color-text-muted: oklch(0.72 0.02 150);
+  --color-text-faint: oklch(0.55 0.02 150);
+
+  --color-accent: oklch(0.78 0.17 145);
+  --color-accent-strong: oklch(0.7 0.19 145);
+  --color-accent-ink: oklch(0.2 0.05 150);
+  --color-danger: oklch(0.68 0.19 25);
+  --color-warning: oklch(0.82 0.15 85);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --shadow-raised: 0 1px 0 oklch(1 0 0 / 0.04) inset, 0 12px 32px oklch(0 0 0 / 0.35);
+  --glow-accent: 0 0 0 1px oklch(0.78 0.17 145 / 0.35), 0 8px 28px oklch(0.78 0.17 145 / 0.18);
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "SF Pro Text", sans-serif;
+  --font-display: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 120ms;
+  --duration-base: 220ms;
+  --duration-slow: 420ms;
+}
