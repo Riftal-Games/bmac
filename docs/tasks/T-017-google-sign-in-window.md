@@ -1,0 +1,48 @@
+---
+id: T-017
+title: Sign in to Google in a bmac window
+milestone: M3a
+area: backend
+status: todo
+depends_on: [S-7, T-010]
+e2e: false
+paths:
+  - src-tauri/src/**
+  - src-tauri/Cargo.toml
+  - Cargo.lock
+  - crates/launcher-core/src/google/signin/**
+  - crates/launcher-core/src/google/mod.rs
+  - crates/launcher-core/src/endpoints.rs
+---
+
+## Goal
+An async Tauri command `google_sign_in` opens a separate window on Google's embedded Android sign-in page, waits
+for the `oauth_token` cookie as ADR-007 describes, closes the window, and hands the token to the T-010 exchange.
+`google_status` and `google_sign_out` wrap the T-009 commands. The UI only ever receives
+`{ state, email? }` or an error kind.
+
+## Acceptance
+- [ ] `cargo test -p launcher-core google::signin` passes: the cookie-picking function finds `oauth_token` (and
+      `user_id` if ADR-007 needs it) for the sign-in host only, ignores other hosts, and returns the redacting type
+- [ ] `cargo test -p bmac-app` passes, including tests that the command's result type serialises with no token field
+      and that cancel (window closed) and timeout map to `cancelled` and `timed_out`
+- [ ] `grep -rn google-sign-in src-tauri/capabilities src-tauri/capabilities-e2e` prints nothing: the sign-in window
+      has no IPC access
+- [ ] The sign-in window uses a non-persistent data store (`incognito(true)`); no cookie outlives the window (code
+      cited in the report)
+- [ ] `scripts/gate.sh fast` passes
+
+## Out of scope
+- UI (T-019). Real sign-in: only Nasir signs in, in T-023. A fake sign-in page for automated runs is T-022.
+
+## Context
+- ADR-007 (S-7): APIs, completion detection, `window.mm` stub, user agent, threading rule for `cookies_for_url`.
+- Sign-in URL: `[sign] src/googleloginwindow.cpp:24`. `BMAC_GOOGLE_SIGNIN_URL` overrides it only when
+  `cfg(debug_assertions)` (T-022 points it at a local fake page on `localhost`). Match cookies by the sign-in URL's
+  host string: `Url::domain()` is `None` for IP addresses, which `cookies_for_url` relies on.
+- Never log the page URL, cookies, or the token; no `println!`/`eprintln!` in the sign-in path.
+- Hard rule 2: the user types their own credentials into Google's page; bmac reads no form field and injects no
+  script that does.
+- Logic (cookie choice, timeout policy) lives in `launcher-core`; `src-tauri` only creates the window and calls it.
+
+## Log

@@ -1,0 +1,45 @@
+---
+id: T-022
+title: Test sign-in, terms and download end to end against a local mock Google
+milestone: M3a
+area: infra
+status: todo
+depends_on: [T-021]
+e2e: true
+paths:
+  - e2e/**
+  - crates/launcher-core/examples/**
+  - crates/launcher-core/Cargo.toml
+  - Cargo.lock
+---
+
+## Goal
+An E2E spec drives the real app through sign-in, terms and a download, with every network call answered by a local
+mock server that bmac's debug endpoint overrides point at. No request leaves the machine.
+
+## Acceptance
+- [ ] `pnpm -C e2e test` passes, including `e2e/specs/google-download.e2e.ts`: sign in (fake page sets a fake
+      `oauth_token`), the terms screen appears, Accept, Download the newest listed version, the finished path is shown
+- [ ] The spec asserts the mock's `acceptTos` hit count is 0 before the Accept click and 1 after
+- [ ] The run uses `BMAC_TOKEN_STORE=memory` and a temp `BMAC_DATA_DIR`; afterwards the temp dir holds the expected
+      version folder and the login Keychain has no new bmac item
+- [ ] The mock server logs every request path; the spec fails if any request targets a host other than the mock
+- [ ] `scripts/gate.sh full` passes (paste the last 20 lines, including the new spec)
+
+## Out of scope
+- A real Google account or any Google host. Screenshots of Google's real page.
+
+## Context
+- Mock server: a `launcher-core` example (feature `fixtures`) that serves the versiondb list, a fake sign-in page,
+  auth, checkin, `toc` (terms required), `acceptTos`, `delivery`, and synthetic APKs from `apk::fixture` (T-006).
+  It encodes responses with the same protobuf types the client uses, prints its base URL, and the wdio config
+  starts it and sets `BMAC_VERSIONDB_URL`, `BMAC_GOOGLE_BASE_URL`, `BMAC_GOOGLE_SIGNIN_URL` for the app.
+  Check that `@wdio/tauri-service` 1.5.1 passes the environment through to the app; if not, say so and stop.
+- Serve the fake sign-in page on `localhost`, not `127.0.0.1`: wry's `cookies_for_url` compares
+  `cookie.domain()` with `url.domain()`, and `Url::domain()` is `None` for an IP address
+  (`wry-0.57.4/src/wkwebview/mod.rs:1278-1299`).
+- The fake page sets the cookie and then ends the flow the way ADR-007 says the real page does (for example the
+  `#close` fragment), with no user input.
+- ADR-004: WebdriverIO setup, ports, `e2e` feature, debug build (so the `cfg(debug_assertions)` overrides apply).
+
+## Log

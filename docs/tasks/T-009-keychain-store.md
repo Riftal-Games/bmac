@@ -1,0 +1,49 @@
+---
+id: T-009
+title: Keep Google tokens only in the macOS Keychain
+milestone: M3a
+area: backend
+status: todo
+depends_on: [S-6]
+e2e: false
+paths:
+  - Cargo.toml
+  - Cargo.lock
+  - crates/launcher-core/Cargo.toml
+  - crates/launcher-core/src/keychain/**
+  - crates/launcher-core/src/lib.rs
+  - crates/launcher-cli/src/**
+  - crates/launcher-cli/tests/**
+---
+
+## Goal
+`launcher-core` has a token store with a Keychain backend and an in-memory backend for tests, plus a redacting
+string type that never prints its value. `bmac google status` says whether a Google account is stored, and
+`bmac google sign-out` deletes every bmac Google item.
+
+## Acceptance
+- [ ] `cargo test -p launcher-core keychain::` passes; it includes tests that `Debug` and `Display` of the redacting
+      type show no part of the value, and that the type has no `Serialize` impl
+- [ ] `cargo test -p launcher-core keychain:: -- --ignored` passes on this Mac: it writes, reads and deletes an item
+      under a test-only service name and leaves none behind (paste the output and
+      `security find-generic-password -s <test service>` returning "could not be found")
+- [ ] `cargo run -p launcher-cli -- google status` prints `not signed in` on a Mac with no item; `google sign-out`
+      exits 0 when there is nothing to delete
+- [ ] `BMAC_TOKEN_STORE=memory` selects the in-memory backend only when `cfg(debug_assertions)`; a test shows a
+      release-style config ignores it
+- [ ] `scripts/gate.sh fast` passes
+
+## Out of scope
+- Getting a token (T-010). Item names beyond the account token: ADR-006 lists them; later tasks add them.
+
+## Context
+- PLAN M4 rule, adopted here for Google: tokens only in the macOS Keychain, never in files, logs or the repo.
+  Upstream keeps them in a settings file with the key beside it (ADR-002 step 7); bmac does not.
+- Keychain crate: ADR-006. Service name prefix `games.riftal.bmac.google` (the app identifier in
+  `src-tauri/tauri.conf.json`).
+- CI runs `cargo test` on a self-hosted and a hosted Mac (docs/PLAN.md "CI"): Keychain tests must be `#[ignore]`
+  so CI never touches a keychain.
+- `google status` may print the account e-mail if stored (as a non-secret item); never a token.
+- Later tasks call this "the token store" and use `BMAC_TOKEN_STORE=memory` in tests.
+
+## Log

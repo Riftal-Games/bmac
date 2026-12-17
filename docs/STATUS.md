@@ -1,7 +1,7 @@
 # Status
-Milestone: M0 (bootstrap and spikes)
+Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: S-4 (42239bd)
-In progress: S-1 (build phase; launch waits on game files)
+In progress: S-1 (build phase; launch waits on game files), T-002
 Next: S-1, which waits on Nasir
 Blocked: S-1 launch step on game files from Nasir
 Waiting on Nasir (S-1):
@@ -19,6 +19,34 @@ Waiting on Nasir (S-1):
 | S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | done (ADR-003 proposed, 3 questions for Nasir) |
 | S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | done (ADR-004 accepted) |
 | S-5 | Lay out license, bundling and signing options for Nasir (ADR-005) | docs | done (ADR-005 proposed, 11 questions for Nasir) |
+
+## M3a task list (planned 2026-12-17)
+| id | title | area | status |
+|---|---|---|---|
+| S-6 | Choose crates and record the Play protocol for a Rust Google Play client (ADR-006) | docs | todo |
+| S-7 | Record how a Tauri webview gets Google's oauth_token cookie (ADR-007) | docs | todo |
+| T-002 | List upstream's arm64 game versions from the CLI | backend | in_progress |
+| T-003 | Show only game versions that run on this Mac by default | backend | todo |
+| T-004 | Expose the remote version list as a Tauri command | backend | todo |
+| T-005 | Show the downloadable game versions in the app | ui | todo |
+| T-006 | Read package and version from an APK's binary manifest | backend | todo |
+| T-007 | Extract base and split APKs into a game version folder | backend | todo |
+| T-008 | Download a file with progress, resume and integrity checks | backend | todo |
+| T-009 | Keep Google tokens only in the macOS Keychain | backend | todo |
+| T-010 | Exchange a Google sign-in token for a stored account token | backend | todo |
+| T-011 | Build the Android device profile bmac presents to Google Play | backend | todo |
+| T-012 | Check the device in with Google | backend | todo |
+| T-013 | Read whether Google Play asks for terms acceptance | backend | todo |
+| T-014 | Accept Google Play terms only after an explicit user step | backend | todo |
+| T-015 | Ask Google Play for the download plan of a game version | backend | todo |
+| T-016 | Download a game version from Google Play into a version folder | backend | todo |
+| T-017 | Sign in to Google in a bmac window | backend | todo |
+| T-018 | Drive the Google Play download from Tauri commands | backend | todo |
+| T-019 | Show the Google account state with sign-in and sign-out | ui | todo |
+| T-020 | Ask the user to accept Google Play's terms with an explicit click | ui | todo |
+| T-021 | Download a listed game version with progress | ui | todo |
+| T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | todo |
+| T-023 | Record Nasir's manual Google Play download check | docs | todo |
 
 ## Notes
 - Bootstrap done 2026-12-17. `just gate-full` passes on main; the task loop ran end to end once (T-001).

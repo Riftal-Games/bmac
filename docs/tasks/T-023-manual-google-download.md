@@ -1,0 +1,43 @@
+---
+id: T-023
+title: Record Nasir's manual Google Play download check
+milestone: M3a
+area: docs
+status: todo
+depends_on: [T-022]
+e2e: false
+paths:
+  - docs/manual/M3a-google-download.md
+  - docs/upstream/google-play.md
+---
+
+## Goal
+Nasir signs in with his own Google account in the bmac window, accepts or declines Google Play's terms himself,
+and downloads one game version (1.21.72.01 or another at or below 1.21.73). The agent writes the checklist first,
+then records what Nasir reports. This is the only task in M3a that contacts Google.
+
+## Acceptance
+(Checks 1 to 4 are performed by Nasir; the agent pastes what he reports, with personal paths replaced by `<data dir>`.)
+- [ ] 1. In `just dev`, "Sign in with Google" opens Google's page; after Nasir signs in, the app shows "signed in"
+      and the sign-in window closes by itself. ADR-007's open point (WKWebView accepted by Google or not) is answered
+- [ ] 2. Whether Google asked for terms acceptance is recorded; if it did, Nasir clicked Accept himself
+- [ ] 3. The download finishes; `ls "<data dir>/versions/<name>/lib/arm64-v8a/libminecraftpe.so"
+      "<data dir>/versions/<name>/AndroidManifest.xml"` and `ls "<data dir>/versions/<name>/assets" | head -5` are pasted
+- [ ] 4. `security find-generic-password -s <bmac google service>` (no `-w`) finds the item; the app's terminal output
+      for the session has no token: `grep -cE 'oauth_token=|aas_et/|ya29\.' <saved output>` prints 0
+- [ ] 5. `docs/upstream/google-play.md` records what Play returned, without values: base and split count, whether
+      sizes matched, what `signature` decoded to (length and kind) and whether the hash check ran and passed
+
+## Out of scope
+- Launching the game (S-1 launch step, then M1): Nasir sets `BMAC_GAME_DIR` to the new folder in `.env.local`.
+- Any agent typing, reading or storing credentials (hard rule 2). Agents never run `google sign-in`.
+
+## Context
+- Before this task, M3a has never contacted Google; every earlier test used `mockito` or the T-022 mock.
+- The checklist in `docs/manual/M3a-google-download.md` lists the exact steps and what to paste back, and how to
+  undo: `bmac google sign-out`, then remove the "Android" device from the Google account's device list if wanted.
+- Known upstream failures to watch for: "MissingDroidGuard" and accounts needing a parent's approval
+  (ADR-002 option C, `[wiki] /troubleshooting/`). If one happens, record it and stop; do not retry in a loop.
+- No personal paths, e-mails or machine names in the recorded output (CLAUDE.md).
+
+## Log
