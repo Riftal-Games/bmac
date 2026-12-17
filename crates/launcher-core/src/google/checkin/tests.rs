@@ -446,6 +446,31 @@ mod mock {
     }
 
     #[test]
+    fn a_fresh_check_in_drops_the_play_tokens_and_a_continued_one_keeps_them() {
+        let play_tokens = [Key::DeviceConfigToken, Key::TocCookie];
+        let mut google = Google::new();
+        let store = signed_in(&mut google);
+        let mock = google.checkin(200, fixture()).expect(2);
+        for key in play_tokens {
+            store
+                .set(key, &Secret::new("fake-play-token-for-tests"))
+                .unwrap();
+        }
+        google.check_in(&store).unwrap();
+        for key in play_tokens {
+            assert_eq!(store.get(key), Ok(None), "{}", key.name());
+            store
+                .set(key, &Secret::new("fake-play-token-for-tests"))
+                .unwrap();
+        }
+        google.check_in(&store).unwrap();
+        mock.assert();
+        for key in play_tokens {
+            assert!(store.get(key).unwrap().is_some(), "{}", key.name());
+        }
+    }
+
+    #[test]
     fn without_an_account_nothing_is_sent() {
         let mut google = Google::new();
         let mock = google.checkin(200, fixture()).expect(0);
@@ -467,7 +492,12 @@ mod mock {
         let store = signed_in(&mut google);
         google.checkin(200, fixture());
         google.check_in(&store).unwrap();
-        assert_eq!(keychain::sign_out(&store), Ok(Key::ALL.len()));
+        let stored = Key::ALL
+            .iter()
+            .filter(|&&key| store.get(key).unwrap().is_some())
+            .count();
+        assert!(stored > 2, "only {stored} items stored");
+        assert_eq!(keychain::sign_out(&store), Ok(stored));
         for key in Key::ALL {
             assert_eq!(store.get(key), Ok(None), "{}", key.name());
         }

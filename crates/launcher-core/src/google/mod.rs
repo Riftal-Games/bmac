@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod checkin;
 pub mod device;
+pub mod play;
 pub mod proto;
 
 use crate::keychain::{Key, Secret, TokenStore};

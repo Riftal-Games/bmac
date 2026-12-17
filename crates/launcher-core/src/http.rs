@@ -80,41 +80,72 @@ impl Http {
 
     /// Sends `post`. A 2xx or 4xx answer is returned with its body; a 3xx or 5xx is [`HttpError::Status`].
     pub fn post(&self, post: &Post) -> Result<Answer, HttpError> {
-        let mut request = self
-            .agent
-            .post(post.url)
-            .config()
-            .timeout_global(Some(SMALL_REQUEST_TIMEOUT))
-            .max_redirects(0)
-            .https_only(!(ALLOW_HTTP && post.allow_http))
-            .http_status_as_error(false)
-            .build()
-            .header("user-agent", post.user_agent);
-        for (name, value) in post.headers {
-            request = request.header(*name, *value);
-        }
-        let mut response = match &post.body {
+        let request = api_request(
+            self.agent.post(post.url),
+            post.user_agent,
+            post.headers,
+            post.allow_http,
+        );
+        let response = match &post.body {
             Body::Form(fields) => request
                 .header("content-type", "application/x-www-form-urlencoded")
                 .send(form(fields)),
             Body::Bytes(bytes) => request.send(*bytes),
         }
         .map_err(HttpError::from_ureq)?;
-        let status = response.status();
-        if !(status.is_success() || status.is_client_error()) {
-            return Err(HttpError::Status(status.as_u16()));
-        }
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(post.limit)
-            .read_to_vec()
-            .map_err(HttpError::from_ureq)?;
-        Ok(Answer {
-            status: status.as_u16(),
-            body,
-        })
+        answer(response, post.limit)
     }
+
+    /// Sends `get` under the same rules as [`Http::post`].
+    pub fn get(&self, get: &Get) -> Result<Answer, HttpError> {
+        let request = api_request(
+            self.agent.get(get.url),
+            get.user_agent,
+            get.headers,
+            get.allow_http,
+        );
+        let response = request.call().map_err(HttpError::from_ureq)?;
+        answer(response, get.limit)
+    }
+}
+
+/// `request` under ADR-006 decision 6: no redirects, https only unless allowed, any status returned.
+fn api_request<B>(
+    request: ureq::RequestBuilder<B>,
+    user_agent: &str,
+    headers: &[(&str, &str)],
+    allow_http: bool,
+) -> ureq::RequestBuilder<B> {
+    let mut request = request
+        .config()
+        .timeout_global(Some(SMALL_REQUEST_TIMEOUT))
+        .max_redirects(0)
+        .https_only(!(ALLOW_HTTP && allow_http))
+        .http_status_as_error(false)
+        .build()
+        .header("user-agent", user_agent);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    request
+}
+
+/// A 2xx or 4xx answer with its body read up to `limit`; a 3xx or 5xx is [`HttpError::Status`].
+fn answer(mut response: ureq::http::Response<ureq::Body>, limit: u64) -> Result<Answer, HttpError> {
+    let status = response.status();
+    if !(status.is_success() || status.is_client_error()) {
+        return Err(HttpError::Status(status.as_u16()));
+    }
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(limit)
+        .read_to_vec()
+        .map_err(HttpError::from_ureq)?;
+    Ok(Answer {
+        status: status.as_u16(),
+        body,
+    })
 }
 
 fn form(fields: &[(&str, &str)]) -> String {
@@ -146,6 +177,17 @@ pub struct Post<'a> {
     pub user_agent: &'a str,
     pub headers: &'a [(&'a str, &'a str)],
     pub body: Body<'a>,
+    /// Longest body read, for 2xx and 4xx answers alike.
+    pub limit: u64,
+    /// Debug builds only: allow a plain http URL.
+    pub allow_http: bool,
+}
+
+/// A GET to a Google API, under the rules of [`Post`].
+pub struct Get<'a> {
+    pub url: &'a str,
+    pub user_agent: &'a str,
+    pub headers: &'a [(&'a str, &'a str)],
     /// Longest body read, for 2xx and 4xx answers alike.
     pub limit: u64,
     /// Debug builds only: allow a plain http URL.
@@ -444,6 +486,60 @@ mod tests {
             .post(&post_to(&url, Body::Form(&[])))
             .unwrap_err();
         assert_eq!(error, HttpError::TooLarge);
+    }
+
+    fn get_from(url: &str) -> Get<'_> {
+        Get {
+            url,
+            user_agent: "test-agent/1.0",
+            headers: &[("x-test", "1")],
+            limit: 64,
+            allow_http: true,
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn get_sends_its_user_agent_and_headers_and_returns_a_4xx_body_unredirected() {
+        let mut server = mockito::Server::new();
+        let target = server.mock("GET", "/elsewhere").expect(0).create();
+        server
+            .mock("GET", "/toc")
+            .match_header("user-agent", "test-agent/1.0")
+            .match_header("x-test", "1")
+            .with_status(403)
+            .with_body("refused")
+            .create();
+        server
+            .mock("GET", "/moved")
+            .with_status(302)
+            .with_header("location", "/elsewhere")
+            .create();
+        let url = format!("{}/toc", server.url());
+        let answer = Http::new().get(&get_from(&url)).unwrap();
+        assert_eq!(
+            (answer.status, answer.body.as_slice()),
+            (403, &b"refused"[..])
+        );
+        let moved = format!("{}/moved", server.url());
+        assert_eq!(
+            Http::new().get(&get_from(&moved)).unwrap_err(),
+            HttpError::Status(302)
+        );
+        target.assert();
+    }
+
+    #[test]
+    fn get_refuses_plain_http_unless_allowed() {
+        let mut server = mockito::Server::new();
+        let mock = server.mock("GET", "/toc").expect(0).create();
+        let url = format!("{}/toc?token={SECRET}", server.url());
+        let mut get = get_from(&url);
+        get.allow_http = false;
+        let error = Http::new().get(&get).unwrap_err();
+        assert_eq!(error, HttpError::NotHttps);
+        assert_no_leak(&error, &server.url());
+        mock.assert();
     }
 
     #[test]

@@ -69,8 +69,19 @@ fn item_names_follow_adr_006() {
             "checkin_consistency_token",
             "checkin_time_ms",
             "profile",
+            "device_config_token",
+            "toc_cookie",
         ]
     );
+}
+
+#[test]
+fn play_tokens_belong_to_the_check_in_and_go_with_it() {
+    for key in [Key::DeviceConfigToken, Key::TocCookie] {
+        assert!(Key::CHECKIN.contains(&key), "{}", key.name());
+        assert!(Key::ALL.contains(&key), "{}", key.name());
+    }
+    assert!(Key::CHECKIN.iter().all(|key| Key::ALL.contains(key)));
 }
 
 #[test]

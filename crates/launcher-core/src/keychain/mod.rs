@@ -42,11 +42,15 @@ pub enum Key {
     CheckinTimeMs,
     /// The device profile version the stored check-in was made with.
     Profile,
+    /// `uploadDeviceConfigToken` from Play's `uploadDeviceConfig`. Secret.
+    DeviceConfigToken,
+    /// `cookie` from Play's `toc`. Secret.
+    TocCookie,
 }
 
 impl Key {
     /// Every item bmac stores; sign-out deletes exactly these.
-    pub const ALL: [Key; 7] = [
+    pub const ALL: [Key; 9] = [
         Key::AccountToken,
         Key::Email,
         Key::AndroidId,
@@ -54,15 +58,20 @@ impl Key {
         Key::CheckinConsistencyToken,
         Key::CheckinTimeMs,
         Key::Profile,
+        Key::DeviceConfigToken,
+        Key::TocCookie,
     ];
 
-    /// What a check-in stores. It belongs to the account it was made for.
-    pub const CHECKIN: [Key; 5] = [
+    /// What a check-in stores, and the Play tokens issued for its android id. All belong to the account the
+    /// check-in was made for.
+    pub const CHECKIN: [Key; 7] = [
         Key::AndroidId,
         Key::SecurityToken,
         Key::CheckinConsistencyToken,
         Key::CheckinTimeMs,
         Key::Profile,
+        Key::DeviceConfigToken,
+        Key::TocCookie,
     ];
 
     pub fn name(self) -> &'static str {
@@ -74,6 +83,8 @@ impl Key {
             Key::CheckinConsistencyToken => "checkin_consistency_token",
             Key::CheckinTimeMs => "checkin_time_ms",
             Key::Profile => "profile",
+            Key::DeviceConfigToken => "device_config_token",
+            Key::TocCookie => "toc_cookie",
         }
     }
 }

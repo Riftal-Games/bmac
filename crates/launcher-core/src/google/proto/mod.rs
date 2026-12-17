@@ -9,6 +9,8 @@
 
 use std::fmt;
 
+pub mod play;
+
 /// `AndroidCheckinRequest`, gsf.proto:8-34.
 #[derive(Clone, PartialEq, prost::Message)]
 #[prost(skip_debug)]

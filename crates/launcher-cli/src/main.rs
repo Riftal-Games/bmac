@@ -7,6 +7,7 @@ use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::{Endpoints, Google};
 use launcher_core::google::auth::Client;
+use launcher_core::google::play;
 use launcher_core::google::{self as google_client, checkin};
 use launcher_core::http::Http;
 use launcher_core::keychain::{self, Backend, Secret, TokenStore};
@@ -47,8 +48,10 @@ enum GoogleCommand {
         #[arg(long, required = true)]
         oauth_token_stdin: bool,
     },
-    /// Check this device in with Google for the signed-in account and keep the ids Google assigns in the Keychain.
-    /// Prints "device checked in", never an id.
+    /// Check this device in with Google for the signed-in account, finish Google Play's device setup, and keep
+    /// what Google assigns in the Keychain. Prints "device checked in", then "terms: accepted or not required", or
+    /// "terms: Google asks you to accept the Google Play terms" followed by the terms text. Never accepts the terms
+    /// and never prints an id or token.
     Setup,
 }
 
@@ -117,7 +120,7 @@ fn google(command: GoogleCommand) -> ExitCode {
         GoogleCommand::SignIn { .. } => {
             google_sign_in().map(|email| format!("signed in as {email}"))
         }
-        GoogleCommand::Setup => google_setup().map(|()| "device checked in".to_owned()),
+        GoogleCommand::Setup => google_setup(),
         GoogleCommand::Status => google_store(|store| {
             keychain::signed_in(store).map(|yes| if yes { "signed in" } else { "not signed in" })
         }),
@@ -167,13 +170,13 @@ fn google_sign_in() -> CliResult<String> {
 }
 
 /// The error names the step and never holds an id, token or URL.
-fn google_setup() -> CliResult<()> {
+fn google_setup() -> CliResult<String> {
     let store = Backend::from_env()?.open();
-    Ok(checkin::check_in(
-        &Http::new(),
-        &Google::from_env(),
-        &*store,
-    )?)
+    let http = Http::new();
+    let google = Google::from_env();
+    checkin::check_in(&http, &google, &*store)?;
+    let terms = play::setup(&http, &google, &*store)?;
+    Ok(format!("device checked in\n{terms}"))
 }
 
 fn apk_info(file: &Path) -> ExitCode {

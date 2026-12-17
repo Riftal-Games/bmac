@@ -88,6 +88,12 @@ pub fn check_in(http: &Http, google: &Google, store: &dyn TokenStore) -> Result<
         .map_err(CheckinError::ServiceToken)?
         .auth;
     let previous = Previous::load(store).map_err(CheckinError::Store)?;
+    if previous.is_none() {
+        // Play issued these for the android id a fresh check-in replaces; setup must ask for new ones.
+        for key in [Key::DeviceConfigToken, Key::TocCookie] {
+            store.delete(key).map_err(CheckinError::Store)?;
+        }
+    }
     let request = request(&account.email, &ac2dm, previous.as_ref(), SystemTime::now());
     let body = gzip(&request.encode_to_vec());
     let url = format!("{}/checkin", google.base);
