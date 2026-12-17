@@ -3,7 +3,7 @@ id: T-014
 title: Accept Google Play terms only after an explicit user step
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-013]
 e2e: false
 paths:
@@ -34,6 +34,13 @@ action, and always with marketing e-mails off. `bmac google terms` prints the te
 - The UI consent screen (T-020). Opting in to marketing e-mails: bmac never does.
 
 ## Context
+- From T-013: `tosToken` is never stored. `bmac google terms --accept` runs `google::play::setup` (or a toc) in the
+  same process, shows the terms, and sends that fresh token; "stored token" in the acceptance means the token from
+  the toc just read, held in memory. Tests needing the plain-http mock are `#[cfg(debug_assertions)]`; before
+  reporting also run `cargo clippy --release --workspace --exclude bmac-app --all-targets -- -D warnings`.
+- Review follow-ups from T-013 (in this task's paths): a GET over its size limit gives `TooLarge` (test); a test for
+  the request timeout if quick; `hidden()` also drops U+00AD, U+034F, U+180E, U+3164, U+206A-206F, U+FFF9-FFFB,
+  U+FE00-FE0F, U+E0100-E01EF; printed terms turn U+0085, U+2028, U+2029 into a line break.
 - FLAG: this replaces upstream's silent `accept_tos` (ADR-002 step 3). Nasir asked for an explicit step: the user
   must see that Google asks for terms acceptance and click (or pass `--accept`) themselves. Never call `acceptTos`
   from setup, download or retry code paths.

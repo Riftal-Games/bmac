@@ -3,7 +3,7 @@ id: T-013
 title: Read whether Google Play asks for terms acceptance
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [T-012]
 e2e: false
 paths:
@@ -27,14 +27,14 @@ answer asks for it) and reports the terms state: `terms: accepted or not require
 accept the Google Play terms` followed by the text Google sent. Nothing is accepted here.
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core google::play` passes against `mockito`: `toc` with `requiresUploadDeviceConfig`
+- [x] `cargo test -p launcher-core google::play` passes against `mockito`: `toc` with `requiresUploadDeviceConfig`
       triggers one `uploadDeviceConfig` and a second `toc`; `device_config_token` and `toc_cookie` are stored as
       ADR-006 says
-- [ ] A `toc` fixture with `tosToken` and `tosContent` gives `TermsState::Required { content, marketing_checkbox_text }`;
+- [x] A `toc` fixture with `tosToken` and `tosContent` gives `TermsState::Required { content, marketing_checkbox_text }`;
       one without gives `TermsState::NotRequired` (tests). The token is kept for T-014, never printed
-- [ ] A test asserts that no request in this task's flow hits `acceptTos`
-- [ ] Every Play request carries the headers ADR-006 lists (auth, `X-DFE-Device-Id`, user agent), asserted in a test
-- [ ] `scripts/gate.sh fast` passes
+- [x] A test asserts that no request in this task's flow hits `acceptTos`
+- [x] Every Play request carries the headers ADR-006 lists (auth, `X-DFE-Device-Id`, user agent), asserted in a test
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - Accepting the terms (T-014). The `details` call for the newest version.
@@ -53,3 +53,17 @@ accept the Google Play terms` followed by the text Google sent. Nothing is accep
 - `tosContent` may contain HTML: return it as received; the UI decides how to render it safely (T-020).
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `google::play::setup` sends userSettings and toc, and uploadDeviceConfig plus a
+  second toc only when Google asks; stores `device_config_token` and `toc_cookie` (Keychain, in `Key::ALL` and
+  `Key::CHECKIN`); keeps `tosToken` in memory only; one token refresh on 401. `Http::get`. Never sends acceptTos.
+  Paths widened by the main session (in three steps) to keychain/mod.rs, keychain/tests.rs, checkin/mod.rs,
+  checkin/tests.rs and crates/launcher-cli/tests/google.rs; the builder stopped and asked each time.
+- 2026-12-17 reviewer: FAIL (round 1): Google's terms text was printed raw (flagged also by an automated security
+  check). Fixed: Display strips control, bidi and invisible characters; the raw text stays for the UI. Also: a
+  fresh check-in drops the old Play tokens; the 401 test proves a refresh. Re-review PASS, 31 of 33 mutations caught.
+- The first task-finish failed at the full gate's release clippy (unused test helpers in release); fixed, nothing
+  merged in between. Builders now run release clippy before reporting.
+- Size: about 1,100 lines (half tests) against the 400-line rule. Accepted.
+- 2026-12-17 merged as 11a299f via task-finish (rebase, full gate PASS, squash, push).
