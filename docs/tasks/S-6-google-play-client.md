@@ -40,6 +40,10 @@ Time box: one sitting. Research only: no product code, no request to any Google 
   only flag a problem with them if the protocol rules them out (for example gzip request bodies for checkin).
 
 ## Context
+- From T-002's review: the shared HTTP client (`crates/launcher-core/src/http.rs`, ureq 3.6 defaults) uses the
+  bundled webpki-roots CA list (CDLA-Permissive-2.0, frozen at build time, ignores the macOS trust store) and honours
+  `HTTP(S)_PROXY`/`ALL_PROXY`. Decide in ADR-006, before any request carries a token: CA roots (webpki-roots or
+  ureq's `platform-verifier`) and the proxy policy for Google requests. Licence facts subject to ADR-005.
 - ADR-002 "How upstream gets the game", steps 2 to 7, and its Sources table. Upstream clones of `[gpa]`,
   `[sign]`, `[ext]`, `[apk]`, `[vdb]` were read for S-2; re-clone at the same commits if not on disk.
 - Already found while planning (verify, then cite):
