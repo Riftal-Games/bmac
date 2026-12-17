@@ -1,6 +1,7 @@
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 
 use clap::{Parser, Subcommand};
 use launcher_core::apk;
@@ -11,7 +12,9 @@ use launcher_core::google::play::delivery::{self, DeliveryError};
 use launcher_core::google::play::{self, TermsConsent, TermsState};
 use launcher_core::google::{self as google_client, checkin};
 use launcher_core::http::Http;
+use launcher_core::install::{self, Event};
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
+use launcher_core::paths;
 use launcher_core::versiondb::{self, RemoteVersion};
 
 #[derive(Parser)]
@@ -98,6 +101,14 @@ enum VersionsCommand {
         /// The version name, for example 1.21.72.01.
         name: String,
     },
+    /// Download a game version from Google Play, named as in the version list, into bmac's versions folder, and
+    /// delete the APKs. Prints a line per file when only its size can be checked, a progress line per file at
+    /// most every 500 ms, then the folder path. Never accepts Google Play's terms, and never prints a download
+    /// URL, cookie or token.
+    Download {
+        /// The version name, for example 1.21.72.01.
+        name: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -119,6 +130,7 @@ fn main() -> ExitCode {
             versions_remote(json, selection)
         }
         Command::Versions(VersionsCommand::Check { name }) => versions_check(&name),
+        Command::Versions(VersionsCommand::Download { name }) => versions_download(&name),
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
         Command::Google(command) => google(command),
     }
@@ -281,34 +293,82 @@ fn versions_remote(json: bool, selection: Selection) -> ExitCode {
     write_stdout(&text)
 }
 
-/// Maps the name to its version code through the version list before anything is sent to Google.
+/// The version code of `name` in the version list, which is read before anything is sent to Google.
+fn version_code(name: &str) -> CliResult<u64> {
+    let versions = versiondb::fetch_remote(&Http::new(), &Endpoints::from_env())?;
+    let version = versions
+        .iter()
+        .find(|version| version.name() == name)
+        .ok_or_else(|| {
+            format!(
+                "{name:?} is not in the version list; \"bmac versions remote --all\" lists them"
+            )
+        })?;
+    Ok(version.code())
+}
+
 fn versions_check(name: &str) -> ExitCode {
-    let versions = match versiondb::fetch_remote(&Http::new(), &Endpoints::from_env()) {
-        Ok(versions) => versions,
+    let (code, store) = match version_code(name).and_then(|code| Ok((code, open_store()?))) {
+        Ok(found) => found,
         Err(error) => {
             eprintln!("bmac: {error}");
             return ExitCode::FAILURE;
         }
     };
-    let Some(version) = versions.iter().find(|version| version.name() == name) else {
-        eprintln!(
-            "bmac: {name:?} is not in the version list; \"bmac versions remote --all\" lists them"
-        );
-        return ExitCode::FAILURE;
-    };
-    let store = match open_store() {
-        Ok(store) => store,
-        Err(error) => {
-            eprintln!("bmac: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    match delivery::plan(&Http::new(), &Google::from_env(), &*store, version.code()) {
+    match delivery::plan(&Http::new(), &Google::from_env(), &*store, code) {
         Ok(plan) => write_stdout(&format!("{plan}\n")),
         Err(error @ DeliveryError::NotOffered { .. }) => {
             let _ = write_stdout(&format!("licensed: no, {error}\n"));
             ExitCode::FAILURE
         }
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn versions_download(name: &str) -> ExitCode {
+    let mut on_event = |event: Event<'_>| {
+        let line = match event {
+            Event::File {
+                name,
+                no_digest: Some(why),
+                ..
+            } => format!("{name}: size check only ({why})"),
+            Event::File { .. } => return,
+            Event::Progress { name, done, size } => {
+                let percent = done.saturating_mul(100) / size.max(1);
+                format!("{name}: {percent}% of {:.1} MB", size as f64 / 1_000_000.0)
+            }
+            Event::Extracting => "extracting".to_owned(),
+            Event::NotDeleted { files, folder } => {
+                eprintln!(
+                    "bmac: warning: could not delete {files} downloaded APK file(s) in {}",
+                    folder.display()
+                );
+                return;
+            }
+        };
+        let _ = writeln!(io::stdout(), "{line}");
+    };
+    let result = version_code(name).and_then(|code| {
+        let store = open_store()?;
+        let data_dir = paths::data_dir()?;
+        let path = install::download_version(
+            &Http::new(),
+            &Google::from_env(),
+            &*store,
+            &data_dir,
+            name,
+            code,
+            &mut on_event,
+            &AtomicBool::new(false),
+        )?;
+        Ok(path)
+    });
+    match result {
+        Ok(path) => write_stdout(&format!("{}\n", path.display())),
         Err(error) => {
             eprintln!("bmac: {error}");
             ExitCode::FAILURE

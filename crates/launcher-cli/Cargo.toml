@@ -16,6 +16,9 @@ serde_json.workspace = true
 
 [dev-dependencies]
 mockito.workspace = true
+# Synthetic APKs (`apk::fixture`) for the binary tests, built at test time. Dev-only, so the `bmac` binary never
+# has them.
+launcher-core = { workspace = true, features = ["fixtures"] }
 
 [lints]
 workspace = true
