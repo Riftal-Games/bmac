@@ -3,7 +3,7 @@ id: S-6
 title: Choose crates and record the Play protocol for a Rust Google Play client (ADR-006)
 milestone: M3a
 area: docs
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:

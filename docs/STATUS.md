@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-002 (5e94932)
-In progress: S-1 (review fixes), T-003
+Last merged: S-1 (cdc9122)
+In progress: T-003, S-6
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -14,7 +14,7 @@ Waiting on Nasir (S-1):
 | id | title | area | status |
 |---|---|---|---|
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
-| S-1 | Choose the engine base for bmac-core (ADR-001) | core | in_progress (pinning core.lock) |
+| S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-8 | Launch a downloaded game from the terminal with bmac-core (ADR-001) | core | todo (needs T-023) |
 | S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |
 | S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | done (ADR-003 proposed, 3 questions for Nasir) |
@@ -31,7 +31,7 @@ page load by an agent allowed for S-7 (no account, nothing typed); developer-onl
 ## M3a task list (planned 2026-12-17)
 | id | title | area | status |
 |---|---|---|---|
-| S-6 | Choose crates and record the Play protocol for a Rust Google Play client (ADR-006) | docs | todo |
+| S-6 | Choose crates and record the Play protocol for a Rust Google Play client (ADR-006) | docs | in_progress |
 | S-7 | Record how a Tauri webview gets Google's oauth_token cookie (ADR-007) | docs | todo |
 | T-002 | List upstream's arm64 game versions from the CLI | backend | done |
 | T-003 | Show only game versions that run on this Mac by default | backend | in_progress |
