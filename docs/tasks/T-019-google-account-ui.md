@@ -8,6 +8,8 @@ depends_on: [T-017]
 e2e: false
 paths:
   - ui/src/**
+  - e2e/wdio.conf.ts
+  - ui/eslint.config.js
 ---
 
 ## Goal
