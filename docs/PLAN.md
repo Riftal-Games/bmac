@@ -37,6 +37,16 @@ Not verified: the bedrock-mc fork's README. Spike S-1 covers it. Upstream build 
 - TypeScript is held at 6.0.x: typescript-eslint 8 supports `<6.1`.
 - `@wdio/tauri-service` 1.5.1 runs on WebdriverIO 9, not 10.
 
+### CI
+
+- Pushes and same-repo pull requests run on a self-hosted Mac runner (labels `self-hosted, macOS, ARM64, bmac`),
+  installed in `/Users/Shared/bmac-runner` as a login service. Fork pull requests always run on GitHub's hosted
+  `macos-26` and never reach the self-hosted machine; the repo also requires approval for outside contributors.
+- Job logs are public. The workflow points HOME at the runner's own `home/` folder (links to the Rust toolchain
+  only), so the owner's home path, git config and credentials stay out of the job.
+- CI's E2E uses WebDriver port 4455 (`BMAC_WDIO_PORT`); local runs use 4445, so both can run at once.
+- A CI run opens the app window on the runner's desktop during E2E, and runs only while that user is logged in.
+
 ## Crate split
 
 - `crates/launcher-core`: all logic. Versions, profiles, paths, process supervision, log parsing. No Tauri imports.

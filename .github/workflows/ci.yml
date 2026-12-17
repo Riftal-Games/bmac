@@ -20,6 +20,13 @@ jobs:
       # A port of its own, so a CI run cannot collide with a local E2E run on the same Mac.
       BMAC_WDIO_PORT: "4455"
     steps:
+      # The self-hosted runner has a home folder of its own, next to the runner, holding links to the
+      # Rust toolchain. Job logs are public, and this keeps the machine owner's home path, git config
+      # and credentials out of every step.
+      - name: Use the runner's own home folder
+        if: runner.environment == 'self-hosted'
+        run: echo "HOME=/Users/Shared/bmac-runner/home" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v6
