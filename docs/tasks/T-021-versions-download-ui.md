@@ -8,6 +8,8 @@ depends_on: [T-005, T-018, T-020]
 e2e: false
 paths:
   - ui/src/**
+  - ui/vite.config.ts
+  - ui/src/vite-env.d.ts
 ---
 
 ## Goal
