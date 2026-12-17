@@ -7,12 +7,18 @@
 /// Debug builds only: replaces the versiondb base URL, for example with a local mock server's URL.
 pub const VERSIONDB_URL_ENV: &str = "BMAC_VERSIONDB_URL";
 
+/// Debug builds only: replaces the Google auth, check-in and Play API base URL.
+pub const GOOGLE_URL_ENV: &str = "BMAC_GOOGLE_BASE_URL";
+
 /// Release builds never read overrides, so a release build cannot be pointed at another server.
 const ALLOW_OVERRIDES: bool = cfg!(debug_assertions);
 
 /// The base URL the upstream macOS build uses for the version list.
 const VERSIONDB_BASE: &str =
     "https://raw.githubusercontent.com/minecraft-linux/mcpelauncher-versiondb/HEAD";
+
+/// The Google base URL upstream's auth, check-in and Play API requests go to.
+const GOOGLE_BASE: &str = "https://android.clients.google.com";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoints {
@@ -40,10 +46,46 @@ impl Endpoints {
         if !allow_overrides {
             return endpoints;
         }
-        if let Some(url) = lookup(VERSIONDB_URL_ENV).filter(|url| !url.is_empty()) {
+        if let Some(url) = override_from(&lookup, VERSIONDB_URL_ENV) {
             endpoints.versiondb = url;
         }
         endpoints
+    }
+}
+
+fn override_from(lookup: &impl Fn(&str) -> Option<String>, key: &str) -> Option<String> {
+    lookup(key).filter(|url| !url.is_empty())
+}
+
+/// The Google base URL. A separate type from [`Endpoints`] because only the Google client needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Google {
+    /// Without a trailing slash, for example `https://android.clients.google.com`.
+    pub base: String,
+}
+
+impl Google {
+    pub fn production() -> Self {
+        Self {
+            base: GOOGLE_BASE.to_owned(),
+        }
+    }
+
+    /// Production, or in debug builds the URL `BMAC_GOOGLE_BASE_URL` names.
+    pub fn from_env() -> Self {
+        Self::from_lookup(|key| std::env::var(key).ok(), ALLOW_OVERRIDES)
+    }
+
+    fn from_lookup(lookup: impl Fn(&str) -> Option<String>, allow_overrides: bool) -> Self {
+        match override_from(&lookup, GOOGLE_URL_ENV) {
+            Some(base) if allow_overrides => Self { base },
+            _ => Self::production(),
+        }
+    }
+
+    /// Whether plain http may be used: only for an override, and only in debug builds (ADR-006 decision 6).
+    pub fn allows_http(&self) -> bool {
+        ALLOW_OVERRIDES && self.base != GOOGLE_BASE
     }
 }
 
@@ -91,6 +133,17 @@ mod tests {
     fn versiondb_override_ignored_when_not_allowed() {
         let endpoints = Endpoints::from_lookup(lookup_with("http://127.0.0.1:1234"), false);
         assert_eq!(endpoints, Endpoints::production());
+    }
+
+    #[test]
+    fn google_override_applies_only_when_allowed() {
+        let lookup = |key: &str| (key == GOOGLE_URL_ENV).then(|| "http://127.0.0.1:1".to_owned());
+        let overridden = Google::from_lookup(lookup, true);
+        assert_eq!(overridden.base, "http://127.0.0.1:1");
+        assert_eq!(overridden.allows_http(), cfg!(debug_assertions));
+        let production = Google::from_lookup(lookup, false);
+        assert_eq!(production.base, "https://android.clients.google.com");
+        assert!(!production.allows_http());
     }
 
     #[test]

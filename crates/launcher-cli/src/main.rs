@@ -1,13 +1,14 @@
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
-use launcher_core::endpoints::Endpoints;
+use launcher_core::endpoints::{Endpoints, Google};
+use launcher_core::google::auth::{self, Client};
 use launcher_core::http::Http;
-use launcher_core::keychain::{self, Backend};
+use launcher_core::keychain::{self, Backend, Secret, TokenStore};
 use launcher_core::versiondb::{self, RemoteVersion};
 
 #[derive(Parser)]
@@ -38,6 +39,13 @@ enum GoogleCommand {
     Status,
     /// Delete every Google item bmac keeps in the Keychain. Exits 0 when there is nothing to delete.
     SignOut,
+    /// Trade the oauth_token cookie from Google's sign-in page for an account token kept in the Keychain.
+    /// Prints "signed in as <e-mail>", or on failure only the kind of error.
+    SignIn {
+        /// Read the oauth_token from stdin. It is never taken from arguments or the environment.
+        #[arg(long, required = true)]
+        oauth_token_stdin: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -66,7 +74,10 @@ enum VersionsCommand {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => return parse_error(error),
+    };
     match cli.command {
         Command::Version => {
             println!("{}", launcher_core::app_version());
@@ -85,26 +96,36 @@ fn main() -> ExitCode {
     }
 }
 
+/// clap quotes the argument it rejects, and on `google sign-in` that argument may be a token, so there the
+/// message is a fixed text. Help and version output, and every other command, are clap's own.
+fn parse_error(error: clap::Error) -> ExitCode {
+    let args: Vec<_> = std::env::args_os().collect();
+    let sign_in = args.iter().any(|arg| arg == "google") && args.iter().any(|arg| arg == "sign-in");
+    if !sign_in || !error.use_stderr() {
+        error.exit();
+    }
+    eprintln!("bmac: the token is read from stdin only: bmac google sign-in --oauth-token-stdin");
+    ExitCode::from(2)
+}
+
 fn google(command: GoogleCommand) -> ExitCode {
-    let line = Backend::from_env().and_then(|backend| {
-        let store = backend.open();
-        match command {
-            GoogleCommand::Status => keychain::signed_in(&*store).map(|signed_in| {
-                if signed_in {
-                    "signed in"
-                } else {
-                    "not signed in"
-                }
-            }),
-            GoogleCommand::SignOut => keychain::sign_out(&*store).map(|deleted| {
+    let line = match command {
+        GoogleCommand::SignIn { .. } => {
+            google_sign_in().map(|email| format!("signed in as {email}"))
+        }
+        GoogleCommand::Status => google_store(|store| {
+            keychain::signed_in(store).map(|yes| if yes { "signed in" } else { "not signed in" })
+        }),
+        GoogleCommand::SignOut => google_store(|store| {
+            keychain::sign_out(store).map(|deleted| {
                 if deleted == 0 {
                     "nothing to delete"
                 } else {
                     "signed out"
                 }
-            }),
-        }
-    });
+            })
+        }),
+    };
     match line {
         Ok(line) => write_stdout(&format!("{line}\n")),
         Err(error) => {
@@ -112,6 +133,32 @@ fn google(command: GoogleCommand) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+type CliResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn google_store(
+    run: impl FnOnce(&dyn TokenStore) -> Result<&'static str, keychain::Error>,
+) -> CliResult<String> {
+    let store = Backend::from_env()?.open();
+    Ok(run(&*store)?.to_owned())
+}
+
+/// The error is a fixed category: it never holds the token, Google's answer or the URL.
+fn google_sign_in() -> CliResult<String> {
+    let mut input = String::new();
+    io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|_| "could not read stdin")?;
+    let oauth_token = Secret::new(input.trim());
+    drop(input);
+    if oauth_token.expose().is_empty() {
+        return Err("no token on stdin".into());
+    }
+    let store = Backend::from_env()?.open();
+    let http = Http::new();
+    let client = Client::new(&http, &Google::from_env());
+    Ok(auth::sign_in(&client, &*store, &oauth_token)?)
 }
 
 fn apk_info(file: &Path) -> ExitCode {

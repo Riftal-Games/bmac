@@ -1,7 +1,7 @@
 //! The one HTTP client bmac uses: blocking, rustls, with timeouts and a bmac user agent.
 //!
-//! [`HttpError`] carries no URL, header or body text in `Display` or `Debug`. Later callers put tokens in
-//! URLs and headers, and errors end up in logs and in the UI.
+//! [`HttpError`] carries no URL, header or body text in `Display` or `Debug`. Callers put tokens in URLs,
+//! headers and bodies, and errors end up in logs and in the UI.
 
 use std::fmt;
 use std::io::{self, Read};
@@ -14,6 +14,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Total time for a small request read fully into memory.
 const SMALL_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Debug builds only: [`Post::allow_http`] is honoured, for a mock server behind an endpoint override.
+const ALLOW_HTTP: bool = cfg!(debug_assertions);
 
 /// The `User-Agent` bmac sends, for example `bmac/0.1.0`.
 pub fn user_agent() -> String {
@@ -74,6 +77,100 @@ impl Http {
         let response = request.call().map_err(HttpError::from_ureq)?;
         Ok(Stream { response })
     }
+
+    /// Sends `post`. A 2xx or 4xx answer is returned with its body; a 3xx or 5xx is [`HttpError::Status`].
+    pub fn post(&self, post: &Post) -> Result<Answer, HttpError> {
+        let mut request = self
+            .agent
+            .post(post.url)
+            .config()
+            .timeout_global(Some(SMALL_REQUEST_TIMEOUT))
+            .max_redirects(0)
+            .https_only(!(ALLOW_HTTP && post.allow_http))
+            .http_status_as_error(false)
+            .build()
+            .header("user-agent", post.user_agent);
+        for (name, value) in post.headers {
+            request = request.header(*name, *value);
+        }
+        let mut response = match &post.body {
+            Body::Form(fields) => request
+                .header("content-type", "application/x-www-form-urlencoded")
+                .send(form(fields)),
+            Body::Bytes(bytes) => request.send(*bytes),
+        }
+        .map_err(HttpError::from_ureq)?;
+        let status = response.status();
+        if !(status.is_success() || status.is_client_error()) {
+            return Err(HttpError::Status(status.as_u16()));
+        }
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(post.limit)
+            .read_to_vec()
+            .map_err(HttpError::from_ureq)?;
+        Ok(Answer {
+            status: status.as_u16(),
+            body,
+        })
+    }
+}
+
+fn form(fields: &[(&str, &str)]) -> String {
+    fn encode(text: &str, out: &mut String) {
+        for byte in text.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                out.push(char::from(byte));
+            } else {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    let mut out = String::new();
+    for (index, (name, value)) in fields.iter().enumerate() {
+        if index > 0 {
+            out.push('&');
+        }
+        encode(name, &mut out);
+        out.push('=');
+        encode(value, &mut out);
+    }
+    out
+}
+
+/// A POST to a Google API (ADR-006 decision 6): no redirects, https only, and a 4xx answer comes back with its
+/// body because the auth endpoint explains a refusal there.
+pub struct Post<'a> {
+    pub url: &'a str,
+    pub user_agent: &'a str,
+    pub headers: &'a [(&'a str, &'a str)],
+    pub body: Body<'a>,
+    /// Longest body read, for 2xx and 4xx answers alike.
+    pub limit: u64,
+    /// Debug builds only: allow a plain http URL.
+    pub allow_http: bool,
+}
+
+pub enum Body<'a> {
+    /// Sent as `application/x-www-form-urlencoded`, each byte other than `A-Za-z0-9-._~` percent-encoded as
+    /// upstream's libcurl does.
+    Form(&'a [(&'a str, &'a str)]),
+    /// Sent as given, for example gzip-compressed protobuf; the caller names its `content-type` and
+    /// `content-encoding` in [`Post::headers`].
+    Bytes(&'a [u8]),
+}
+
+/// A 2xx or 4xx answer. `Debug` shows the status and body length only: the body can hold tokens.
+pub struct Answer {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Answer({}, {} bytes)", self.status, self.body.len())
+    }
 }
 
 /// A response whose body has not been read yet.
@@ -111,6 +208,8 @@ pub enum HttpError {
     /// The body was longer than the caller's limit.
     TooLarge,
     InvalidUrl,
+    /// The URL is not https and plain http is not allowed.
+    NotHttps,
     Io(io::ErrorKind),
     Other,
 }
@@ -124,6 +223,7 @@ impl HttpError {
             ureq::Error::Tls(_) | ureq::Error::Pem(_) | ureq::Error::Rustls(_) => Self::Tls,
             ureq::Error::BodyExceedsLimit(_) => Self::TooLarge,
             ureq::Error::BadUri(_) => Self::InvalidUrl,
+            ureq::Error::RequireHttpsOnly(_) => Self::NotHttps,
             ureq::Error::Io(io) => Self::from_io(io),
             _ => Self::Other,
         }
@@ -151,6 +251,7 @@ impl fmt::Display for HttpError {
             Self::Tls => f.write_str("the secure connection failed"),
             Self::TooLarge => f.write_str("the response was larger than expected"),
             Self::InvalidUrl => f.write_str("the request URL is invalid"),
+            Self::NotHttps => f.write_str("the request URL is not https"),
             Self::Io(kind) => write!(f, "network error: {kind}"),
             Self::Other => f.write_str("the HTTP request failed"),
         }
@@ -232,6 +333,148 @@ mod tests {
             .unwrap();
         assert_eq!(stream.status(), 302);
         assert_eq!(stream.header("location"), Some("/elsewhere"));
+        mock.assert();
+    }
+
+    fn post_to<'a>(url: &'a str, body: Body<'a>) -> Post<'a> {
+        Post {
+            url,
+            user_agent: "test-agent/1.0",
+            headers: &[("app", "com.example.app")],
+            body,
+            limit: 64,
+            allow_http: true,
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn post_sends_encoded_form_with_its_user_agent_and_headers() {
+        let mut server = mockito::Server::new();
+        let mock = server
+            .mock("POST", "/auth")
+            .match_header("user-agent", "test-agent/1.0")
+            .match_header("app", "com.example.app")
+            .match_header("content-type", "application/x-www-form-urlencoded")
+            .match_body("a=1&Token=x%20y%2Fz%2B%3D%26~._-")
+            .with_body("ok")
+            .create();
+        let url = format!("{}/auth", server.url());
+        let answer = Http::new()
+            .post(&post_to(
+                &url,
+                Body::Form(&[("a", "1"), ("Token", "x y/z+=&~._-")]),
+            ))
+            .unwrap();
+        assert_eq!((answer.status, answer.body.as_slice()), (200, &b"ok"[..]));
+        mock.assert();
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn post_sends_bytes_as_given() {
+        let mut server = mockito::Server::new();
+        let mock = server
+            .mock("POST", "/checkin")
+            .match_header("content-encoding", "gzip")
+            .match_body(vec![0x1f, 0x8b, 0])
+            .create();
+        let url = format!("{}/checkin", server.url());
+        let mut post = post_to(&url, Body::Bytes(&[0x1f, 0x8b, 0]));
+        post.headers = &[("content-encoding", "gzip")];
+        assert_eq!(Http::new().post(&post).unwrap().status, 200);
+        mock.assert();
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn post_returns_a_4xx_body_and_hides_it_from_debug() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("POST", "/auth")
+            .with_status(403)
+            .with_body(format!("Error={SECRET}"))
+            .create();
+        let url = format!("{}/auth", server.url());
+        let answer = Http::new().post(&post_to(&url, Body::Form(&[]))).unwrap();
+        assert_eq!(answer.status, 403);
+        assert_eq!(answer.body, format!("Error={SECRET}").into_bytes());
+        assert_eq!(format!("{answer:?}"), "Answer(403, 24 bytes)");
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn post_neither_follows_a_redirect_nor_reports_5xx_bodies() {
+        let mut server = mockito::Server::new();
+        let target = server.mock("POST", "/elsewhere").expect(0).create();
+        server
+            .mock("POST", "/moved")
+            .match_query(mockito::Matcher::Any)
+            .with_status(302)
+            .with_header("location", "/elsewhere")
+            .create();
+        server
+            .mock("POST", "/broken")
+            .match_query(mockito::Matcher::Any)
+            .with_status(500)
+            .with_body(SECRET)
+            .create();
+        for (path, code) in [("/moved", 302), ("/broken", 500)] {
+            let url = format!("{}{path}?token={SECRET}", server.url());
+            let error = Http::new()
+                .post(&post_to(&url, Body::Form(&[])))
+                .unwrap_err();
+            assert_eq!(error, HttpError::Status(code));
+            assert_no_leak(&error, &server.url());
+        }
+        target.assert();
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn post_body_over_limit_is_an_error() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("POST", "/auth")
+            .with_status(400)
+            .with_body("x".repeat(65))
+            .create();
+        let url = format!("{}/auth", server.url());
+        let error = Http::new()
+            .post(&post_to(&url, Body::Form(&[])))
+            .unwrap_err();
+        assert_eq!(error, HttpError::TooLarge);
+    }
+
+    #[test]
+    fn plain_http_is_allowed_exactly_in_debug_builds() {
+        assert_eq!(ALLOW_HTTP, cfg!(debug_assertions));
+    }
+
+    // The gate runs debug tests only; `cargo test --release` checks the release wiring itself.
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn release_build_refuses_plain_http_even_when_allowed() {
+        let mut server = mockito::Server::new();
+        let mock = server.mock("POST", "/auth").expect(0).create();
+        let url = format!("{}/auth", server.url());
+        let error = Http::new()
+            .post(&post_to(&url, Body::Form(&[])))
+            .unwrap_err();
+        assert_eq!(error, HttpError::NotHttps);
+        mock.assert();
+    }
+
+    #[test]
+    fn post_refuses_plain_http_unless_allowed() {
+        let mut server = mockito::Server::new();
+        let mock = server.mock("POST", "/auth").expect(0).create();
+        let url = format!("{}/auth?token={SECRET}", server.url());
+        let mut post = post_to(&url, Body::Form(&[]));
+        post.allow_http = false;
+        let error = Http::new().post(&post).unwrap_err();
+        assert_eq!(error, HttpError::NotHttps);
+        assert_no_leak(&error, &server.url());
         mock.assert();
     }
 

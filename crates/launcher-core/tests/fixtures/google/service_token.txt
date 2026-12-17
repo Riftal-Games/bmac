@@ -1,0 +1,2 @@
+Auth=fake-androidmarket-auth-for-tests
+Expires=3600

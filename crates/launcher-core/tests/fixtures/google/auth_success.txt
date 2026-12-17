@@ -1,0 +1,4 @@
+Token=fake-account-token-for-tests
+Email=player@example.test
+Auth=fake-ac2dm-auth-for-tests
+Expires=3600
