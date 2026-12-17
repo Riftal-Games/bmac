@@ -37,6 +37,10 @@ A cargo test
 A git log --oneline -5
 A git commit -m "merge the footer into the frame"
 A git log --no-merges
+A git commit -q -m "Close S-5" && sed -n '1p' docs/STATUS.md
+A git push -q origin main && grep -f patterns.txt notes.txt
+B git commit -m x -n && echo done
+B git push origin main -f; echo done
 CASES
 [ "$fails" -eq 0 ] || exit 1
 echo "guard-bash: all cases pass"

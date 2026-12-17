@@ -3,7 +3,7 @@ id: S-4
 title: Record the WebdriverIO embedded-provider setup (ADR-004)
 milestone: M0
 area: infra
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
