@@ -3,7 +3,7 @@ id: S-5
 title: Lay out license, bundling and signing options for Nasir (ADR-005)
 milestone: M0
 area: docs
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:

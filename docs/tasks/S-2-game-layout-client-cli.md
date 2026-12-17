@@ -3,7 +3,7 @@ id: S-2
 title: Record what mcpelauncher-client needs to start a game version (ADR-002)
 milestone: M0
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
