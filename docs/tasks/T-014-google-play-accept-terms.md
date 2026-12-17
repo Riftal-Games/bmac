@@ -3,7 +3,7 @@ id: T-014
 title: Accept Google Play terms only after an explicit user step
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [T-013]
 e2e: false
 paths:
@@ -22,13 +22,13 @@ action, and always with marketing e-mails off. `bmac google terms` prints the te
 `bmac google terms --accept` accepts them.
 
 ## Acceptance
-- [ ] `TermsConsent` has no `Default`, no public fields and one constructor documented as "call only from a
+- [x] `TermsConsent` has no `Default`, no public fields and one constructor documented as "call only from a
       user's explicit action"; a test shows `accept_terms` sends `tost=<stored token>` and `toscme=false`
-- [ ] `bmac google terms` (no flag) prints the terms text and `Run "bmac google terms --accept" to accept`, and
+- [x] `bmac google terms` (no flag) prints the terms text and `Run "bmac google terms --accept" to accept`, and
       sends nothing to `acceptTos` (binary test against `mockito`, asserting zero hits)
-- [ ] `bmac google terms --accept` when Google asks for no terms prints `nothing to accept` and sends nothing (test)
-- [ ] Any later Play call made while terms are required fails with `TermsNotAccepted`, not a silent accept (test)
-- [ ] `scripts/gate.sh fast` passes
+- [x] `bmac google terms --accept` when Google asks for no terms prints `nothing to accept` and sends nothing (test)
+- [x] Any later Play call made while terms are required fails with `TermsNotAccepted`, not a silent accept (test)
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - The UI consent screen (T-020). Opting in to marketing e-mails: bmac never does.
@@ -48,3 +48,15 @@ action, and always with marketing e-mails off. `bmac google terms` prints the te
   prompting CLI). Apache-2.0: read for behaviour, write fresh Rust (subject to ADR-005).
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `TermsConsent` (private field, no derives, one constructor
+  `from_user_action()`); `accept_terms` takes it by value, sends `toscme=false` and the fresh tosToken once (no 401
+  retry), requires `acceptTosResponse` [22]. `bmac google terms [--accept]` prints the cleaned terms before sending.
+  `play::ready()` fails with `TermsNotAccepted` while terms are required (first caller: T-015). T-013 follow-ups
+  done (GET size-limit and timeout tests, more invisible characters, line separators).
+- Main-session decision: the debug-only `BMAC_TOKEN_STORE_SEED` (a file of fake key=value lines for the memory store)
+  is accepted for CLI binary tests; release builds cannot reach it.
+- 2026-12-17 reviewer: PASS; no way found to accept without the explicit action. Fixes: the timeout test now proves
+  the request timeout; accept errors have their own wording.
+- 2026-12-17 merged as c17f792 via task-finish (rebase, full gate PASS, squash, push).

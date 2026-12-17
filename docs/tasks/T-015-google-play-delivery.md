@@ -3,10 +3,11 @@ id: T-015
 title: Ask Google Play for the download plan of a game version
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-002, T-014]
 e2e: false
 paths:
+  - crates/launcher-cli/tests/**
   - crates/launcher-core/src/http.rs
   - crates/launcher-core/src/google/play/**
   - crates/launcher-core/src/google/proto/**
@@ -35,6 +36,12 @@ split APKs, download cookie, and each file's size and `signature`. `bmac version
 - Downloading the files (T-008, T-016). `details` and `purchase` calls.
 
 ## Context
+- From T-014: call `play::ready()` before `details`/`delivery`; it fails with `TermsNotAccepted` and the message
+  `Google Play terms not accepted: run "bmac google terms" to read them`. Never accept terms here. The acceptTos
+  answer is decoded by a local message in play/mod.rs; move it into proto/play.rs. CLI binary tests can seed the
+  memory store with `BMAC_TOKEN_STORE_SEED` (debug only). Tests needing the plain-http mock are
+  `#[cfg(debug_assertions)]`; also run release clippy and release tests before reporting. Check every proto field
+  against Google-Play-API at 873b957 (fetch the file; don't rely on memory).
 - From T-008: `download::Download::http_origins` lists plain-http origins allowed in debug builds only; pass the
   mock server's origin from `Endpoints` when the Google endpoint override is active.
 - ADR-002 steps 4 and 5: a delivery answer with a URL is what upstream calls a "verified licence"
