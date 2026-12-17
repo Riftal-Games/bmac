@@ -8,7 +8,7 @@ Waiting on Nasir (S-1):
 - A game version on disk: older version accepted (2026-12-17). Download one (1.21.73 or earlier) in the upstream launcher, then set BMAC_GAME_DIR in .env.local.
 - Create Riftal-Games/bmac-core yourself, or approve the agent running the fork once ADR-001 is drafted.
 - Screen Recording permission for the agent shell, or one screenshot of the running game taken by hand.
-- For M3: if Google Play download is sound but carries terms-of-service or account risk, keep it or go import-only?
+- Decided 2026-12-17: build in-app Google Play download now (milestone M3a, ahead of M1). Nasir accepts the account and terms risk described in ADR-002. Google's terms prompt is shown to the user, never accepted silently.
 
 ## Task list
 | id | title | area | status |
@@ -36,8 +36,8 @@ How to try: `just gate-full` runs every check and an E2E test against the real a
 Decisions waiting on Nasir, by ADR:
 - S-1 (blocks M0): game version for BMAC_GAME_DIR (upstream lists up to 1.21.73; 1.26.x proves ES 3.1); who creates
   Riftal-Games/bmac-core; Screen Recording permission or a manual screenshot for launch evidence.
-- ADR-002: Google Play download (terms, account risk) or import-only for M3; APK import without a licence check;
-  sharing upstream's data folder.
+- ADR-002: Google Play download decided (M3a, risk accepted 2026-12-17). Still open: APK import without a licence
+  check; sharing upstream's data folder.
 - ADR-003: a manual sign-in so an agent can list the files XAL writes (Keychain-only tokens need a core patch);
   ship a bmac `mcpelauncher-webview` helper (A) or use the client's stdin/stdout mode (B).
 - ADR-005: launcher licence; distribution (source-only, signed launcher, full app); Apple Developer account; FMOD;
