@@ -3,7 +3,7 @@ Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled f
 Last merged: S-4 (42239bd)
 In progress: S-1 (build phase; launch waits on game files), T-002
 Next: S-1, which waits on Nasir
-Blocked: S-1 launch step on game files from Nasir
+Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
 - A game version on disk: older version accepted (2026-12-17). Download one (1.21.73 or earlier) in the upstream launcher, then set BMAC_GAME_DIR in .env.local.
 - Create Riftal-Games/bmac-core yourself, or approve the agent running the fork once ADR-001 is drafted.
@@ -14,11 +14,16 @@ Waiting on Nasir (S-1):
 | id | title | area | status |
 |---|---|---|---|
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
-| S-1 | Choose the engine base for bmac-core (ADR-001) | core | in_progress (build phase; launch needs game files, pin needs the fork) |
+| S-1 | Choose the engine base for bmac-core (ADR-001) | core | in_progress (pinning core.lock) |
+| S-8 | Launch a downloaded game from the terminal with bmac-core (ADR-001) | core | todo (needs T-023) |
 | S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |
 | S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | done (ADR-003 proposed, 3 questions for Nasir) |
 | S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | done (ADR-004 accepted) |
 | S-5 | Lay out license, bundling and signing options for Nasir (ADR-005) | docs | done (ADR-005 proposed, 11 questions for Nasir) |
+
+S-1 decisions (Nasir, 2026-12-17): base is upstream mcpelauncher-manifest `ng` plus small patches; fork
+Riftal-Games/bmac-core created; ANGLE copied from the installed upstream app for the launch; game files come from
+bmac's own download (T-023), so the launch moved to S-8.
 
 M3a decisions (Nasir, 2026-12-17): versions go in bmac's own Application Support folder; one Google sign-in
 page load by an agent allowed for S-7 (no account, nothing typed); developer-only until ADR-005; test version 1.21.72.01.

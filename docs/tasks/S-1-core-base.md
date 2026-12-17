@@ -25,12 +25,11 @@ No product code: build in a scratch clone outside the repo, and record any sourc
       build result, build time and launch result. The configure and build output tail of each base is pasted.
 - [ ] ADR-001 lists the exact build recipe of the chosen base: brew packages with versions, submodule SHAs and cmake flags.
 - [ ] ADR-001 names where ANGLE and MoltenVK come from (repo and commit, or package and version), plus how the client finds them at run time (paths, env vars).
-- [ ] A terminal launch of the game in `$BMAC_GAME_DIR` with the chosen base is pasted in ADR-001: the exact command, and a log tail
-      that contains `Loaded Minecraft library` and the GL version line, with the OpenGL ES version it reports. The game
-      version is stated. ADR-001 Consequences lists the ES 3.1 check on a 1.26.x build as open, with what it needs.
 - [ ] `core.lock` has `repo=` set to the `Riftal-Games/bmac-core` fork and `commit=` set to the measured SHA. `git diff --stat main` lists only files in `paths`.
 
 ## Out of scope
+- The terminal launch of a game (moved to S-8 on 2026-12-17: Nasir chose to get game files through bmac's own
+  download, T-023, rather than the upstream launcher).
 - Patches carried in bmac-core (M1). If the base needs a change to build or render, the ADR lists it; M1 lands it.
 - Making `scripts/fetch-core.sh` fetch ANGLE and MoltenVK or run in CI (M1 task 1). In this spike it may only
   get the measured cmake flags in place of its placeholder line.

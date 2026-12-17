@@ -1,0 +1,38 @@
+---
+id: S-8
+title: Launch a downloaded game from the terminal with bmac-core (ADR-001)
+milestone: M0
+area: core
+status: todo
+depends_on: [S-1, T-023]
+e2e: false
+paths:
+  - docs/decisions/ADR-001-*.md
+  - docs/upstream/core-build.md
+---
+
+## Goal
+Prove the base chosen in ADR-001 starts the game version Nasir downloaded through bmac (1.21.72.01, T-023).
+No product code: build in a scratch clone outside the repo.
+
+## Acceptance
+- [ ] bmac-core at the commit in `core.lock` is built in a scratch clone; the build tail is pasted in ADR-001.
+- [ ] ADR-001 records the ANGLE libraries used for the launch: where they were copied from, their arm64 check
+      (`file`/`lipo -info`) and the ANGLE commit they report, plus the env vars or paths the client used to find them.
+- [ ] A terminal launch of the game in `$BMAC_GAME_DIR` is pasted in ADR-001: the exact command, and a log tail that
+      contains `Loaded Minecraft library` and the GL version line with the OpenGL ES version it reports.
+- [ ] ADR-001 Consequences lists the ES 3.1 check on a 1.26.x build as open, with what it needs.
+- [ ] `git diff --stat main` lists only files in `paths`.
+
+## Out of scope
+- Patches in bmac-core, packaging ANGLE, `scripts/smoke-launch.sh`, any Rust code (M1).
+
+## Context
+- Nasir allows (2026-12-17) copying `libEGL.dylib` and `libGLESv2.dylib` (arm64 Metal build) from the installed
+  upstream launcher app's `Contents/Frameworks/` into the scratch folder. Run nothing from that app. Never commit them.
+- `BMAC_GAME_DIR` is set in `.env.local` after T-023. Never copy game files anywhere.
+- S-1's builder measured both bases and the ANGLE lookup (ADR-001): the client loads `libEGL.dylib` by bare name, so
+  `DYLD_LIBRARY_PATH` or an rpath must reach it.
+- No screenshot unless Nasir grants Screen Recording or takes one himself; log lines are the evidence.
+
+## Log
