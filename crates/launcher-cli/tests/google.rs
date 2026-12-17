@@ -54,6 +54,20 @@ fn status_prints_not_signed_in_with_an_empty_store() {
 }
 
 #[test]
+fn setup_without_an_account_prints_not_signed_in_and_fails() {
+    let server = mockito::Server::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_bmac"))
+        .args(["google", "setup"])
+        .env("BMAC_TOKEN_STORE", "memory")
+        .env("BMAC_GOOGLE_BASE_URL", server.url())
+        .output()
+        .expect("run bmac");
+    assert!(!output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(text(&output.stderr), "bmac: not signed in\n");
+}
+
+#[test]
 fn sign_out_with_nothing_stored_succeeds() {
     let output = bmac("memory", &["google", "sign-out"]);
     assert!(output.status.success(), "{output:?}");

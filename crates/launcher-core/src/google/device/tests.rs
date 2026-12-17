@@ -8,8 +8,9 @@ use prost::Message;
 use super::*;
 
 /// The top-level field numbers bmac's profile puts in a check-in request: `checkin`, `locale`, `loggingId`,
-/// `timeZone`, `deviceConfiguration`, `userSerialNumber`. Anything else, an id above all, must fail the test.
-const CHECKIN_FIELDS: [u32; 6] = [4, 6, 7, 12, 18, 22];
+/// `timeZone`, `version`, `deviceConfiguration`, `fragment`, `userSerialNumber`. Anything else, an id above all,
+/// must fail the test.
+const CHECKIN_FIELDS: [u32; 8] = [4, 6, 7, 12, 14, 18, 20, 22];
 
 fn varint(bytes: &mut &[u8]) -> u64 {
     let mut value = 0;
@@ -122,6 +123,7 @@ fn checkin_request_sends_no_device_ids() {
     assert_eq!(request.locale.as_deref(), Some("en_US"));
     assert_eq!(request.time_zone.as_deref(), Some("America/New_York"));
     assert_eq!(request.user_serial_number, Some(0));
+    assert_eq!((request.version, request.fragment), (Some(3), Some(0)));
     let config = request.device_configuration.unwrap();
     assert_eq!(config.native_platform, ["arm64-v8a"]);
     let checkin = request.checkin.unwrap();

@@ -58,7 +58,19 @@ fn expose_returns_the_value() {
 #[test]
 fn item_names_follow_adr_006() {
     assert_eq!(SERVICE, "games.riftal.bmac.google");
-    assert_eq!(Key::AccountToken.name(), "account_token");
+    let names: Vec<_> = Key::ALL.iter().map(|key| key.name()).collect();
+    assert_eq!(
+        names,
+        [
+            "account_token",
+            "email",
+            "android_id",
+            "security_token",
+            "checkin_consistency_token",
+            "checkin_time_ms",
+            "profile",
+        ]
+    );
 }
 
 #[test]
@@ -120,9 +132,18 @@ fn keychain_failures_are_errors_not_signed_out() {
 
 #[test]
 fn sign_out_reports_every_key_it_could_not_delete() {
-    let error = sign_out(&BrokenStore).unwrap_err();
+    let Error::SignOut { deleted, failed } = sign_out(&BrokenStore).unwrap_err() else {
+        panic!("not a sign-out error");
+    };
+    assert_eq!(deleted, 0);
+    let names: Vec<_> = failed.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, Key::ALL.map(Key::name));
     assert_eq!(
-        error.to_string(),
+        Error::SignOut {
+            deleted,
+            failed: failed[..1].to_vec(),
+        }
+        .to_string(),
         "signed out partly: deleted 0 items; could not delete account_token (Keychain error -25293: denied)"
     );
 }

@@ -100,8 +100,9 @@ pub fn device_configuration(purpose: ConfigFor) -> DeviceConfigurationProto {
     }
 }
 
-/// The profile's part of a check-in request. The check-in itself (T-012) adds `version` [14] = 3, `fragment` [20] =
-/// 0, `checkin.lastCheckinMsec`, the event, the account cookies and the ids Google returned earlier.
+/// The profile's part of a check-in request, with upstream's `version` 3 and `fragment` 0.
+/// [`crate::google::checkin`] adds `checkin.lastCheckinMsec`, the event, the account cookies and the ids Google
+/// returned earlier.
 pub fn checkin_request() -> AndroidCheckinRequest {
     let build = AndroidBuildProto {
         id: Some(FINGERPRINT.into()),
@@ -125,6 +126,7 @@ pub fn checkin_request() -> AndroidCheckinRequest {
             user_number: Some(0),
             device_type: Some(DEVICE_TYPE),
             voice_capable: Some(false),
+            ..Default::default()
         }),
         locale: Some(LOCALE.into()),
         // Upstream's macOS UI never generates a logging id and sends 0.
@@ -132,5 +134,8 @@ pub fn checkin_request() -> AndroidCheckinRequest {
         time_zone: Some(TIME_ZONE.into()),
         device_configuration: Some(device_configuration(ConfigFor::Checkin)),
         user_serial_number: Some(0),
+        version: Some(3),
+        fragment: Some(0),
+        ..Default::default()
     }
 }

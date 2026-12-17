@@ -30,15 +30,50 @@ const ALLOW_OVERRIDES: bool = cfg!(debug_assertions);
 pub enum Key {
     /// The long-lived Google account token. Secret.
     AccountToken,
+    /// The account's e-mail. Personal data.
+    Email,
+    /// The android id check-in returned, in hex. Tied to the account.
+    AndroidId,
+    /// The security token check-in returned, in hex. Secret.
+    SecurityToken,
+    /// `deviceDataVersionInfo` from check-in. Secret.
+    CheckinConsistencyToken,
+    /// Google's time of the last check-in, in milliseconds.
+    CheckinTimeMs,
+    /// The device profile version the stored check-in was made with.
+    Profile,
 }
 
 impl Key {
     /// Every item bmac stores; sign-out deletes exactly these.
-    pub const ALL: [Key; 1] = [Key::AccountToken];
+    pub const ALL: [Key; 7] = [
+        Key::AccountToken,
+        Key::Email,
+        Key::AndroidId,
+        Key::SecurityToken,
+        Key::CheckinConsistencyToken,
+        Key::CheckinTimeMs,
+        Key::Profile,
+    ];
+
+    /// What a check-in stores. It belongs to the account it was made for.
+    pub const CHECKIN: [Key; 5] = [
+        Key::AndroidId,
+        Key::SecurityToken,
+        Key::CheckinConsistencyToken,
+        Key::CheckinTimeMs,
+        Key::Profile,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Key::AccountToken => "account_token",
+            Key::Email => "email",
+            Key::AndroidId => "android_id",
+            Key::SecurityToken => "security_token",
+            Key::CheckinConsistencyToken => "checkin_consistency_token",
+            Key::CheckinTimeMs => "checkin_time_ms",
+            Key::Profile => "profile",
         }
     }
 }

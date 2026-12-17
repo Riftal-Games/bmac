@@ -6,7 +6,8 @@ use clap::{Parser, Subcommand};
 use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::{Endpoints, Google};
-use launcher_core::google::auth::{self, Client};
+use launcher_core::google::auth::Client;
+use launcher_core::google::{self as google_client, checkin};
 use launcher_core::http::Http;
 use launcher_core::keychain::{self, Backend, Secret, TokenStore};
 use launcher_core::versiondb::{self, RemoteVersion};
@@ -46,6 +47,9 @@ enum GoogleCommand {
         #[arg(long, required = true)]
         oauth_token_stdin: bool,
     },
+    /// Check this device in with Google for the signed-in account and keep the ids Google assigns in the Keychain.
+    /// Prints "device checked in", never an id.
+    Setup,
 }
 
 #[derive(Subcommand)]
@@ -113,6 +117,7 @@ fn google(command: GoogleCommand) -> ExitCode {
         GoogleCommand::SignIn { .. } => {
             google_sign_in().map(|email| format!("signed in as {email}"))
         }
+        GoogleCommand::Setup => google_setup().map(|()| "device checked in".to_owned()),
         GoogleCommand::Status => google_store(|store| {
             keychain::signed_in(store).map(|yes| if yes { "signed in" } else { "not signed in" })
         }),
@@ -158,7 +163,17 @@ fn google_sign_in() -> CliResult<String> {
     let store = Backend::from_env()?.open();
     let http = Http::new();
     let client = Client::new(&http, &Google::from_env());
-    Ok(auth::sign_in(&client, &*store, &oauth_token)?)
+    Ok(google_client::sign_in(&client, &*store, &oauth_token)?)
+}
+
+/// The error names the step and never holds an id, token or URL.
+fn google_setup() -> CliResult<()> {
+    let store = Backend::from_env()?.open();
+    Ok(checkin::check_in(
+        &Http::new(),
+        &Google::from_env(),
+        &*store,
+    )?)
 }
 
 fn apk_info(file: &Path) -> ExitCode {

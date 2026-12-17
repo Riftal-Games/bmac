@@ -23,6 +23,8 @@ apk-info-axml = "1.1.1"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
 base64 = "0.23.1"
+# gzip for the check-in request body; ureq resolves the same version for its own gzip feature (ADR-006 decision 5).
+flate2 = "1.1.11"
 # Generic passwords in the login keychain (ADR-006 decision 4). The passwords API needs none of the default
 # features.
 security-framework = { version = "3.7.0", default-features = false }
