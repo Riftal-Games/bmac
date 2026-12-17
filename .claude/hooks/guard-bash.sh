@@ -17,7 +17,7 @@ git_='git[[:space:]]+((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+|--[^[:space:]
 has '(^|[[:space:]])--no-ver' && deny "do not skip git hooks"
 has "${git_}"'commit([[:space:]]+[^[:space:]]+)*[[:space:]]+-[a-z]*n[a-z]*([[:space:]]|$)' \
   && deny "do not skip git hooks (-n)"
-has 'core\.hookspath' && ! has '^[[:space:]]*just[[:space:]]+setup' && deny "do not change the hooks path"
+has 'core\.hookspath' && deny "do not change the hooks path"
 has 'GIT_CONFIG_(COUNT|KEY|VALUE|PARAMETERS)' && deny "do not inject git config through the environment"
 
 # History rewrites on shared branches.

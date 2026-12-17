@@ -1,7 +1,9 @@
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const screenshots = path.join(root, "e2e/screenshots");
 
 export const config: WebdriverIO.Config = {
   runner: "local",
@@ -29,7 +31,8 @@ export const config: WebdriverIO.Config = {
     if (!passed || process.env.BMAC_SCREENSHOTS === "1") {
       const name = test.title.replace(/[^a-z0-9]+/gi, "-");
       const prefix = passed ? "" : "FAILED-";
-      await browser.saveScreenshot(path.join(root, `e2e/screenshots/${prefix}${name}.png`));
+      mkdirSync(screenshots, { recursive: true });
+      await browser.saveScreenshot(path.join(screenshots, `${prefix}${name}.png`));
     }
   },
 };

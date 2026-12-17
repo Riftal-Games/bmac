@@ -32,6 +32,7 @@ A git commit -am "add footer"
 A git commit -m "Show the app version in a window footer (T-001)"
 A scripts/task-finish.sh T-001
 A just setup
+B just setup; git -c core.hooksPath=/tmp commit -m x
 A cargo test
 A git log --oneline -5
 A git commit -m "merge the footer into the frame"
