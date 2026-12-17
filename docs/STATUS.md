@@ -60,6 +60,7 @@ blocks the window at T-023, stop and ask.
 | T-023 | Record Nasir's manual Google Play download check | docs | todo |
 | T-024 | Sign dev builds with a local identity when one is configured | infra | done |
 | T-025 | Run the release-only tests in the full gate | infra | done |
+| T-026 | Move the shown-terms check and the version lookup into launcher-core | backend | todo |
 
 ## Notes
 - Bootstrap done 2026-12-17. `just gate-full` passes on main; the task loop ran end to end once (T-001).
