@@ -3,7 +3,7 @@ id: T-016
 title: Download a game version from Google Play into a version folder
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-007, T-008, T-015]
 e2e: false
 paths:
@@ -33,6 +33,12 @@ launch step passes as `-dg`.
 - Tauri commands and UI (T-018, T-021). Keeping APKs after extraction. Registering the folder for launch (M1).
 
 ## Context
+- From T-015: `delivery::plan` returns the `Plan` (files, sizes, digests, secret URLs and cookie, `total_size()`,
+  `http_origins()`); pass `http_origins()` into `download::Download::http_origins`. When a file has no usable digest
+  (size check only), say so once per file in the CLI output (never the URL). Version names come from the versiondb
+  list (`bmac versions check` already maps them). CLI binary tests can seed the memory store with
+  `BMAC_TOKEN_STORE_SEED` (debug only). Tests needing the plain-http mock are `#[cfg(debug_assertions)]`; before
+  reporting also run release clippy and release tests.
 - From T-007's review: a killed extraction leaves `versions/.extract-<version>-<pid>-<n>` (up to about 1.5 GB). Remove
   those whose process is gone before a new extraction starts. Pass free disk space from T-008 into
   `Limits::max_total_bytes`.
