@@ -10,7 +10,6 @@ paths:
   - scripts/sign-dev.sh
   - justfile
   - e2e/package.json
-  - .env.example
   - docs/PLAN.md
 ---
 
@@ -24,8 +23,9 @@ code-signed with that identity and a fixed identifier, so macOS keeps Keychain a
       identity name and team id replaced by `<identity>`)
 - [ ] Two rebuilds of the CLI give the same designated requirement (`codesign -d -r-` output identical, pasted redacted)
 - [ ] The E2E build and `just dev` call the script; `pnpm -C e2e test` still passes with the variable unset
-- [ ] `.env.example` documents `BMAC_SIGN_IDENTITY` with a placeholder; no identity name, team id or personal path
-      appears in any committed file (`git grep` for the team id prints nothing)
+- [ ] docs/PLAN.md documents `BMAC_SIGN_IDENTITY` (set in `.env.local`) with a placeholder; no identity name, team id
+      or personal path appears in any committed file (`git grep` for the team id prints nothing). No `.env.example`:
+      `.gitignore` and the pre-commit hook refuse every `.env*` file on purpose.
 - [ ] CI is unaffected: the variable is unset there and the full gate passes
 
 ## Out of scope
