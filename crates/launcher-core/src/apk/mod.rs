@@ -1,0 +1,11 @@
+//! Android APK files: reading what bmac needs from them.
+
+#[cfg(any(test, feature = "fixtures"))]
+#[doc(hidden)]
+pub mod fixture;
+pub mod manifest;
+
+pub use manifest::{ApkError, ApkInfo, read_info, read_info_from};
+
+/// The zip entry that holds the binary manifest.
+pub const MANIFEST_ENTRY: &str = "AndroidManifest.xml";

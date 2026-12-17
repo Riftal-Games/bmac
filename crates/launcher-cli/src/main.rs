@@ -1,7 +1,9 @@
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::Endpoints;
 use launcher_core::http::Http;
@@ -21,6 +23,19 @@ enum Command {
     /// Game versions.
     #[command(subcommand)]
     Versions(VersionsCommand),
+    /// Android APK files.
+    #[command(subcommand)]
+    Apk(ApkCommand),
+}
+
+#[derive(Subcommand)]
+enum ApkCommand {
+    /// Print package, versionCode, versionName and split from the APK's binary AndroidManifest.xml, one
+    /// tab-separated name and value per line. A value the APK does not have prints as "-".
+    Info {
+        /// The APK file.
+        file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -52,6 +67,17 @@ fn main() -> ExitCode {
                 Selection::ReleasesForThisMac
             };
             versions_remote(json, selection)
+        }
+        Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
+    }
+}
+
+fn apk_info(file: &Path) -> ExitCode {
+    match apk::read_info(file) {
+        Ok(info) => write_stdout(&format!("{info}\n")),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
         }
     }
 }
