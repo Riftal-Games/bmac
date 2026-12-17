@@ -3,7 +3,7 @@ id: T-013
 title: Read whether Google Play asks for terms acceptance
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-012]
 e2e: false
 paths:
@@ -35,6 +35,9 @@ accept the Google Play terms` followed by the text Google sent. Nothing is accep
 - Accepting the terms (T-014). The `details` call for the newest version.
 
 ## Context
+- From T-012: after `bmac google setup` the store holds the e-mail, account token, android id and security token;
+  `google::auth` gives service tokens (memory cache). Tests needing the plain-http mock must be `#[cfg(debug_assertions)]`
+  (the full gate runs release tests). Device ids: send only what Google returned (ADR-006 decision 7).
 - FLAG: upstream's Qt UI accepts the Play terms silently (ADR-002 step 3, `[ui] googleplayapi.cpp:106-167`). bmac
   must not. This task only reads and surfaces the state; acceptance needs an explicit user step (T-014, T-020).
 - `[gpa] src/common.cpp:235-271` (Google-Play-API's own CLI) is the model: show `tosContent`, ask, and only then

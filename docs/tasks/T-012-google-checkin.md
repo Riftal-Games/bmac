@@ -3,7 +3,7 @@ id: T-012
 title: Check the device in with Google
 milestone: M3a
 area: backend
-status: in_progress
+status: done
 depends_on: [T-010, T-011]
 e2e: false
 paths:
@@ -26,12 +26,12 @@ paths:
 `device checked in` (no ids).
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core google::checkin` passes against `mockito`: the request body is gzip protobuf with
+- [x] `cargo test -p launcher-core google::checkin` passes against `mockito`: the request body is gzip protobuf with
       the profile fields and account cookies (decoded and asserted in the test); a fixture response is parsed and stored
-- [ ] A second check-in sends the stored `android_id` and `security_token` (test)
-- [ ] An unparseable body or non-200 status gives an error naming the step, with no ids or tokens in it (test)
-- [ ] `bmac google setup` with no stored account prints `not signed in` and exits non-zero (binary test)
-- [ ] `scripts/gate.sh fast` passes
+- [x] A second check-in sends the stored `android_id` and `security_token` (test)
+- [x] An unparseable body or non-200 status gives an error naming the step, with no ids or tokens in it (test)
+- [x] `bmac google setup` with no stored account prints `not signed in` and exits non-zero (binary test)
+- [x] `scripts/gate.sh fast` passes
 
 ## Out of scope
 - uploadDeviceConfig and toc (T-013).
@@ -51,3 +51,17 @@ paths:
 - Never log or print `android_id`, `security_token` or the account cookie.
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): `google::checkin` sends the gzip protobuf check-in (version 3, fragment 0,
+  account cookies, the event on a first check-in, Google's own ids on later ones) and stores the answer. Six new
+  Keychain keys (email, android_id, security_token, checkin_consistency_token, checkin_time_ms, profile), all removed
+  by sign-out. `bmac google setup`. `google::sign_in` wraps `auth::sign_in` to store the e-mail. Paths widened by the
+  main session to google/device/** and crates/launcher-cli/tests/google.rs (both needed by the task).
+- 2026-12-17 reviewer: PASS; every new field matches gsf.proto at 873b957; no leak found. Fixes: sign-in clears the
+  previous check-in so one account's ids are never sent with another; first/later decided by stored time as
+  upstream; field 25 always sent on later check-ins; test for a check-in stored in part.
+- Size: about 800 lines (half tests) against the 400-line rule. Accepted.
+- 2026-12-17 merged as 5919bfe via task-finish (rebase, full gate with release tests PASS, squash, push).
+- Follow-ups: fold the e-mail storage into `auth::sign_in`; let `google/auth` read locale, SDK and country from the
+  profile. Wire types are first tested against Google at T-023.

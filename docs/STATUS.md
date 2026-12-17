@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-025 (3dacbd6)
-In progress: T-012
+Last merged: T-012 (5919bfe)
+In progress: T-013
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -46,8 +46,8 @@ blocks the window at T-023, stop and ask.
 | T-009 | Keep Google tokens only in the macOS Keychain | backend | done |
 | T-010 | Exchange a Google sign-in token for a stored account token | backend | done |
 | T-011 | Build the Android device profile bmac presents to Google Play | backend | done |
-| T-012 | Check the device in with Google | backend | in_progress |
-| T-013 | Read whether Google Play asks for terms acceptance | backend | todo |
+| T-012 | Check the device in with Google | backend | done |
+| T-013 | Read whether Google Play asks for terms acceptance | backend | in_progress |
 | T-014 | Accept Google Play terms only after an explicit user step | backend | todo |
 | T-015 | Ask Google Play for the download plan of a game version | backend | todo |
 | T-016 | Download a game version from Google Play into a version folder | backend | todo |
