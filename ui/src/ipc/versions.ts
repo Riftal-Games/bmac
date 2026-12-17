@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 /** One downloadable game version, as listed by `bmac versions remote`. */
 export type RemoteVersion = {
@@ -28,4 +28,98 @@ export async function versionsRemote(all: boolean): Promise<RemoteVersion[]> {
     beta,
     runsOnThisMac: runs_on_this_mac,
   }));
+}
+
+/** Why a download failed: the backend's `ErrorKind`, or `unknown` for anything outside that contract. */
+export type DownloadErrorKind = (typeof downloadKinds)[number] | "unknown";
+
+const downloadKinds = [
+  "forbidden",
+  "cancelled",
+  "timed_out",
+  "refused",
+  "network",
+  "store",
+  "window",
+  "not_signed_in",
+  "not_checked_in",
+  "terms_not_accepted",
+  "terms_changed",
+  "not_offered",
+  "unknown_version",
+  "already_installed",
+  "bad_name",
+  "busy",
+  "no_space",
+  "check_failed",
+  "disk",
+  "unusable",
+  "internal",
+] as const;
+
+function toDownloadKind(wire: unknown): DownloadErrorKind {
+  return downloadKinds.find((kind) => kind === wire) ?? "unknown";
+}
+
+/**
+ * What a download reports: `started`, then `progress` per file (a file's first has `done` 0) and `extracting`, then
+ * exactly one of `finished`, `failed` and `cancelled`.
+ */
+export type DownloadEvent =
+  | { event: "started" }
+  | { event: "progress"; file: string; done: number; total: number }
+  | { event: "extracting" }
+  | { event: "finished"; path: string; apksLeft: number }
+  | { event: "failed"; kind: DownloadErrorKind }
+  | { event: "cancelled" };
+
+// Builds a fresh event from the known fields only, so nothing else the backend sends reaches a component.
+function toEvent(wire: unknown): DownloadEvent | null {
+  const { event, file, done, total, path, apks_left, kind } = (wire ?? {}) as Record<string, unknown>;
+  switch (event) {
+    case "started":
+    case "extracting":
+    case "cancelled":
+      return { event };
+    case "progress":
+      if (typeof file !== "string" || typeof done !== "number" || typeof total !== "number") return null;
+      return { event, file, done, total };
+    case "finished":
+      if (typeof path !== "string") return null;
+      return { event, path, apksLeft: typeof apks_left === "number" ? apks_left : 0 };
+    case "failed":
+      return { event, kind: toDownloadKind(kind) };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Downloads the version `name` from Google Play, sending each event to `onEvent`, and resolves after the last one.
+ * Rejects with a {@link DownloadErrorKind} at once, sending no event, when it cannot start: `busy` while another
+ * download runs. Retrying a failed download resumes its partly downloaded files.
+ */
+export async function versionsDownload(name: string, onEvent: (event: DownloadEvent) => void): Promise<void> {
+  const channel = new Channel<unknown>();
+  channel.onmessage = (wire) => {
+    const event = toEvent(wire);
+    if (event) onEvent(event);
+  };
+  try {
+    await invoke<null>("versions_download", { name, onEvent: channel });
+  } catch (error) {
+    throw toDownloadKind(error);
+  }
+}
+
+/**
+ * Asks the running download of `name` to stop. It then ends `cancelled`, or still `finished` when it was already
+ * extracting. Resolves to whether a download of `name` was running.
+ */
+export async function versionsDownloadCancel(name: string): Promise<boolean> {
+  try {
+    return (await invoke<unknown>("versions_download_cancel", { name })) === true;
+  } catch (error) {
+    throw toDownloadKind(error);
+  }
 }

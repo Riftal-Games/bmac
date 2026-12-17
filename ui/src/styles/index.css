@@ -20,6 +20,17 @@
   --font-sans: var(--font-sans);
   --font-display: var(--font-display);
   --font-mono: var(--font-mono);
+  --text-2xs: var(--text-2xs);
+  --animate-indeterminate: indeterminate 1.4s var(--ease-out) infinite;
+
+  @keyframes indeterminate {
+    from {
+      left: -33%;
+    }
+    to {
+      left: 100%;
+    }
+  }
 }
 
 html,

@@ -1,11 +1,12 @@
 import { MotionConfig, motion } from "motion/react";
 import { lazy, Suspense } from "react";
-import { isDevMode } from "./devMode";
 import { useAppVersion } from "./useAppVersion";
 import { WindowFooter } from "./WindowFooter";
 
-// Loaded only in developer mode, so a normal session never fetches the developer screens' code.
-const GetTheGame = lazy(() => import("./versions/GetTheGame").then((module) => ({ default: module.GetTheGame })));
+// `__BMAC_DEV__` is a build-time constant, so a release bundle drops the developer screens' code entirely.
+const GetTheGame = __BMAC_DEV__
+  ? lazy(() => import("./versions/GetTheGame").then((module) => ({ default: module.GetTheGame })))
+  : null;
 
 function OpeningScreen() {
   return (
@@ -40,7 +41,7 @@ function Welcome() {
   );
 }
 
-export default function App({ devMode = isDevMode() }: { devMode?: boolean }) {
+export default function App({ devMode = __BMAC_DEV__ }: { devMode?: boolean }) {
   const { state: version, retry } = useAppVersion();
 
   return (
@@ -51,7 +52,7 @@ export default function App({ devMode = isDevMode() }: { devMode?: boolean }) {
             aria-hidden
             className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-accent/15 blur-3xl"
           />
-          {devMode ? (
+          {devMode && GetTheGame ? (
             <Suspense fallback={<OpeningScreen />}>
               <GetTheGame />
             </Suspense>
