@@ -33,6 +33,9 @@ launch step passes as `-dg`.
 - Tauri commands and UI (T-018, T-021). Keeping APKs after extraction. Registering the folder for launch (M1).
 
 ## Context
+- From T-007's review: a killed extraction leaves `versions/.extract-<version>-<pid>-<n>` (up to about 1.5 GB). Remove
+  those whose process is gone before a new extraction starts. Pass free disk space from T-008 into
+  `Limits::max_total_bytes`.
 - Versions go in bmac's own `~/Library/Application Support/bmac/versions/`, never upstream's `mcpelauncher` folder (Nasir, 2026-12-17).
 - Upstream: download to a temp folder, extract, delete APKs (ADR-002 steps 5 and 6;
   `[ui] googleapkdownloadtask.cpp:34-57,77-89,229-280`). bmac keeps its temp files under `<data dir>/downloads/`.
