@@ -37,6 +37,8 @@ mock server that bmac's debug endpoint overrides point at. No request leaves the
   It encodes responses with the same protobuf types the client uses, prints its base URL, and the wdio config
   starts it and sets `BMAC_VERSIONDB_URL`, `BMAC_GOOGLE_BASE_URL`, `BMAC_GOOGLE_SIGNIN_URL` for the app.
   Check that `@wdio/tauri-service` 1.5.1 passes the environment through to the app; if not, say so and stop.
+- From S-7: never serve the fake sign-in page on port 1420 (`devUrl`); a page on that origin counts as local and can
+  call bmac's commands.
 - Serve the fake sign-in page on `localhost`, not `127.0.0.1`: wry's `cookies_for_url` compares
   `cookie.domain()` with `url.domain()`, and `Url::domain()` is `None` for an IP address
   (`wry-0.57.4/src/wkwebview/mod.rs:1278-1299`).

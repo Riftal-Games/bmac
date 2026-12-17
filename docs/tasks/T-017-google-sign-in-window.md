@@ -36,10 +36,17 @@ for the `oauth_token` cookie as ADR-007 describes, closes the window, and hands 
 - UI (T-019). Real sign-in: only Nasir signs in, in T-023. A fake sign-in page for automated runs is T-022.
 
 ## Context
-- ADR-007 (S-7): APIs, completion detection, `window.mm` stub, user agent, threading rule for `cookies_for_url`.
+- ADR-007 (S-7): APIs, completion detection, `window.mm` stub, user agent, threading rule for `cookies()`.
+- From S-7 (measured): use `cookies()`, never `cookies_for_url()`. `cookies_for_url` panics in the calling thread
+  once the window is closed (tauri-runtime-wry 2.12.5 lib.rs:1694, RecvError) and matches the domain exactly, so it
+  misses `.google.com` cookies. Do the domain match in a launcher-core function with tests (other host, parent
+  domain, no cookie, IP host). Window: label `google-sign-in`, incognito, devtools off, `on_new_window` refuses
+  popups, `on_navigation` https only (plus the debug override), default user agent, log nothing.
+- Nasir (2026-12-17): the sign-in window times out after 10 minutes without the cookie and says so; closing it
+  cancels. If Google blocks the window, do not change the user agent: stop and report (decided at T-023).
 - Sign-in URL: `[sign] src/googleloginwindow.cpp:24`. `BMAC_GOOGLE_SIGNIN_URL` overrides it only when
   `cfg(debug_assertions)` (T-022 points it at a local fake page on `localhost`). Match cookies by the sign-in URL's
-  host string: `Url::domain()` is `None` for IP addresses, which `cookies_for_url` relies on.
+  host string (see the S-7 note above).
 - Never log the page URL, cookies, or the token; no `println!`/`eprintln!` in the sign-in path.
 - Hard rule 2: the user types their own credentials into Google's page; bmac reads no form field and injects no
   script that does.

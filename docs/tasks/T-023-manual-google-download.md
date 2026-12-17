@@ -33,6 +33,8 @@ then records what Nasir reports. This is the only task in M3a that contacts Goog
 - Any agent typing, reading or storing credentials (hard rule 2). Agents never run `google sign-in`.
 
 ## Context
+- If Google shows "This browser or app may not be secure" or similar, stop and report what it showed; Nasir decides
+  then (2026-12-17). S-7's one page load showed the normal sign-in page.
 - Dev builds are signed with Nasir's own development identity when `BMAC_SIGN_IDENTITY` is set in `.env.local`
   (T-024), so the Keychain asks only once. Without it, expect a prompt after each rebuild; record what happens.
 - Version to download: 1.21.72.01 (Nasir, 2026-12-17).

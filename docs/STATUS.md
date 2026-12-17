@@ -28,7 +28,8 @@ bmac's own download (T-023), so the launch moved to S-8.
 M3a decisions (Nasir, 2026-12-17): no device ids sent to Google (like upstream); bundled CA roots for Google
 requests (no download behind HTTPS-inspecting proxies); dev builds signed with Nasir's Apple Development identity
 when BMAC_SIGN_IDENTITY is set (T-024); versions go in bmac's own Application Support folder; one Google sign-in
-page load by an agent allowed for S-7 (no account, nothing typed); developer-only until ADR-005; test version 1.21.72.01.
+page load by an agent allowed for S-7 (no account, nothing typed); developer-only until ADR-005; test version 1.21.72.01; sign-in window times out after 10 minutes; if Google
+blocks the window at T-023, stop and ask.
 
 ## M3a task list (planned 2026-12-17)
 | id | title | area | status |
