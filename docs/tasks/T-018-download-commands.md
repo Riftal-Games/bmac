@@ -7,6 +7,10 @@ status: in_progress
 depends_on: [T-016]
 e2e: false
 paths:
+  - src-tauri/build.rs
+  - src-tauri/capabilities/**
+  - src-tauri/capabilities-e2e/**
+  - src-tauri/permissions/**
   - src-tauri/src/**
   - src-tauri/Cargo.toml
   - Cargo.lock
@@ -31,6 +35,11 @@ Each is a thin wrapper over `launcher-core`.
 - UI (T-020, T-021). Download queues or several downloads at once: one at a time, a second call returns `busy`.
 
 ## Context
+- Main session, 2026-12-17 (after an automated security check of T-017): defence in depth for IPC. Declare every app
+  command in an app manifest (`tauri_build::Attributes::new().app_manifest(AppManifest::new().commands(&[...]))` in
+  build.rs) and grant them only in the `main` capability (and the E2E one for `main`); every command also refuses a
+  caller window whose label is not `main`. Tests: the sign-in window label is refused. Navigation in the sign-in
+  window stays https-wide on purpose: Google sign-in can pass through other hosts (company single sign-on).
 - From T-017: with `BMAC_TOKEN_STORE=memory` each command opens a fresh empty store, so a debug sign-in is lost
   between commands. Hold one `TokenStore` in Tauri state, built once from `Backend::from_env()`, and use it in every
   google and download command (move T-017's commands onto it). T-022 depends on this.
