@@ -27,6 +27,10 @@ folder path and a Copy button.
 - Launching the downloaded version (M1). Revealing the folder in Finder (needs an opener plugin; later).
 
 ## Context
+- From T-005's review: `isDevMode()`'s default parameter keeps the developer screens in release bundles (unreachable).
+  Make the screens a `lazy` import behind the flag, or test the env flags directly at the call site, so release
+  bundles drop them. Also: skip per-row delays under reduced motion; move the hard-coded sizes and the danger glow
+  in GetTheGame.tsx into tokens.
 - Contract from T-018: `versions_download(name, on_event)`, `versions_download_cancel(name)`; events `started`,
   `progress { file, done, total }`, `extracting`, `finished { path }`, `failed { kind }`, `cancelled`.
 - Screens from T-005 (list), T-019 (account), T-020 (terms).

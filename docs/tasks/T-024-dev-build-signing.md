@@ -3,7 +3,7 @@ id: T-024
 title: Sign dev builds with a local identity when one is configured
 milestone: M3a
 area: infra
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:

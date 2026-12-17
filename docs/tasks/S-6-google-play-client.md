@@ -3,7 +3,7 @@ id: S-6
 title: Choose crates and record the Play protocol for a Rust Google Play client (ADR-006)
 milestone: M3a
 area: docs
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -18,20 +18,20 @@ download flow: which crates, which requests with which fields, and what Play ret
 Time box: one sitting. Research only: no product code, no request to any Google endpoint, no account.
 
 ## Acceptance
-- [ ] `docs/upstream/google-play.md` lists every request of the flow in ADR-002 steps 2 to 5 (auth, checkin,
+- [x] `docs/upstream/google-play.md` lists every request of the flow in ADR-002 steps 2 to 5 (auth, checkin,
       uploadDeviceConfig, toc, acceptTos, delivery, APK GET): method, URL path, headers, body fields, response
       fields bmac reads. Each row cites `[gpa]` or `[ui]` file:line at the ADR-002 commits.
-- [ ] ADR-006 picks one crate (name, version, licence) for each of: protobuf, binary AndroidManifest (AXML) reading,
+- [x] ADR-006 picks one crate (name, version, licence) for each of: protobuf, binary AndroidManifest (AXML) reading,
       zip reading, macOS Keychain, SHA hashing. For protobuf it says whether messages are hand-written
       `prost::Message` structs or generated (and if generated, whether `protoc` is needed at build time).
       For AXML it compares at least one crate against a bmac-owned reader.
-- [ ] ADR-006 states what `AndroidAppDeliveryData.signature` and `SplitDeliveryData.signature` encode
+- [x] ADR-006 states what `AndroidAppDeliveryData.signature` and `SplitDeliveryData.signature` encode
       (`play_download.proto:63-90`), with the sources that say so, and whether bmac can verify a hash or only the
       size. If the sources disagree, it says the manual check (T-023) settles it.
-- [ ] ADR-006 names the Android device profile bmac will present (fields of `DeviceConfigurationProto`, build
+- [x] ADR-006 names the Android device profile bmac will present (fields of `DeviceConfigurationProto`, build
       fingerprint, `native_platforms` containing `arm64-v8a`), where its values come from, and that source's licence.
       Values from a GPL-3.0 file are not used.
-- [ ] ADR-006 lists every Play value bmac must persist (account token, `android_id`, `security_token`,
+- [x] ADR-006 lists every Play value bmac must persist (account token, `android_id`, `security_token`,
       `device_config_token`, `toc_cookie`, generated device ids) and marks each as Keychain item or not secret,
       with a reason. Licence points are marked "subject to ADR-005".
 
@@ -62,3 +62,13 @@ Time box: one sitting. Research only: no product code, no request to any Google 
 - PLAN M4 rule: tokens only in the macOS Keychain. CLAUDE.md hard rule 2: no credentials in tests.
 
 ## Log
+
+
+- 2026-12-17 builder (backend-builder): ADR-006 and docs/upstream/google-play.md. Every Play request mapped with
+  citations; crates chosen (prost hand-written structs, a bmac-owned AXML reader, zip, security-framework, sha1/sha2);
+  `signature` is a base64 SHA-1, SHA-256 in fields 19/9 when present; device profile = upstream's Apache-2.0 defaults
+  with arm64-v8a; nine Keychain values. No Google request, no sign-in, no APK.
+- 2026-12-17 Nasir: no device ids; bundled webpki-roots for Google requests; dev builds signed (T-024).
+- 2026-12-17 reviewer: PASS (about 45 citations, none wrong). Fixes applied, plus a correction to ADR-002 step 3
+  (the shipped launcher sends no device ids).
+- 2026-12-17 merged as 70c6efa via task-finish (rebase, full gate PASS, squash, push).

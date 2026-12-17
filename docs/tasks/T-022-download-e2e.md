@@ -30,6 +30,8 @@ mock server that bmac's debug endpoint overrides point at. No request leaves the
 - A real Google account or any Google host. Screenshots of Google's real page.
 
 ## Context
+- From T-005's review: debug E2E builds turn developer mode on, so every E2E run currently fetches the real
+  version list. Point the version endpoints at the local mock for all E2E runs (BMAC_VERSIONDB_URL works in debug builds).
 - Mock server: a `launcher-core` example (feature `fixtures`) that serves the versiondb list, a fake sign-in page,
   auth, checkin, `toc` (terms required), `acceptTos`, `delivery`, and synthetic APKs from `apk::fixture` (T-006).
   It encodes responses with the same protobuf types the client uses, prints its base URL, and the wdio config

@@ -3,7 +3,7 @@ id: T-006
 title: Read package and version from an APK's binary manifest
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [S-6]
 e2e: false
 paths:
