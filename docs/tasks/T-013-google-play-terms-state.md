@@ -7,6 +7,9 @@ status: in_progress
 depends_on: [T-012]
 e2e: false
 paths:
+  - crates/launcher-core/src/keychain/mod.rs
+  - crates/launcher-core/src/keychain/tests.rs
+  - crates/launcher-cli/tests/google.rs
   - crates/launcher-core/src/http.rs
   - crates/launcher-core/src/google/play/**
   - crates/launcher-core/src/google/proto/**
@@ -35,6 +38,8 @@ accept the Google Play terms` followed by the text Google sent. Nothing is accep
 - Accepting the terms (T-014). The `details` call for the newest version.
 
 ## Context
+- Main session, 2026-12-17: `device_config_token` and `toc_cookie` are Keychain keys in `Key::ALL` and `Key::CHECKIN`,
+  so sign-out and a sign-in as another account both remove them (ADR-006: tied to the account and its check-in).
 - From T-012: after `bmac google setup` the store holds the e-mail, account token, android id and security token;
   `google::auth` gives service tokens (memory cache). Tests needing the plain-http mock must be `#[cfg(debug_assertions)]`
   (the full gate runs release tests). Device ids: send only what Google returned (ADR-006 decision 7).
