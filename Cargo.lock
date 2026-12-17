@@ -342,6 +342,7 @@ version = "0.1.0"
 dependencies = [
  "launcher-core",
  "mockito",
+ "prost",
  "serde",
  "serde_json",
  "tauri",

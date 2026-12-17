@@ -1,20 +1,28 @@
 //! Tauri commands. Thin wrappers over `launcher-core`; no logic lives here.
 
+mod download;
 mod google;
+mod ipc;
 
 use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::Endpoints;
 use launcher_core::http::Http;
 use launcher_core::versiondb::{self, RemoteVersion};
+use tauri::WebviewWindow;
 
 #[tauri::command]
-fn app_version() -> String {
-    launcher_core::app_version().to_string()
+fn app_version(window: WebviewWindow) -> Result<String, ipc::ErrorKind> {
+    ipc::main_only(window.label())?;
+    Ok(launcher_core::app_version().to_string())
 }
 
 /// The same list as `bmac versions remote --json`, with `all` as `--all`.
 #[tauri::command]
-async fn versions_remote(all: bool) -> Result<Vec<RemoteVersion>, String> {
+async fn versions_remote(
+    window: WebviewWindow,
+    all: bool,
+) -> Result<Vec<RemoteVersion>, ipc::ErrorKind> {
+    ipc::main_only(window.label())?;
     versions_remote_from(Endpoints::from_env(), all).await
 }
 
@@ -22,18 +30,16 @@ async fn versions_remote(all: bool) -> Result<Vec<RemoteVersion>, String> {
 async fn versions_remote_from(
     endpoints: Endpoints,
     all: bool,
-) -> Result<Vec<RemoteVersion>, String> {
+) -> Result<Vec<RemoteVersion>, ipc::ErrorKind> {
     let selection = if all {
         Selection::All
     } else {
         Selection::ReleasesForThisMac
     };
     // The fetch blocks for up to a minute, so it runs on the blocking pool, never on the main thread.
-    tauri::async_runtime::spawn_blocking(move || versiondb::fetch_remote(&Http::new(), &endpoints))
+    ipc::blocking(move || Ok(versiondb::fetch_remote(&Http::new(), &endpoints)?))
         .await
-        .map_err(|_| "the version list download stopped unexpectedly".to_owned())?
         .map(|versions| compat::select(versions, selection))
-        .map_err(|error| error.to_string())
 }
 
 pub fn run() {
@@ -51,13 +57,20 @@ pub fn run() {
             Ok(())
         });
 
+    // Each command is also declared in build.rs, so that only the capabilities' windows may call it.
     builder
+        .manage(ipc::Tokens::from_env())
+        .manage(download::Downloads::default())
         .invoke_handler(tauri::generate_handler![
             app_version,
             versions_remote,
             google::google_status,
             google::google_sign_in,
             google::google_sign_out,
+            google::google_setup,
+            google::google_accept_terms,
+            download::versions_download,
+            download::versions_download_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the bmac app");

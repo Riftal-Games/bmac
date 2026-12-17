@@ -2,6 +2,7 @@ use launcher_core::endpoints::Endpoints;
 use serde_json::json;
 
 use super::versions_remote_from;
+use crate::ipc::ErrorKind;
 
 // Hand-written list in the upstream format, in file order (oldest first). Not copied from the versiondb repo.
 const LIST: &str = concat!(
@@ -49,29 +50,19 @@ fn without_all_returns_only_releases_that_run_on_this_mac_newest_first() {
 }
 
 #[test]
-fn refused_connection_is_a_string_error_that_names_no_url() {
+fn refused_connection_is_the_network_kind() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     drop(listener);
     let base = format!("http://{addr}");
     let error =
         tauri::async_runtime::block_on(versions_remote_from(endpoints_at(base), true)).unwrap_err();
-    assert_eq!(
-        error,
-        "could not download the version list: could not connect to the server"
-    );
-    for leak in [
-        "http",
-        "127.0.0.1",
-        &addr.port().to_string(),
-        "versions.arm64",
-    ] {
-        assert!(!error.contains(leak), "{leak:?} leaked in {error:?}");
-    }
+    assert_eq!(error, ErrorKind::Network);
+    assert_eq!(serde_json::to_value(error).unwrap(), json!("network"));
 }
 
 #[test]
-fn malformed_list_is_a_string_error_without_its_contents() {
+fn malformed_list_is_the_unusable_kind_without_its_contents() {
     let mut server = mockito::Server::new();
     server
         .mock("GET", LIST_PATH)
@@ -80,5 +71,5 @@ fn malformed_list_is_a_string_error_without_its_contents() {
     let error =
         tauri::async_runtime::block_on(versions_remote_from(endpoints_at(server.url()), true))
             .unwrap_err();
-    assert_eq!(error, "version list entry 1: not an array");
+    assert_eq!(serde_json::to_value(error).unwrap(), json!("unusable"));
 }

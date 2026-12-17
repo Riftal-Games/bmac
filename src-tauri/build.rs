@@ -1,3 +1,19 @@
+/// Every command in `generate_handler!`. Declaring them makes Tauri check each call against the capabilities,
+/// which grant them to the main window only.
+const COMMANDS: &[&str] = &[
+    "app_version",
+    "versions_remote",
+    "google_status",
+    "google_sign_in",
+    "google_sign_out",
+    "google_setup",
+    "google_accept_terms",
+    "versions_download",
+    "versions_download_cancel",
+];
+
 fn main() {
-    tauri_build::build()
+    let attributes = tauri_build::Attributes::new()
+        .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));
+    tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

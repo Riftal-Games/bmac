@@ -1,0 +1,15 @@
+# Every bmac command, for the main window's capability only. The Google sign-in window has no capability.
+[[set]]
+identifier = "main-window"
+description = "Allows every bmac command. Granted to the main window only."
+permissions = [
+  "allow-app-version",
+  "allow-versions-remote",
+  "allow-google-status",
+  "allow-google-sign-in",
+  "allow-google-sign-out",
+  "allow-google-setup",
+  "allow-google-accept-terms",
+  "allow-versions-download",
+  "allow-versions-download-cancel",
+]

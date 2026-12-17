@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-google-setup"
+description = "Enables the google_setup command without any pre-configured scope."
+commands.allow = ["google_setup"]
+
+[[permission]]
+identifier = "deny-google-setup"
+description = "Denies the google_setup command without any pre-configured scope."
+commands.deny = ["google_setup"]

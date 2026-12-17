@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-versions-download-cancel"
+description = "Enables the versions_download_cancel command without any pre-configured scope."
+commands.allow = ["versions_download_cancel"]
+
+[[permission]]
+identifier = "deny-versions-download-cancel"
+description = "Denies the versions_download_cancel command without any pre-configured scope."
+commands.deny = ["versions_download_cancel"]

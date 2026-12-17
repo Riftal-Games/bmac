@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-google-accept-terms"
+description = "Enables the google_accept_terms command without any pre-configured scope."
+commands.allow = ["google_accept_terms"]
+
+[[permission]]
+identifier = "deny-google-accept-terms"
+description = "Denies the google_accept_terms command without any pre-configured scope."
+commands.deny = ["google_accept_terms"]

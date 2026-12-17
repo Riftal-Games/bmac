@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-versions-remote"
+description = "Enables the versions_remote command without any pre-configured scope."
+commands.allow = ["versions_remote"]
+
+[[permission]]
+identifier = "deny-versions-remote"
+description = "Denies the versions_remote command without any pre-configured scope."
+commands.deny = ["versions_remote"]
