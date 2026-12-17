@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-008 (36e3261)
-In progress: T-009
+Last merged: T-009 (7ea728d)
+In progress: T-010
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -43,8 +43,8 @@ blocks the window at T-023, stop and ask.
 | T-006 | Read package and version from an APK's binary manifest | backend | done |
 | T-007 | Extract base and split APKs into a game version folder | backend | done |
 | T-008 | Download a file with progress, resume and integrity checks | backend | done |
-| T-009 | Keep Google tokens only in the macOS Keychain | backend | in_progress |
-| T-010 | Exchange a Google sign-in token for a stored account token | backend | todo |
+| T-009 | Keep Google tokens only in the macOS Keychain | backend | done |
+| T-010 | Exchange a Google sign-in token for a stored account token | backend | in_progress |
 | T-011 | Build the Android device profile bmac presents to Google Play | backend | todo |
 | T-012 | Check the device in with Google | backend | todo |
 | T-013 | Read whether Google Play asks for terms acceptance | backend | todo |

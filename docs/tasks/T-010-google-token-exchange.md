@@ -3,7 +3,7 @@ id: T-010
 title: Exchange a Google sign-in token for a stored account token
 milestone: M3a
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-009]
 e2e: false
 paths:
