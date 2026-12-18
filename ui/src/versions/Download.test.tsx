@@ -37,6 +37,7 @@ function backend({
     if (command === "versions_remote") return Promise.resolve(versions);
     if (command === "versions_download") return download();
     if (command === "versions_download_cancel") return Promise.resolve(true);
+    if (command === "profiles_list" || command === "versions_installed") return Promise.resolve([]);
     throw new Error(`unexpected command ${command}`);
   });
 }
@@ -57,13 +58,21 @@ function calls(command: string) {
   return invoke.mock.calls.filter(([called]) => called === command);
 }
 
+// The frame opens on the first profile; these tests start from Get the game, opened before Google answers anything.
+function renderLibrary() {
+  const view = render(<Library />);
+  const nav = screen.getByRole("navigation", { name: "Library" });
+  fireEvent.click(within(nav).getByRole("button", { name: "Get the game" }));
+  return view;
+}
+
 // The list's single live region for downloads.
 function announcer() {
   return screen.getByTestId("download-announcer");
 }
 
 async function ready() {
-  const view = render(<Library />);
+  const view = renderLibrary();
   await vi.waitFor(() => expect(downloadButton("1.21.72.01")).toBeEnabled());
   return view;
 }
@@ -101,7 +110,7 @@ describe("Downloading a game version", () => {
 
   it("keeps Download off with a reason while signed out", async () => {
     backend({ account: { state: "signed_out" } });
-    render(<Library />);
+    renderLibrary();
 
     const button = await vi.waitFor(() => downloadButton("1.21.72.01"));
     expect(button).toBeDisabled();
@@ -112,7 +121,7 @@ describe("Downloading a game version", () => {
 
   it("keeps Download off with a reason while Google Play's terms wait, and never answers them", async () => {
     backend({ setup: { state: "required", content: "<p>Play terms</p>" } });
-    render(<Library />);
+    renderLibrary();
     await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
 
     await vi.waitFor(() =>
@@ -356,7 +365,7 @@ describe("Downloading a game version", () => {
 
   it("keeps Download off while Google Play is being checked", async () => {
     backend({ setup: () => new Promise(() => {}) });
-    render(<Library />);
+    renderLibrary();
 
     await vi.waitFor(() =>
       expect(downloadButton("1.21.72.01")).toHaveAccessibleDescription("Checking Google Play…"),

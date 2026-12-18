@@ -1,5 +1,5 @@
 import { LayoutGroup, motion } from "motion/react";
-import { useRef, useState, type ReactNode, type Ref } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { AccountCorner } from "../google/AccountCorner";
 import { PlayTermsDialog } from "../google/PlayTerms";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
@@ -7,26 +7,27 @@ import { useGoogleTerms } from "../google/useGoogleTerms";
 import { GetTheGame } from "../versions/GetTheGame";
 import { DownloadIcon, SettingsIcon } from "./icons";
 import { ease, focusRing } from "./motion";
+import { ProfileList, type ProfilesView } from "./ProfileList";
+import { ProfilePane } from "./ProfilePane";
 import { SettingsPane } from "./SettingsPane";
+import { useInstalledVersions } from "./useInstalledVersions";
+import { useProfiles } from "./useProfiles";
 
-type Place = "get-the-game" | "settings";
+type Place = "profile" | "get-the-game" | "settings";
 
 function PlaceButton({
   label,
   icon,
   selected,
   onSelect,
-  buttonRef,
 }: {
   label: string;
   icon: ReactNode;
   selected: boolean;
   onSelect: () => void;
-  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <motion.button
-      ref={buttonRef}
       type="button"
       aria-current={selected ? "page" : undefined}
       onClick={onSelect}
@@ -70,32 +71,68 @@ function Pane({ shown, children }: { shown: boolean; children: ReactNode }) {
 }
 
 /**
- * Concept A's frame (ADR-008): a sidebar of places beside a main pane that shows the selected one. Settings and the
- * account sit in the sidebar's bottom corner. The frame owns the Google account and Play's terms, so the corner,
- * the terms dialog and Get the game share one of each.
+ * Concept A's frame (ADR-008): a sidebar with the profiles and places beside a main pane that shows the selected one.
+ * Settings and the account sit in the sidebar's bottom corner. The frame owns the Google account and Play's terms,
+ * so the corner, the terms dialog and Get the game share one of each.
  */
 export function Library() {
-  const [place, setPlace] = useState<Place>("get-the-game");
+  const [place, setPlace] = useState<Place>("profile");
+  // Null, or an id no profile has any more, stands for the first profile.
+  const [profileId, setProfileId] = useState<string | null>(null);
+  const profiles = useProfiles();
+  const installed = useInstalledVersions();
   const account = useGoogleAccount();
   const terms = useGoogleTerms(hasAccount(account.state));
   const reviewButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const settingsButton = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
 
-  // The dialog opens by itself, so it may close over Settings. Focus then stays on what is showing rather than going
-  // into the hidden Get the game pane, where it would fall to the body.
+  // The list waits for the installed versions too, so "Not downloaded" never appears a moment after the list.
+  // A failed installed list only drops that word.
+  const view: ProfilesView =
+    profiles.state.status === "error"
+      ? { status: "error" }
+      : profiles.state.status === "loading" || installed.state.status === "loading"
+        ? { status: "loading" }
+        : {
+            status: "ready",
+            profiles: profiles.state.value,
+            installed: installed.state.status === "ready" ? installed.state.value : null,
+          };
+  const profile =
+    view.status === "ready" ? (view.profiles.find(({ id }) => id === profileId) ?? view.profiles[0] ?? null) : null;
+  const selectedProfileId = place === "profile" ? (profile?.id ?? null) : null;
+
+  const retryProfiles = () => {
+    profiles.retry();
+    if (installed.state.status === "error") installed.retry();
+  };
+
+  // The dialog opens by itself, so it may close over another place. Focus then stays on what is showing rather than
+  // going into the hidden Get the game pane, where it would fall to the body.
   const afterTerms = () => {
     if (place === "get-the-game") (reviewButton.current ?? heading.current)?.focus();
-    else settingsButton.current?.focus();
+    else nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
   };
 
   return (
     <div className="flex min-h-0 flex-1">
       <nav
+        ref={nav}
         aria-label="Library"
         className="flex w-(--sidebar-width) shrink-0 flex-col gap-1 border-r border-border bg-bg-raised p-3"
       >
         <LayoutGroup id="library-places">
+          <ProfileList
+            view={view}
+            selectedId={selectedProfileId}
+            onSelect={(id) => {
+              setProfileId(id);
+              setPlace("profile");
+            }}
+            onRetry={retryProfiles}
+          />
+          <div aria-hidden className="h-2 shrink-0" />
           <PlaceButton
             label="Get the game"
             icon={<DownloadIcon />}
@@ -108,7 +145,6 @@ export function Library() {
             icon={<SettingsIcon />}
             selected={place === "settings"}
             onSelect={() => setPlace("settings")}
-            buttonRef={settingsButton}
           />
         </LayoutGroup>
         <div data-testid="account-slot" className="flex flex-col">
@@ -117,6 +153,11 @@ export function Library() {
         </div>
       </nav>
       <main className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+        {place === "profile" && (
+          <Pane shown>
+            <ProfilePane view={view} profile={profile} />
+          </Pane>
+        )}
         {/* Get the game stays mounted while hidden, so a running download keeps its progress on screen. */}
         <Pane shown={place === "get-the-game"}>
           <GetTheGame account={account.state} terms={terms} reviewRef={reviewButton} headingRef={heading} />
@@ -128,7 +169,7 @@ export function Library() {
         )}
       </main>
       {/* On Get the game, focus goes back to what now stands for the terms: Review terms after Not now, else the
-          pane's heading. */}
+          pane's heading. Elsewhere it goes back to the selected sidebar item. */}
       <PlayTermsDialog terms={terms} onClosed={afterTerms} />
     </div>
   );

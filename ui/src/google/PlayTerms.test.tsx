@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Library } from "../library/Library";
@@ -15,10 +15,19 @@ function backend(commands: Partial<Record<Command, Answer>>) {
       return Promise.resolve([{ name: "1.21.72.01", code: 1, beta: false, runs_on_this_mac: true }]);
     }
     if (command === "app_version") return Promise.resolve("1.2.3");
+    if (command === "profiles_list" || command === "versions_installed") return Promise.resolve([]);
     const answer = commands[command as Command];
     if (!answer) throw new Error(`unexpected command ${command}`);
     return answer(args);
   });
+}
+
+// The frame opens on the first profile; these tests start from Get the game, opened before Google answers anything.
+function renderLibrary() {
+  const view = render(<Library />);
+  const nav = screen.getByRole("navigation", { name: "Library" });
+  fireEvent.click(within(nav).getByRole("button", { name: "Get the game" }));
+  return view;
 }
 
 const signedIn = async () => ({ state: "signed_in", email: "player@example.com" });
@@ -55,7 +64,7 @@ describe("Google Play terms screen", () => {
 
   it("shows Google's request and text after sign-in, with no checkbox or marketing option", async () => {
     backend({ google_status: signedIn, google_setup: required(terms) });
-    render(<Library />);
+    renderLibrary();
 
     const dialog = await termsDialog();
     expect(dialog).toHaveTextContent(
@@ -76,7 +85,7 @@ describe("Google Play terms screen", () => {
 
   it("starts focus on the terms text, so Enter alone accepts nothing", async () => {
     backend({ google_status: signedIn, google_setup: required(terms) });
-    render(<Library />);
+    renderLibrary();
 
     const dialog = await termsDialog();
     const text = within(dialog).getByRole("region", { name: "Terms from Google" });
@@ -88,7 +97,7 @@ describe("Google Play terms screen", () => {
 
   it("accepts exactly once, with Google's raw content, on a click on Accept", async () => {
     backend({ google_status: signedIn, google_setup: required(terms), google_accept_terms: async () => "accepted" });
-    render(<Library />);
+    renderLibrary();
 
     await userEvent.click(within(await termsDialog()).getByRole("button", { name: "Accept" }));
 
@@ -98,7 +107,7 @@ describe("Google Play terms screen", () => {
 
   it("calls nothing on Not now, and lets the user review the terms again", async () => {
     backend({ google_status: signedIn, google_setup: required(terms) });
-    render(<Library />);
+    renderLibrary();
 
     await userEvent.click(within(await termsDialog()).getByRole("button", { name: "Not now" }));
 
@@ -116,7 +125,7 @@ describe("Google Play terms screen", () => {
   it("opens by itself while Settings is showing, and on Not now accepts nothing and focuses Settings", async () => {
     let answer: (value: unknown) => void = () => {};
     backend({ google_status: signedIn, google_setup: () => new Promise((resolve) => (answer = resolve)) });
-    render(<Library />);
+    renderLibrary();
     const nav = screen.getByRole("navigation", { name: "Library" });
     await userEvent.click(within(nav).getByRole("button", { name: "Settings" }));
 
@@ -131,7 +140,7 @@ describe("Google Play terms screen", () => {
 
   it("calls nothing on Escape or the close button", async () => {
     backend({ google_status: signedIn, google_setup: required(terms) });
-    render(<Library />);
+    renderLibrary();
 
     await termsDialog();
     await userEvent.keyboard("{Escape}");
@@ -146,7 +155,7 @@ describe("Google Play terms screen", () => {
 
   it("calls nothing when the screen goes away with the terms open", async () => {
     backend({ google_status: signedIn, google_setup: required(terms) });
-    const { unmount } = render(<Library />);
+    const { unmount } = renderLibrary();
 
     await termsDialog();
     unmount();
@@ -156,7 +165,7 @@ describe("Google Play terms screen", () => {
 
   it("skips the terms screen when Google asks for none", async () => {
     backend({ google_status: signedIn, google_setup: async () => ({ state: "not_required" }) });
-    render(<Library />);
+    renderLibrary();
 
     await vi.waitFor(async () => expect(await download()).toBeEnabled());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -174,7 +183,7 @@ describe("Google Play terms screen", () => {
       },
       google_accept_terms: async (args) => (args?.shown === "New terms" ? "accepted" : Promise.reject("terms_changed")),
     });
-    render(<Library />);
+    renderLibrary();
 
     await userEvent.click(within(await termsDialog()).getByRole("button", { name: "Accept" }));
 
@@ -201,7 +210,7 @@ describe("Google Play terms screen", () => {
         return "accepted";
       },
     });
-    render(<Library />);
+    renderLibrary();
 
     const dialog = await termsDialog();
     await userEvent.click(within(dialog).getByRole("button", { name: "Accept" }));
@@ -222,7 +231,7 @@ describe("Google Play terms screen", () => {
       '<p><a href="javascript:stolen()">Read more</a></p>',
     ].join("");
     backend({ google_status: signedIn, google_setup: required(hostile) });
-    render(<Library />);
+    renderLibrary();
 
     const dialog = await termsDialog();
     const text = within(dialog).getByRole("region", { name: "Terms from Google" });
@@ -244,7 +253,7 @@ describe("Google Play terms screen", () => {
 
   it("shows every word of terms without HTML markup, exactly as sent", async () => {
     backend({ google_status: signedIn, google_setup: required("Terms <v2> apply\nto you & me") });
-    render(<Library />);
+    renderLibrary();
 
     const text = within(await termsDialog()).getByRole("region", { name: "Terms from Google" });
 
@@ -257,7 +266,7 @@ describe("Google Play terms screen", () => {
       google_setup: required("<p> </p><script>stolen()</script>"),
       google_accept_terms: async () => "accepted",
     });
-    render(<Library />);
+    renderLibrary();
 
     const dialog = await termsDialog();
     expect(dialog).toHaveTextContent("bmac couldn't show Google's terms, so they can't be accepted here.");
@@ -275,7 +284,7 @@ describe("Google Play terms screen", () => {
       google_sign_in: signedIn,
       google_setup: required(terms),
     });
-    render(<Library />);
+    renderLibrary();
 
     await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
 
@@ -293,7 +302,7 @@ describe("Google Play terms screen", () => {
         return { state: "required", content: terms };
       },
     });
-    render(<Library />);
+    renderLibrary();
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Couldn't set up Google Play. Check your internet connection, then try again.");

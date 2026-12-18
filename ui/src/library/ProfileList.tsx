@@ -1,0 +1,167 @@
+import { motion, useReducedMotion } from "motion/react";
+import { useId } from "react";
+import type { Profile } from "../ipc/profiles";
+import { ease, focusRing } from "./motion";
+import { notDownloaded, versionLine } from "./profileText";
+
+/** What the sidebar knows about the profiles: still loading, failed, or the list with the installed versions. */
+export type ProfilesView =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ready"; profiles: Profile[]; installed: readonly string[] | null };
+
+function ProfileButton({
+  profile,
+  installed,
+  selected,
+  onSelect,
+}: {
+  profile: Profile;
+  installed: readonly string[] | null;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const id = useId();
+  const missing = profile.version === null || notDownloaded(profile.version, installed);
+  const tile = selected ? "bg-tile" : missing ? "bg-surface-strong" : "bg-tile-deep group-hover:bg-tile/70";
+  return (
+    <motion.button
+      type="button"
+      aria-current={selected ? "page" : undefined}
+      aria-labelledby={`${id}-name`}
+      aria-describedby={`${id}-line`}
+      onClick={onSelect}
+      whileTap={{ scale: 0.98 }}
+      className={`group relative flex h-13 shrink-0 items-center gap-3 rounded-sm px-2.5 text-left transition-colors duration-(--duration-fast) ease-(--ease-out) ${
+        selected ? "" : "hover:bg-surface/50"
+      } ${focusRing}`}
+    >
+      {selected && (
+        <motion.span
+          layoutId="library-selection"
+          aria-hidden
+          transition={{ duration: 0.28, ease }}
+          className="absolute inset-0 rounded-sm bg-surface"
+        />
+      )}
+      <span
+        aria-hidden
+        className={`relative size-7 shrink-0 rounded-[7px] transition-colors duration-(--duration-base) ease-(--ease-out) ${tile}`}
+      />
+      <span className="relative flex min-w-0 flex-1 flex-col">
+        <span
+          id={`${id}-name`}
+          className={`truncate text-sm text-text ${selected ? "font-semibold" : "font-medium"}`}
+        >
+          {profile.name}
+        </span>
+        <span id={`${id}-line`} className="truncate text-xs text-text-muted">
+          {versionLine(profile.version, installed)}
+        </span>
+      </span>
+    </motion.button>
+  );
+}
+
+function Placeholders() {
+  const reduced = useReducedMotion() ?? false;
+  return (
+    <div role="status" aria-label="Loading profiles" className="flex flex-col gap-1">
+      {[0, 1, 2].map((row) => (
+        <span
+          key={row}
+          aria-hidden
+          className="flex h-13 items-center gap-3 px-2.5"
+          style={{ opacity: 1 - row * 0.25 }}
+        >
+          <span
+            className="size-7 shrink-0 animate-pulse rounded-[7px] bg-surface"
+            style={{ animationDelay: reduced ? undefined : `${row * 120}ms` }}
+          />
+          <span className="flex flex-1 flex-col gap-1.5">
+            <span
+              className="h-3 w-24 animate-pulse rounded-full bg-surface"
+              style={{ animationDelay: reduced ? undefined : `${row * 120}ms` }}
+            />
+            <span
+              className="h-2.5 w-16 animate-pulse rounded-full bg-surface/70"
+              style={{ animationDelay: reduced ? undefined : `${row * 120}ms` }}
+            />
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease }}
+      role="alert"
+      className="flex flex-col gap-2 px-1 py-1"
+    >
+      <span className="flex items-center gap-2 px-2 text-xs text-danger">
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger shadow-[var(--glow-danger)]" />
+        Couldn't load profiles
+      </span>
+      <motion.button
+        type="button"
+        onClick={onRetry}
+        whileTap={{ scale: 0.97 }}
+        className={`flex h-(--control-height) w-full items-center justify-center rounded-md border border-border text-sm font-medium text-text transition-colors duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface ${focusRing}`}
+      >
+        Retry
+      </motion.button>
+    </motion.div>
+  );
+}
+
+/**
+ * The sidebar's Profiles group. The caller puts it inside the frame's LayoutGroup, so the selection highlight slides
+ * between profiles and places.
+ */
+export function ProfileList({
+  view,
+  selectedId,
+  onSelect,
+  onRetry,
+}: {
+  view: ProfilesView;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onRetry: () => void;
+}) {
+  const labelId = useId();
+  return (
+    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-1">
+      <span
+        id={labelId}
+        className="px-3 pt-2.5 pb-1.5 text-xs font-semibold tracking-[0.04em] text-text-muted uppercase"
+      >
+        Profiles
+      </span>
+      {view.status === "loading" && <Placeholders />}
+      {view.status === "error" && <LoadFailed onRetry={onRetry} />}
+      {view.status === "ready" &&
+        view.profiles.map((profile, index) => (
+          <motion.div
+            key={profile.id}
+            initial={{ opacity: 0, x: -6 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.24, ease, delay: Math.min(index, 6) * 0.03 }}
+            className="flex flex-col"
+          >
+            <ProfileButton
+              profile={profile}
+              installed={view.installed}
+              selected={profile.id === selectedId}
+              onSelect={() => onSelect(profile.id)}
+            />
+          </motion.div>
+        ))}
+    </div>
+  );
+}

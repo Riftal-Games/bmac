@@ -10,6 +10,7 @@ function backend() {
   invoke.mockImplementation(async (command: string) => {
     if (command === "app_version") return "1.2.3";
     if (command === "google_status") return { state: "signed_out" };
+    if (command === "profiles_list") return [{ id: "p1", name: "Default", version: null }];
     return [];
   });
 }
@@ -29,16 +30,19 @@ describe("App", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it("opens the library frame on Get the game in developer mode", async () => {
+  it("opens the library frame on the first profile in developer mode", async () => {
     backend();
     render(<App devMode />);
     const nav = await screen.findByRole("navigation", { name: "Library" });
-    expect(within(nav).getByRole("button", { name: "Get the game" })).toHaveAttribute("aria-current", "page");
+    expect(await within(nav).findByRole("button", { name: "Default" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("button", { name: "Get the game" })).not.toHaveAttribute("aria-current");
     expect(within(nav).getByRole("button", { name: "Settings" })).not.toHaveAttribute("aria-current");
     const main = screen.getByRole("main");
-    expect(await within(main).findByRole("heading", { name: "Get the game" })).toBeInTheDocument();
+    expect(within(main).getByRole("heading", { level: 1, name: "Default" })).toBeInTheDocument();
+    expect(within(main).getByTestId("profile-version")).toHaveTextContent("No version");
     expect(await within(nav).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
-    expect(invoke).toHaveBeenCalledWith("versions_remote", { all: false });
+    expect(invoke).toHaveBeenCalledWith("profiles_list");
+    expect(invoke).toHaveBeenCalledWith("versions_installed");
     expect(screen.queryByRole("contentinfo")).toBeNull();
   });
 

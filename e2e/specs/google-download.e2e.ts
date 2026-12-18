@@ -24,6 +24,23 @@ async function mockState(): Promise<MockState> {
 
 const account = () => $('button[aria-label="Account"]');
 
+// Waits until the pane under `selector` has faded in and the sidebar's selection has stopped sliding, so a screenshot
+// shows the settled screen.
+async function settled(selector: string) {
+  await browser.waitUntil(() =>
+    browser.execute((target) => {
+      let node: Element | null = document.querySelector(target);
+      if (!node) return false;
+      for (; node; node = node.parentElement) if (getComputedStyle(node).opacity !== "1") return false;
+      const current = document.querySelector('nav [aria-current="page"]');
+      const highlight = current?.querySelector(":scope > span[aria-hidden]");
+      if (!current || !highlight) return true;
+      const [a, b] = [current.getBoundingClientRect(), highlight.getBoundingClientRect()];
+      return Math.abs(a.top - b.top) < 1 && Math.abs(a.height - b.height) < 1;
+    }, selector),
+  );
+}
+
 // Radix opens the menu on pointerdown. If a WebDriver click doesn't open it, Enter on the focused trigger must.
 async function openAccountMenu() {
   const menu = $('[role="menu"]');
@@ -44,6 +61,25 @@ describe("Google sign-in, terms and download against the local mock", () => {
   before(() => {
     expect(mockUrl).toMatch(/^http:\/\/localhost:\d+$/);
     expect(dataDir).not.toBe("");
+  });
+
+  // An empty data folder gets one profile, "Default", with no version, on the first profile list.
+  it("shows the Default profile with no version", async () => {
+    const first = $('nav[aria-label="Library"] [role="group"] button');
+    await first.waitForClickable({ timeout: 20_000 });
+    await first.click();
+    await expect(first).toHaveAttribute("aria-current", "page");
+    await expect($("main h1")).toHaveText("Default");
+    await expect($('[data-testid="profile-version"]')).toHaveText("No version");
+    await settled('[data-testid="profile-version"]');
+  });
+
+  it("opens Get the game from the sidebar", async () => {
+    const getTheGame = $('nav[aria-label="Library"]').$("button=Get the game");
+    await getTheGame.click();
+    await expect(getTheGame).toHaveAttribute("aria-current", "page");
+    await expect($("main").$("h1=Get the game")).toBeDisplayed();
+    await settled("main h1");
   });
 
   it("starts signed out, with Sign in in the sidebar's corner", async () => {
