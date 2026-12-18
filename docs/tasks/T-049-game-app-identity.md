@@ -16,15 +16,16 @@ window has no engine debug strip. Nasir flagged both on 2026-12-18: the menu bar
 only "Window", and the game window shows the engine's "File Mods View Video Help" strip.
 
 ## Acceptance (draft, refine when M1 is planned)
-- [ ] The game starts from a helper app bundle whose Info.plist sets CFBundleName/CFBundleDisplayName and an icon;
-      the menu bar shows that name, with the standard app menu (Hide, Quit with Cmd+Q) and Window menu.
+- [ ] The game starts from a helper app bundle named "bmac" (CFBundleName/CFBundleDisplayName) with bmac's icon;
+      the menu bar shows "bmac", with the standard app menu (Hide, Quit with Cmd+Q) and Window menu.
+- [ ] The game window's title is the profile's name (set at launch; a rename applies at the next launch).
 - [ ] The engine's in-window menu strip is hidden in release builds (bmac-core patch, recorded in core.lock);
       developer builds may keep it behind a flag.
 - [ ] Screenshot of the menu bar and game window while running (Deskward).
 
-## Open question for Nasir
-- The name shown while the game runs: "bmac", the profile's name, or something else. Using "Minecraft" as the app
-  name touches Mojang/Microsoft trademarks: flag under ADR-005, don't decide here.
+## Decided
+- 2026-12-18 Nasir: the menu bar, Dock and Cmd+Tab show "bmac"; the game window's title shows the profile's name.
+  A profile called "Default" would make a poor app name, so the name stays fixed and the profile goes in the title.
 
 ## Context
 - ADR-001 (S-8): the client is a bare binary started with DYLD_LIBRARY_PATH and XDG_* set; a helper bundle must keep
