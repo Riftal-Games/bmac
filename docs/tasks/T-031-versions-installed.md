@@ -7,6 +7,7 @@ status: in_progress
 depends_on: []
 e2e: false
 paths:
+  - crates/launcher-core/src/install/mod.rs
   - crates/launcher-core/src/installed/**
   - crates/launcher-core/src/lib.rs
   - crates/launcher-cli/src/**
@@ -51,3 +52,4 @@ command. This closes the gap logged in STATUS (2026-12-18): a downloaded version
 - T-033 uses this list to pick the default profile's version.
 
 ## Log
+- 2026-12-18 backend-builder stopped: `install::plain_name` is private. Main session added `install/mod.rs` to paths (make it `pub(crate)`, no behaviour change).
