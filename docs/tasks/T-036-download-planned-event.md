@@ -3,7 +3,7 @@ id: T-036
 title: Report a download's total size and file count once Google's plan is known
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-033]
 e2e: true
 paths:

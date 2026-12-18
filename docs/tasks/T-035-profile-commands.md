@@ -3,7 +3,7 @@ id: T-035
 title: Expose the profile store as Tauri commands
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-033]
 e2e: false
 paths:
@@ -20,15 +20,15 @@ paths:
 The app can reach every operation of launcher-core's profile store through thin Tauri commands.
 
 ## Acceptance
-- [ ] Commands: `profiles_list() -> [{id, name, version}]`, `profiles_create(name, version: string | null) ->
+- [x] Commands: `profiles_list() -> [{id, name, version}]`, `profiles_create(name, version: string | null) ->
       profile`, `profiles_rename(id, name) -> profile`, `profiles_set_version(id, version) -> profile`,
       `profiles_delete(id) -> null`. Each starts with `ipc::main_only(window.label())` and runs on the blocking
       pool; `ipc/tests.rs`'s source list includes the new file, and lib.rs, build.rs and main-window.toml agree.
-- [ ] Errors are fixed kinds: new `bad_profile_name`, `unknown_profile`, `last_profile`, and the existing `bad_name`
+- [x] Errors are fixed kinds: new `bad_profile_name`, `unknown_profile`, `last_profile`, and the existing `bad_name`
       (version), `disk` and `unusable` (unreadable or newer file). The kinds test covers the new strings.
-- [ ] `cargo test -p bmac-app` passes, with temp-folder tests for each command (data folder passed as a value) and a
+- [x] `cargo test -p bmac-app` passes, with temp-folder tests for each command (data folder passed as a value) and a
       test that no output or error holds the data folder's path.
-- [ ] `scripts/gate.sh fast` passes.
+- [x] `scripts/gate.sh fast` passes.
 
 ## Out of scope
 - UI wrappers (T-037). Anything per-profile beyond id, name and version.
@@ -41,3 +41,10 @@ The app can reach every operation of launcher-core's profile store through thin 
 
 ## Log
 - 2026-12-18 main session, from T-033's review: `ProfileError` also has `Versions`, `LinkedFolder` and `LinkedFile`; map them (and any I/O variant) to `disk`. Every variant must be mapped explicitly.
+- 2026-12-18 backend-builder: `profiles_list/create/rename/set_version/delete`, each `main_only` first, blocking
+  pool, shared `*_from(data_dir, …)` for tests. New kinds `bad_profile_name`, `unknown_profile`, `last_profile`;
+  `BadVersion` → `bad_name`; linked/read/write/versions → `disk`; `Invalid`/`NewerSchema` → `unusable`.
+- 2026-12-18 reviewer: PASS, no required fixes. Noted (not from this task): `cargo test --release -p bmac-app` has 7
+  failures in google/download tests on main too, because they rely on debug-only overrides; the gate excludes
+  bmac-app from release steps by design (T-025). Test temp folders are not cleaned up.
+- 2026-12-18 merged as 4e39a38 via task-finish (full gate with E2E PASS).
