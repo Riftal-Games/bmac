@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: T-037 (804ff54)
-In progress: M3b (concept A UI): T-038; S-8 (first game launch, writing up)
+In progress: M3b (concept A UI): T-038; S-9 (device support notice)
 Next: S-1, which waits on Nasir
 Next after M3a: S-8 (first game launch with bmac-core), now unblocked
 Waiting on Nasir (S-1):
@@ -15,6 +15,7 @@ Waiting on Nasir (S-1):
 |---|---|---|---|
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
+| S-9 | Find what makes the game call this Mac an unsupported device (ADR-009) | core | in_progress |
 | S-8 | Launch a downloaded game from the terminal with bmac-core (ADR-001) | core | in_progress |
 | S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |
 | S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | done (ADR-003 proposed, 3 questions for Nasir) |
