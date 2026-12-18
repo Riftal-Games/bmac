@@ -3,7 +3,7 @@ id: T-039
 title: Pick a profile's game version from Installed and Available groups
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-038]
 e2e: false
 paths:
