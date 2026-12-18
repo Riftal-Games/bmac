@@ -3,7 +3,7 @@ id: T-049
 title: Start the game from a helper app bundle named bmac with bmac's icon
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [S-8]
 e2e: false
 paths:
@@ -39,3 +39,9 @@ bmac-core changes and are T-051.
 - ADR-001 (S-8): the client is a bare binary started with DYLD_LIBRARY_PATH and XDG_* set; a helper bundle must keep
   those (LSEnvironment, or exec from a small launcher inside the bundle). SIP strips DYLD_* through protected
   binaries, so don't go through /usr/bin/open with them.
+
+## Result
+Merged b2a6d59 (2026-12-19). `bmac game-bundle --client <path>` builds a helper `bmac.app` in bmac's data folder
+(`game-app.noindex`), with the client linked in at Contents/MacOS/bmac. A 1.26.71.1 run started through it showed
+"bmac" in the menu bar and bmac's icon in the Dock (Deskward screenshot). Review passed after five small fixes.
+The window title and the engine's menu strip are T-051.
