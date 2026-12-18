@@ -1,4 +1,4 @@
 # Pinned engine build. Filled in by spike S-1 (ADR-001).
 # scripts/fetch-core.sh reads these two keys.
 repo=https://github.com/Riftal-Games/bmac-core
-commit=46e89d4c628d400a82ee874b08b3ef7d6581956a
+commit=47d4314cd01ae611750c0fb9cc96a998262c6045

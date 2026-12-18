@@ -80,6 +80,19 @@ The fork keeps every upstream flag and adds three. [bcli] `src/main.cpp:170-172,
 | `--hidden` | `-hw` | bool | false | Keep the game window hidden | [bcli] `src/main.cpp:171` |
 | `--agent-socket` | `-as` | string | empty | Unix socket for the agent control server (input, frame capture, state, quit) | [bcli] `src/main.cpp:172`; [bmc] `README.md` |
 
+### Extra flags in bmac-core
+
+Added by bmac-core's patches to the client ([patches.md](patches.md)); line numbers are in the patched
+`mcpelauncher-client/src`.
+
+| Flag | Short | Type | Default | Meaning | Source |
+|---|---|---|---|---|---|
+| `--window-title` | `-wt` | string | `Minecraft` | Title of the game window. One argument, so quote a title with spaces. For bmac to pass the profile's name (wired in the M1 launch task) | `main.cpp:161,182`, `fake_looper.cpp:85` |
+| `--menubar` | `-mb` | bool | false | Show the engine's in-window menu strip ("File Mods View Video Help"). For developers. With the flag, `enable_menubar` in the client settings file still decides (default true); without it the strip is never drawn | `main.cpp:169,186`, `imgui_ui.cpp:617` |
+
+Upstream draws the strip by default and has no flag for the title: it passes the fixed string `Minecraft` to
+game-window's `createWindow` (`src/fake_looper.cpp:85` at client `61d957e`).
+
 ## Environment variables
 
 Read at run time by the client or by libraries linked into it. "Presence" means any value turns it on.

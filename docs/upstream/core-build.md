@@ -10,14 +10,14 @@ Xcode 27.0, Apple clang 21.0.0, Homebrew 7.0.21). Measurements, the base compari
 | | |
 |---|---|
 | Repo | github.com/Riftal-Games/bmac-core, a fork of minecraft-linux/mcpelauncher-manifest, default branch `ng` |
-| Commit | `46e89d4c628d400a82ee874b08b3ef7d6581956a` (`core.lock`), on bmac-core's branch `task/T-050` |
+| Commit | `47d4314cd01ae611750c0fb9cc96a998262c6045` (`core.lock`), on bmac-core's branch `task/T-051` |
 | Upstream base | `fb58aa2dbd966573844fc3fe53dadcddb6719009`, the head of `ng`; what the pin adds is in [patches.md](patches.md) |
 
 ## Clone
 
 ```sh
 git clone https://github.com/Riftal-Games/bmac-core "$SRC"
-git -C "$SRC" checkout 46e89d4c628d400a82ee874b08b3ef7d6581956a
+git -C "$SRC" checkout 47d4314cd01ae611750c0fb9cc96a998262c6045
 "$SRC/bmac-prepare.sh"
 ```
 
