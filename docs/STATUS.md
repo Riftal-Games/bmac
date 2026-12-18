@@ -61,6 +61,7 @@ blocks the window at T-023, stop and ask.
 | T-027 | Remember the terms the user accepted, so Google's repeated terms don't block downloads | backend | done |
 | T-028 | Keep the Google account in one Keychain item, so macOS asks at most once | backend | in_progress |
 | T-029 | Show one overall download bar and the current file, with the file list behind Details | ui | todo |
+| T-030 | Move the Google account into a corner avatar menu and cut screen text to what the user acts on | ui | todo |
 | T-024 | Sign dev builds with a local identity when one is configured | infra | done |
 | T-025 | Run the release-only tests in the full gate | infra | done |
 | T-026 | Move the shown-terms check and the version lookup into launcher-core | backend | done |
