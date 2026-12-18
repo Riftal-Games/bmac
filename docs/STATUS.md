@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-039 (713a0a9)
-In progress: S-10 (latest release, ES 3.1). M3b paused at T-040 while S-10 runs.
+Last merged: S-10 (0fcf2ce): 1.26.71.1 downloads but does not start (PairIP), ADR-010
+In progress: none. Waiting on Nasir: the 1.26 route (ADR-010). M3b paused at T-040.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -15,7 +15,7 @@ Waiting on Nasir (S-1):
 |---|---|---|---|
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
-| S-10 | Run the latest game release on bmac-core with OpenGL ES 3.1 (ADR-010) | core | in_progress |
+| S-10 | Run the latest game release on bmac-core with OpenGL ES 3.1 (ADR-010) | core | done |
 | S-9 | Find what makes the game call this Mac an unsupported device (ADR-009) | core | done |
 | S-8 | Launch a downloaded game from the terminal with bmac-core (ADR-001) | core | done |
 | S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |

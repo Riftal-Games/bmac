@@ -3,7 +3,7 @@ id: S-10
 title: Run the latest game release on bmac-core with OpenGL ES 3.1 (ADR-010)
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [S-8, S-9]
 e2e: false
 paths:
@@ -50,3 +50,11 @@ what bmac must change to support it, as tasks.
 
 ## Log
 - 2026-12-18 Nasir (voice): focus on supporting the latest releases; don't worry about old versions.
+- 2026-12-18 core-builder (Fable 5.2): 1.26.71.1 downloaded with the CLI after Nasir signed in again (T-028's single
+  Keychain item; the old per-key items are stale), 1065.0 MB, manifest kept. mvk-angle loads (MoltenVK 1.4.1).
+  The game never starts: a linker page-rounding bug (fixed in scratch) and Google Play's PairIP protection on
+  libPlayFabMultiplayer/libmaesdk/libminecraftpe. Upstream's mcpelauncher-updates (MIT, read and built from source
+  only) covers up to 1.26.45 and works by swapping in unprotected libraries; its validation step uses the Google
+  token and accepts Play's terms. No ES 3.1 line, no screenshots: acceptance 2 and 3 not met (negative result).
+- 2026-12-18 merged as 0fcf2ce via task-finish (full gate PASS on the second run; the first stalled on a covered
+  window). ADR-010 proposed; route choice waits on Nasir.
