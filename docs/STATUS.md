@@ -1,9 +1,9 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-037 (804ff54)
+Last merged: S-8 (0fc1ae8): 1.21.72.01 runs on bmac-core
 In progress: M3b (concept A UI): T-038; S-9 (device support notice)
 Next: S-1, which waits on Nasir
-Next after M3a: S-8 (first game launch with bmac-core), now unblocked
+Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
 - bmac-core: decided 2026-12-17, the agent runs the fork (upstream mcpelauncher-manifest `ng` plus small patches).
@@ -16,7 +16,7 @@ Waiting on Nasir (S-1):
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-9 | Find what makes the game call this Mac an unsupported device (ADR-009) | core | in_progress |
-| S-8 | Launch a downloaded game from the terminal with bmac-core (ADR-001) | core | in_progress |
+| S-8 | Launch a downloaded game from the terminal with bmac-core (ADR-001) | core | done |
 | S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |
 | S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | done (ADR-003 proposed, 3 questions for Nasir) |
 | S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | done (ADR-004 accepted) |
