@@ -36,3 +36,4 @@ No product code: build in a scratch clone outside the repo.
 - No screenshot unless Nasir grants Screen Recording or takes one himself; log lines are the evidence.
 
 ## Log
+- 2026-12-18 Nasir: the agent may take the launch screenshot itself with Deskward (one screenshot of the game window, approved by Nasir on the Deskward panel). Use `BMAC_GAME_DIR="$HOME/Library/Application Support/bmac/versions/1.21.72.01"` for the launch; don't read or edit .env.local. Note: that folder's `assets/` holds a nested `assets/` (from split_install_pack); check what the client expects.
