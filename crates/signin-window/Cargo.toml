@@ -15,7 +15,10 @@ wry.workspace = true
 tao.workspace = true
 muda.workspace = true
 # `stdio` points the process's own stdout and stderr at /dev/null, so nothing but the result reaches the client.
-# `pipe` gives the platform's PIPE_BUF.
+rustix = { workspace = true, features = ["stdio"] }
+
+[dev-dependencies]
+# `pipe` gives the tests a real pipe to deliver the result through.
 rustix = { workspace = true, features = ["stdio", "pipe"] }
 
 [lints]

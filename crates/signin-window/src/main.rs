@@ -8,10 +8,14 @@ use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use muda::{Menu, PredefinedMenuItem, Submenu};
-use signin_window::{EXIT_ERROR, EndPrefix, EndUrl, Outcome, finish, parse_args};
+use signin_window::{
+    ACTIVATION_POLICY, APP_MENU, EDIT_MENU, EXIT_ERROR, EndPrefix, EndUrl, MenuItem, Outcome,
+    finish, parse_args,
+};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::macos::EventLoopExtMacOS;
 use tao::window::{Window, WindowBuilder};
 use wry::{NewWindowResponse, WebView, WebViewBuilder};
 
@@ -66,7 +70,8 @@ fn main() {
         }
     };
 
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    event_loop.set_activation_policy(ACTIVATION_POLICY);
     let window = match WindowBuilder::new()
         .with_title("Sign in")
         .with_inner_size(LogicalSize::new(500.0, 700.0))
@@ -119,8 +124,8 @@ fn main() {
                 window.set_always_on_top(false);
                 None
             }
-            // Quitting from the Dock ends the process without a close event, and AppKit would exit 0 with no
-            // output, which the client reads as a silent empty result.
+            // A quit that is not a window close ends the process without a close event, and AppKit would exit 0
+            // with no output, which the client reads as a silent empty result.
             Event::LoopDestroyed => std::process::exit(
                 exit_code
                     .unwrap_or_else(|| finish(Outcome::Closed, &mut io::sink(), &mut pipes.stderr)),
@@ -171,34 +176,30 @@ fn build_webview(
         .build(window)
 }
 
-/// Cut, copy, paste and select all reach WKWebView only through menu key equivalents. There is deliberately no
-/// Quit item: quitting is the same as closing the window.
+/// The window's menu bar, from [`APP_MENU`] and [`EDIT_MENU`]. An accessory app does not show it, but its key
+/// equivalents still reach the window.
 fn edit_menu() -> Menu {
     let menu = Menu::new();
-    let app = Submenu::with_items(
-        "Sign in",
-        true,
-        &[
-            &PredefinedMenuItem::hide(None),
-            &PredefinedMenuItem::close_window(None),
-        ],
-    );
-    let edit = Submenu::with_items(
-        "Edit",
-        true,
-        &[
-            &PredefinedMenuItem::undo(None),
-            &PredefinedMenuItem::redo(None),
-            &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::cut(None),
-            &PredefinedMenuItem::copy(None),
-            &PredefinedMenuItem::paste(None),
-            &PredefinedMenuItem::select_all(None),
-        ],
-    );
-    for submenu in [app, edit].into_iter().flatten() {
-        let _ = menu.append(&submenu);
+    for (title, items) in [("Sign in", APP_MENU), ("Edit", EDIT_MENU)] {
+        let items: Vec<PredefinedMenuItem> = items.iter().map(|&item| predefined(item)).collect();
+        let refs: Vec<&dyn muda::IsMenuItem> = items.iter().map(|item| item as _).collect();
+        if let Ok(submenu) = Submenu::with_items(title, true, &refs) {
+            let _ = menu.append(&submenu);
+        }
     }
     menu.init_for_nsapp();
     menu
+}
+
+fn predefined(item: MenuItem) -> PredefinedMenuItem {
+    match item {
+        MenuItem::CloseWindow => PredefinedMenuItem::close_window(None),
+        MenuItem::Undo => PredefinedMenuItem::undo(None),
+        MenuItem::Redo => PredefinedMenuItem::redo(None),
+        MenuItem::Separator => PredefinedMenuItem::separator(),
+        MenuItem::Cut => PredefinedMenuItem::cut(None),
+        MenuItem::Copy => PredefinedMenuItem::copy(None),
+        MenuItem::Paste => PredefinedMenuItem::paste(None),
+        MenuItem::SelectAll => PredefinedMenuItem::select_all(None),
+    }
 }

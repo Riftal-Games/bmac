@@ -12,11 +12,48 @@ use std::io::Write;
 /// The client reads the helper's stdout with a single `read` into a buffer of this size.
 pub const CLIENT_READ_LIMIT: usize = 1024;
 
-/// The longest line written to stdout. The client is already blocked in its one `read` when the line goes out, so
-/// a read that returned only part of it would hand XAL a cut URL. POSIX makes pipe writes of at most `PIPE_BUF`
-/// bytes atomic, so all of the line arrives together; a longer one could arrive in pieces.
-pub const STDOUT_LINE_LIMIT: usize = rustix::pipe::PIPE_BUF;
+/// The longest line written to stdout, URL and newline: all the client's one `read` can take. Microsoft's result
+/// runs past 512 bytes, so `PIPE_BUF` is too small a limit. The helper is the pipe's only writer and the pipe is
+/// empty when the line goes out in one `write`; a macOS pipe buffer holds far more than 1024 bytes, so the kernel
+/// takes the whole line at once. The risk left is the client's single `read`, which could return part of the line;
+/// bmac-core replaces it with a read to end of file in T-053.
+pub const STDOUT_LINE_LIMIT: usize = CLIENT_READ_LIMIT;
 const _: () = assert!(STDOUT_LINE_LIMIT <= CLIENT_READ_LIMIT);
+
+/// How the window's process presents itself to macOS. A regular app that becomes active while a full-screen game
+/// is in front makes macOS switch to another Space, and the window opens there, out of sight. An accessory app has
+/// no Dock icon or menu bar of its own, and its window opens on the Space in front, over the game.
+pub const ACTIVATION_POLICY: tao::platform::macos::ActivationPolicy =
+    tao::platform::macos::ActivationPolicy::Accessory;
+
+/// An item of the window's menu, built from muda's predefined items. There is no Hide: an accessory app has no Dock
+/// icon or Cmd+Tab entry to bring a hidden window back, and the game would wait on it until the timeout. There is
+/// no Quit either: quitting is the same as closing the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuItem {
+    CloseWindow,
+    Undo,
+    Redo,
+    Separator,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+}
+
+/// The first menu, titled "Sign in".
+pub const APP_MENU: &[MenuItem] = &[MenuItem::CloseWindow];
+
+/// The Edit menu. Cut, copy, paste and select all reach WKWebView only through menu key equivalents.
+pub const EDIT_MENU: &[MenuItem] = &[
+    MenuItem::Undo,
+    MenuItem::Redo,
+    MenuItem::Separator,
+    MenuItem::Cut,
+    MenuItem::Copy,
+    MenuItem::Paste,
+    MenuItem::SelectAll,
+];
 
 /// The end URL was written to stdout.
 pub const EXIT_SIGNED_IN: i32 = 0;
@@ -317,12 +354,66 @@ mod tests {
     }
 
     #[test]
-    fn the_stdout_line_limit_is_the_macos_pipe_buf() {
-        assert_eq!(STDOUT_LINE_LIMIT, 512);
+    fn the_window_runs_as_an_accessory_app_so_it_opens_on_a_full_screen_games_space() {
+        assert_eq!(
+            ACTIVATION_POLICY,
+            tao::platform::macos::ActivationPolicy::Accessory
+        );
     }
 
     #[test]
-    fn a_line_longer_than_an_atomic_pipe_write_is_an_error() {
+    fn the_menu_has_no_hide_item_since_an_accessory_app_cannot_be_unhidden() {
+        assert_eq!(APP_MENU, [MenuItem::CloseWindow]);
+    }
+
+    #[test]
+    fn the_stdout_line_limit_is_the_clients_single_read() {
+        assert_eq!(STDOUT_LINE_LIMIT, 1024);
+        assert_eq!(STDOUT_LINE_LIMIT, CLIENT_READ_LIMIT);
+    }
+
+    /// Pads the prefix to a URL whose line, newline included, is `line_len` bytes.
+    fn url_of_line_len(line_len: usize) -> String {
+        format!("{PREFIX}{}", "a".repeat(line_len - 1 - PREFIX.len()))
+    }
+
+    #[test]
+    fn a_line_of_up_to_1024_bytes_is_written_whole() {
+        for line_len in [513, 1024] {
+            let url = url_of_line_len(line_len);
+            let (reader, writer) = rustix::pipe::pipe().unwrap();
+            let mut writer = std::fs::File::from(writer);
+            let mut err = Vec::new();
+
+            let code = finish(
+                Outcome::SignedIn(prefix().end_url(&url).unwrap()),
+                &mut writer,
+                &mut err,
+            );
+            drop(writer);
+
+            assert_eq!(code, EXIT_SIGNED_IN, "{}", String::from_utf8_lossy(&err));
+            let mut buf = [0u8; CLIENT_READ_LIMIT];
+            let read = rustix::io::read(&reader, &mut buf).unwrap();
+            assert!(
+                buf[..read] == *format!("{url}\n").as_bytes(),
+                "line of {line_len} bytes"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_longer_than_the_clients_read_is_an_error() {
+        let (code, out, err) = run(Outcome::SignedIn(
+            prefix().end_url(&url_of_line_len(1025)).unwrap(),
+        ));
+        assert_eq!(code, EXIT_ERROR);
+        assert!(out.0.is_empty());
+        assert!(!err.contains(PREFIX), "{err}");
+    }
+
+    #[test]
+    fn a_line_longer_than_the_limit_is_an_error() {
         let long = format!("{PREFIX}{}", "a".repeat(STDOUT_LINE_LIMIT - PREFIX.len()));
         let (code, out, err) = run(Outcome::SignedIn(prefix().end_url(&long).unwrap()));
         assert_eq!(code, EXIT_ERROR);

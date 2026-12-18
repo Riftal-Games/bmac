@@ -5,8 +5,10 @@
 //! [`ensure`] keeps `<data dir>/game-app.noindex/bmac.app` with bmac's name and icon, and its
 //! `Contents/MacOS/bmac` is a symbolic link to the client.
 //!
-//! The client resolves its own path with `realpath` before it looks for `../Frameworks/mvk-angle` and its data
-//! files, so through a link its libraries stay where the engine build put them and nothing is copied.
+//! The client resolves its own path with `realpath` before it looks for `../Frameworks/mvk-angle`, its data files
+//! and the sign-in helper, so through a link its libraries stay where the engine build put them and nothing is
+//! copied. For the same reason the helper belongs beside the real client, not in the bundle, and [`ensure`] refuses
+//! a client that has none there.
 //!
 //! Start [`GameBundle::executable`] directly. `/usr/bin/open` goes through a protected binary, which drops the
 //! `DYLD_*` variables the client may need.
@@ -40,6 +42,11 @@ pub const BUNDLE_ID: &str = "games.riftal.bmac.game";
 
 const ICON_FILE: &str = "bmac.icns";
 
+/// The program the client starts for the Microsoft sign-in page, built from `crates/signin-window`. Engine builds
+/// are configured with `XAL_WEBVIEW_QT_PATH=.`, so the client looks for it first in the folder of its own resolved
+/// path, then on `PATH` (docs/upstream/xbox-sign-in.md).
+pub const SIGN_IN_HELPER: &str = "mcpelauncher-webview";
+
 /// bmac's icon, the one the launcher app ships with.
 pub const ICON: &[u8] = include_bytes!("../../../../src-tauri/icons/icon.icns");
 
@@ -52,6 +59,7 @@ pub fn bundle_dir(data_dir: &Path) -> PathBuf {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameBundle {
     app: PathBuf,
+    sign_in_helper: PathBuf,
     refreshed: bool,
 }
 
@@ -64,6 +72,11 @@ impl GameBundle {
     /// The file to start: `Contents/MacOS/bmac`, the link to the client.
     pub fn executable(&self) -> PathBuf {
         self.app.join("Contents/MacOS").join(EXECUTABLE)
+    }
+
+    /// The sign-in helper the client finds, beside the real client binary.
+    pub fn sign_in_helper(&self) -> &Path {
+        &self.sign_in_helper
     }
 
     /// Whether [`ensure`] wrote anything.
@@ -93,10 +106,12 @@ impl Part {
 
 /// Builds the bundle for the engine build whose client binary is `client`, or refreshes the parts that are out of
 /// date: the link when the client path changed, the icon when `icon` differs, `Info.plist` when its text differs.
+/// The client must have [`SIGN_IN_HELPER`] beside it, or nothing is written.
 /// A bundle that is already up to date is left untouched. Each part is written to a temporary name and renamed
 /// into place, so a game already running from the bundle never sees a half-written file.
 pub fn ensure(data_dir: &Path, client: &Path, icon: &[u8]) -> Result<GameBundle, GameBundleError> {
     let client = check_client(client)?;
+    let sign_in_helper = check_sign_in_helper(&client)?;
     let app = bundle_dir(data_dir);
     let plist = info_plist(crate::app_version());
     let stale = stale_parts(&app, &client, plist.as_bytes(), icon);
@@ -111,6 +126,7 @@ pub fn ensure(data_dir: &Path, client: &Path, icon: &[u8]) -> Result<GameBundle,
     }
     Ok(GameBundle {
         app,
+        sign_in_helper,
         refreshed: !stale.is_empty(),
     })
 }
@@ -193,6 +209,23 @@ fn check_client(client: &Path) -> Result<PathBuf, GameBundleError> {
     Ok(resolved)
 }
 
+/// The sign-in helper beside the resolved `client`, after checking it is an executable file. Without it the game's
+/// "Sign in" fails with a bare error code, so a missing helper is caught here rather than in the game.
+fn check_sign_in_helper(client: &Path) -> Result<PathBuf, GameBundleError> {
+    let helper = client.with_file_name(SIGN_IN_HELPER);
+    let metadata = fs::metadata(&helper).map_err(|source| match source.kind() {
+        io::ErrorKind::NotFound => GameBundleError::SignInHelperMissing(helper.clone()),
+        _ => GameBundleError::SignInHelperUnreadable {
+            path: helper.clone(),
+            source,
+        },
+    })?;
+    if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+        return Err(GameBundleError::SignInHelperNotExecutable(helper));
+    }
+    Ok(helper)
+}
+
 /// Numbers the temporary files of one process, so two threads writing the same part never share one.
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -223,8 +256,21 @@ pub enum GameBundleError {
     ClientNotFound(PathBuf),
     ClientNotAFile(PathBuf),
     ClientNotExecutable(PathBuf),
-    ClientUnreadable { path: PathBuf, source: io::Error },
-    Write { path: PathBuf, source: io::Error },
+    ClientUnreadable {
+        path: PathBuf,
+        source: io::Error,
+    },
+    /// No sign-in helper beside the client; the path is where it belongs.
+    SignInHelperMissing(PathBuf),
+    SignInHelperNotExecutable(PathBuf),
+    SignInHelperUnreadable {
+        path: PathBuf,
+        source: io::Error,
+    },
+    Write {
+        path: PathBuf,
+        source: io::Error,
+    },
 }
 
 impl fmt::Display for GameBundleError {
@@ -244,6 +290,21 @@ impl fmt::Display for GameBundleError {
                     path.display()
                 )
             }
+            Self::SignInHelperMissing(path) => write!(
+                f,
+                "no sign-in window at {}; scripts/fetch-core.sh puts it beside the game client",
+                path.display()
+            ),
+            Self::SignInHelperNotExecutable(path) => write!(
+                f,
+                "the sign-in window {} is not an executable file",
+                path.display()
+            ),
+            Self::SignInHelperUnreadable { path, source } => write!(
+                f,
+                "could not read the sign-in window {}: {source}",
+                path.display()
+            ),
             Self::Write { path, source } => {
                 write!(f, "could not write {}: {source}", path.display())
             }
@@ -254,7 +315,9 @@ impl fmt::Display for GameBundleError {
 impl std::error::Error for GameBundleError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::ClientUnreadable { source, .. } | Self::Write { source, .. } => Some(source),
+            Self::ClientUnreadable { source, .. }
+            | Self::SignInHelperUnreadable { source, .. }
+            | Self::Write { source, .. } => Some(source),
             _ => None,
         }
     }

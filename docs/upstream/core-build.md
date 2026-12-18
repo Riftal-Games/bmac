@@ -71,6 +71,27 @@ Output: `$BUILD/mcpelauncher-client/mcpelauncher-client`, Mach-O arm64. It links
 run from the build folder finds `libc.so`, `liblog.so` and the other launcher data files in the source tree's
 `mcpelauncher-mac-bin` (client-cli.md, "Launcher data files").
 
+## Install layout
+
+`scripts/fetch-core.sh` prints the cache folder for the pinned commit,
+`${BMAC_CORE_CACHE:-~/Library/Caches/bmac/core}/<commit>`. There is no separate install step; the build folder is
+the install:
+
+```text
+<commit>/
+  .built                          written once the engine build finished
+  src/                            bmac-core and its submodules
+  build/
+    mcpelauncher-client/
+      mcpelauncher-client         the client
+      mcpelauncher-webview        bmac's sign-in window, from crates/signin-window
+    Frameworks/mvk-angle/         looked for by the client for game 1.26.10+; not fetched by the script (ADR-001)
+```
+
+The engine is built once per commit. The sign-in window is built from the launcher workspace on every run, also on
+a cache hit, and copied in only when it differs (xbox-sign-in.md, "bmac's helper"). `bmac game-bundle --client
+<cache>/build/mcpelauncher-client/mcpelauncher-client` refuses a client that has no `mcpelauncher-webview` beside it.
+
 ## ANGLE
 
 The client opens its window through the GLFW fork, which loads EGL with `dlopen("libEGL.dylib")`, a bare name

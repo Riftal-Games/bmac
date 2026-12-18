@@ -15,17 +15,29 @@ fn scratch(test: &str) -> PathBuf {
     fs::canonicalize(dir).unwrap()
 }
 
-/// An engine build laid out as the client expects: `bin/<client>` beside `Frameworks/mvk-angle/`. The client is a
-/// script that prints the folder its resolved path's `../Frameworks/mvk-angle` names and one environment variable.
+/// An engine build laid out as the client expects: `bin/<client>` and the sign-in helper beside
+/// `Frameworks/mvk-angle/`. The client is a script that resolves its own path as the real client does
+/// (`_NSGetExecutablePath` then `realpath`) and prints the sign-in helper it would run, the folder its
+/// `../Frameworks/mvk-angle` names, and one environment variable.
 fn engine_build(root: &Path, name: &str) -> PathBuf {
+    let client = engine_build_without_helper(root, name);
+    let helper = client.with_file_name(SIGN_IN_HELPER);
+    fs::write(&helper, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+    client
+}
+
+fn engine_build_without_helper(root: &Path, name: &str) -> PathBuf {
     let build = root.join(name);
     fs::create_dir_all(build.join("bin")).unwrap();
     fs::create_dir_all(build.join("Frameworks/mvk-angle")).unwrap();
     let client = build.join("bin/mcpelauncher-client");
     fs::write(
         &client,
-        "#!/bin/sh\nself=$(realpath \"$0\")\n\
-         cd \"$(dirname \"$self\")/../Frameworks/mvk-angle\" && pwd -P\n\
+        "#!/bin/sh\nself=$(realpath \"$0\")\nhere=$(dirname \"$self\")\n\
+         if [ -x \"$here/mcpelauncher-webview\" ]; then echo \"$here/mcpelauncher-webview\"; \
+         else echo 'mcpelauncher-webview not found'; fi\n\
+         cd \"$here/../Frameworks/mvk-angle\" && pwd -P\n\
          echo \"$XDG_DATA_HOME\"\n",
     )
     .unwrap();
@@ -128,11 +140,78 @@ fn the_client_started_through_the_bundle_keeps_its_libraries_and_environment() {
         .unwrap();
 
     assert!(output.status.success());
+    let helper = root.join("engine/bin/mcpelauncher-webview");
     let frameworks = root.join("engine/Frameworks/mvk-angle");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        format!("{}\n/xdg-data-for-test\n", frameworks.display())
+        format!(
+            "{}\n{}\n/xdg-data-for-test\n",
+            helper.display(),
+            frameworks.display()
+        )
     );
+    assert_eq!(bundle.sign_in_helper(), helper);
+}
+
+#[test]
+fn the_sign_in_helper_is_found_beside_the_real_client_not_beside_the_link() {
+    let root = scratch("helper-beside-client");
+    let client = engine_build(&root, "engine");
+    let alias_dir = root.join("links");
+    fs::create_dir_all(&alias_dir).unwrap();
+    let alias = alias_dir.join("mcpelauncher-client");
+    symlink(&client, &alias).unwrap();
+
+    let bundle = ensure(&root.join("data"), &alias, ICON).unwrap();
+
+    assert_eq!(
+        bundle.sign_in_helper(),
+        client.with_file_name(SIGN_IN_HELPER)
+    );
+    assert!(!bundle.executable().with_file_name(SIGN_IN_HELPER).exists());
+}
+
+#[test]
+fn a_client_without_the_sign_in_helper_beside_it_is_an_error_and_writes_nothing() {
+    let root = scratch("no-helper");
+    let data = root.join("data");
+    let client = engine_build_without_helper(&root, "engine");
+    let expected = client.with_file_name(SIGN_IN_HELPER);
+
+    let error = ensure(&data, &client, ICON).unwrap_err();
+
+    match &error {
+        GameBundleError::SignInHelperMissing(path) => assert_eq!(path, &expected),
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        error.to_string().contains("mcpelauncher-webview"),
+        "{error}"
+    );
+    assert!(!data.exists());
+}
+
+#[test]
+fn a_sign_in_helper_that_is_not_an_executable_file_is_an_error() {
+    let root = scratch("bad-helper");
+    let data = root.join("data");
+    let client = engine_build_without_helper(&root, "engine");
+    let helper = client.with_file_name(SIGN_IN_HELPER);
+
+    fs::write(&helper, b"").unwrap();
+    assert!(matches!(
+        ensure(&data, &client, ICON),
+        Err(GameBundleError::SignInHelperNotExecutable(path)) if path == helper
+    ));
+
+    fs::remove_file(&helper).unwrap();
+    fs::create_dir_all(&helper).unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(matches!(
+        ensure(&data, &client, ICON),
+        Err(GameBundleError::SignInHelperNotExecutable(path)) if path == helper
+    ));
+    assert!(!data.exists());
 }
 
 #[test]

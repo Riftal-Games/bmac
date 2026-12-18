@@ -178,6 +178,54 @@ are always rejected ... with http code 403". [mb] `.github/workflows/main.yml:89
 - The fork's agent socket (`--agent-socket`) has no sign-in commands: `src/agent_server.cpp` has no match for
   `xal`, `login`, `signin`, `xbox` or `webview`. [bcli] `src/agent_server.cpp`
 
+## bmac's helper (T-052, T-054)
+
+bmac ships its own `mcpelauncher-webview`, built from `crates/signin-window` (ADR-003 option A). Its argv and exit
+status are in T-052. It writes the result line in one `write` of at most 1024 bytes, the client's single read
+(T-054). T-052's cap of `PIPE_BUF` (512 bytes) failed on a real Microsoft result. The helper is the pipe's only
+writer and the pipe is empty, so the kernel takes the whole line; what can still cut it is the client's single
+`read`, which bmac-core replaces with a read to end of file in T-053.
+
+### Where it sits
+
+- Beside the real client binary: `build/mcpelauncher-client/mcpelauncher-webview` in the engine install
+  (core-build.md, "Install layout").
+- bmac-core is configured with `XAL_WEBVIEW_QT_PATH=.`, so the client looks in its own folder before `PATH`. That
+  folder comes from `_NSGetExecutablePath` followed by `realpath`. [fu] `src/EnvPathUtil.cpp:14-35`
+- The game runs from the helper bundle `bmac.app` (T-049), whose `Contents/MacOS/bmac` is a symbolic link to the
+  client. Because of the `realpath`, a client started through that link looks beside the real binary, not in
+  `Contents/MacOS/`. Nothing is put in the bundle.
+- `launcher-core`'s `gamebundle::ensure` (`bmac game-bundle`) refuses a client with no executable
+  `mcpelauncher-webview` beside it, and writes nothing. Without the helper, the game's "Sign in" fails with
+  "Llama (0x80070057)" and the client logs "mcpelauncher-webview not found".
+
+### How it gets there
+
+`scripts/fetch-core.sh` runs `cargo build --release -p signin-window` on every run, including a cache hit, and
+copies the binary beside the client if it differs. The copy goes to a temporary name and is renamed into place,
+so a game already running from that install keeps a whole file. The engine cache is shared between launcher
+worktrees, so it holds the helper of whichever worktree ran the script last.
+
+### Live checks
+
+On 1.26.71.1, started through the helper bundle.
+
+- Cancel: pass, windowed and full screen. "Sign in now" opened the window; Cmd+W closed it, and the game showed
+  "Failed to login … Llama (0x80070057)" with OK. No hang, and no helper left running. In full screen the client
+  logged exit status 1, "sign-in window closed".
+- Full screen: pass on the game. The first try failed: with the game in macOS full screen, the helper became the
+  active app, macOS switched to the desktop Space, and the window was on no visible Space. A regular app that is
+  activated while another app's full-screen window is in front makes macOS switch Spaces. The helper therefore
+  runs as an accessory app (`ACTIVATION_POLICY` in `crates/signin-window`): no Dock icon or menu bar of its own,
+  and its window opens on the Space in front. With that change, "Sign In" in the full-screen game opened the window
+  in front of the game on its Space, through to Microsoft's email page.
+- Paste: not tried, so as not to overwrite the clipboard. Cmd+W works in accessory mode, so the menu's key
+  equivalents reach the window, and the Edit menu's are expected to as well.
+- Passkeys: not tried.
+- 512-byte cap: failed. A real result did not fit, and the helper exited 2 ("sign-in result is too long to deliver
+  in one piece").
+- 1024-byte limit: pass on a real sign-in (2026-12-19).
+
 ## Mechanism 2: MSA daemon (game 1.16.1x and older)
 
 Recorded for completeness; it does not apply to any version upstream supports on macOS arm64.
