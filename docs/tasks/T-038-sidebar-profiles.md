@@ -7,6 +7,8 @@ status: in_progress
 depends_on: [T-034, T-037]
 e2e: true
 paths:
+  - ui/src/versions/Download.test.tsx
+  - ui/src/google/PlayTerms.test.tsx
   - ui/src/library/**
   - ui/src/App.test.tsx
   - e2e/specs/google-download.e2e.ts
@@ -41,3 +43,4 @@ Selecting a profile in the sidebar fills the main pane with that profile's heade
   installed.
 
 ## Log
+- 2026-12-18 ui-builder stopped: the app now opens on the first profile, so Download.test.tsx and PlayTerms.test.tsx (which expect Get the game at start, and whose fake backend throws on profiles_list/versions_installed) fail. Main session added both to paths: fake backend answers [] for the two, tests open Get the game first. No app-code change for them.
