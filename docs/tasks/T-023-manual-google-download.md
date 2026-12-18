@@ -54,3 +54,4 @@ then records what Nasir reports. This is the only task in M3a that contacts Goog
   open point: Google accepted the WKWebView window). Google asked for terms: plain text, one sentence with a link,
   shown complete. Accept succeeded, but the download failed with terms_not_accepted and the terms screen reopened,
   in a loop. Paused for T-027.
+- 2026-12-18 main session: T-027 merged (f73ad37); resumed.
