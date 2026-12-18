@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: T-027 (f73ad37)
-In progress: T-023 (waiting on Nasir: docs/manual/M3a-google-download.md), T-028
+In progress: T-023 (waiting on Nasir: docs/manual/M3a-google-download.md), T-028, UI redesign concepts (for Nasir to pick)
 Next: S-1, which waits on Nasir
 Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
 Waiting on Nasir (S-1):
@@ -60,8 +60,8 @@ blocks the window at T-023, stop and ask.
 | T-023 | Record Nasir's manual Google Play download check | docs | in_progress |
 | T-027 | Remember the terms the user accepted, so Google's repeated terms don't block downloads | backend | done |
 | T-028 | Keep the Google account in one Keychain item, so macOS asks at most once | backend | in_progress |
-| T-029 | Show one overall download bar and the current file, with the file list behind Details | ui | todo |
-| T-030 | Move the Google account into a corner avatar menu and cut screen text to what the user acts on | ui | todo |
+| T-029 | Show one overall download bar and the current file, with the file list behind Details | ui | blocked (redesign) |
+| T-030 | Move the Google account into a corner avatar menu and cut screen text to what the user acts on | ui | blocked (redesign) |
 | T-024 | Sign dev builds with a local identity when one is configured | infra | done |
 | T-025 | Run the release-only tests in the full gate | infra | done |
 | T-026 | Move the shown-terms check and the version lookup into launcher-core | backend | done |
