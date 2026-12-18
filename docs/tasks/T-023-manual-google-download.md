@@ -3,7 +3,7 @@ id: T-023
 title: Record Nasir's manual Google Play download check
 milestone: M3a
 area: docs
-status: in_progress
+status: done
 depends_on: [T-022]
 e2e: false
 paths:
@@ -18,14 +18,14 @@ then records what Nasir reports. This is the only task in M3a that contacts Goog
 
 ## Acceptance
 (Checks 1 to 4 are performed by Nasir; the agent pastes what he reports, with personal paths replaced by `<data dir>`.)
-- [ ] 1. In `just dev`, "Sign in with Google" opens Google's page; after Nasir signs in, the app shows "signed in"
+- [x] 1. In `just dev`, "Sign in with Google" opens Google's page; after Nasir signs in, the app shows "signed in"
       and the sign-in window closes by itself. ADR-007's open point (WKWebView accepted by Google or not) is answered
-- [ ] 2. Whether Google asked for terms acceptance is recorded; if it did, Nasir clicked Accept himself
-- [ ] 3. The download finishes; `ls "<data dir>/versions/<name>/lib/arm64-v8a/libminecraftpe.so"
+- [x] 2. Whether Google asked for terms acceptance is recorded; if it did, Nasir clicked Accept himself
+- [x] 3. The download finishes; `ls "<data dir>/versions/<name>/lib/arm64-v8a/libminecraftpe.so"
       "<data dir>/versions/<name>/AndroidManifest.xml"` and `ls "<data dir>/versions/<name>/assets" | head -5` are pasted
-- [ ] 4. `security find-generic-password -s <bmac google service>` (no `-w`) finds the item; the app's terminal output
+- [x] 4. `security find-generic-password -s <bmac google service>` (no `-w`) finds the item; the app's terminal output
       for the session has no token: `grep -cE 'oauth_token=|aas_et/|ya29\.' <saved output>` prints 0
-- [ ] 5. `docs/upstream/google-play.md` records what Play returned, without values: base and split count, whether
+- [x] 5. `docs/upstream/google-play.md` records what Play returned, without values: base and split count, whether
       sizes matched, what `signature` decoded to (length and kind) and whether the hash check ran and passed
 
 ## Out of scope
@@ -55,3 +55,24 @@ then records what Nasir reports. This is the only task in M3a that contacts Goog
   shown complete. Accept succeeded, but the download failed with terms_not_accepted and the terms screen reopened,
   in a loop. Paused for T-027.
 - 2026-12-18 main session: T-027 merged (f73ad37); resumed.
+- 2026-12-18 second run, after T-027 and with dev builds signed (`BMAC_SIGN_IDENTITY`, T-024): Keychain prompts came
+  once per stored item from the unsigned builds' items (about ten identical prompts); Nasir deleted bmac's items and
+  signed in again, after which the signed app created its own items (T-028 folds them into one item). Accepted the
+  terms once; the download finished.
+- Play returned a base APK and 11 splits: `split_config.arm64_v8a` (75 MB), eight language splits (17-41 KB),
+  `split_config.xxhdpi` (95 KB) and `split_install_pack` (677 MB). Every file reached its expected size (the UI
+  showed each total). The digest check ran in launcher-core for files with a Play digest; which kind each file had
+  was not logged.
+- Checks run by the main session afterwards (paths shortened):
+  ```
+  <data dir>/versions/1.21.72.01/AndroidManifest.xml
+  <data dir>/versions/1.21.72.01/lib/arm64-v8a/libminecraftpe.so
+  assets: assets, braze-html-in-app-message-bridge.js, com_android_billingclient_heterodyne_info,
+          com_android_billingclient_registration_info.binarypb, dexopt
+  du -sh: 948M; <data dir>/downloads/ empty (APKs deleted after extraction)
+  grep -cE 'oauth_token=|aas_et/|ya29\.' <dev log>: 0
+  security find-generic-password -s games.riftal.bmac.google: exit 0
+  ```
+- For S-8: `versions/1.21.72.01/assets/` holds a nested `assets/` folder (from `split_install_pack`?); check the
+  layout bmac-core expects before the first launch.
+- UI feedback from this run became T-029/T-030 (on hold) and the whole-UI redesign.

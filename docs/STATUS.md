@@ -1,9 +1,9 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-027 (f73ad37)
-In progress: T-023 (waiting on Nasir: docs/manual/M3a-google-download.md), T-028, UI redesign concepts (for Nasir to pick)
+Last merged: T-027 (f73ad37); T-023 done: first real download of 1.21.72.01
+In progress: T-028 (merging), UI redesign concepts (for Nasir to pick)
 Next: S-1, which waits on Nasir
-Blocked: S-8 (first game launch) on T-023, Nasir's download through bmac
+Next after M3a: S-8 (first game launch with bmac-core), now unblocked
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
 - bmac-core: decided 2026-12-17, the agent runs the fork (upstream mcpelauncher-manifest `ng` plus small patches).
@@ -57,7 +57,7 @@ blocks the window at T-023, stop and ask.
 | T-020 | Ask the user to accept Google Play's terms with an explicit click | ui | done |
 | T-021 | Download a listed game version with progress | ui | done |
 | T-022 | Test sign-in, terms and download end to end against a local mock Google | infra | done |
-| T-023 | Record Nasir's manual Google Play download check | docs | in_progress |
+| T-023 | Record Nasir's manual Google Play download check | docs | done |
 | T-027 | Remember the terms the user accepted, so Google's repeated terms don't block downloads | backend | done |
 | T-028 | Keep the Google account in one Keychain item, so macOS asks at most once | backend | in_progress |
 | T-029 | Show one overall download bar and the current file, with the file list behind Details | ui | blocked (redesign) |
