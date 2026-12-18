@@ -3,7 +3,7 @@ id: S-12
 title: Load 1.26.71.1's own protected libraries and reach a loaded world (ADR-012)
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [S-11]
 e2e: false
 paths:
@@ -41,3 +41,8 @@ another release, and reach a loaded world.
 
 ## Log
 - 2026-12-18 Nasir: the latest release is the top priority; do what it takes within the rules above.
+- 2026-12-18 core-builder (Fable 5.2): PairIP's ExecuteProgram runs for the game's own libmaesdk/PlayFab but writes
+  none of the withheld imports (188/134); it needs PairIP's managed-runtime start-up (an Android runtime) and then
+  its device/APK integrity gate, which can't be met on a Mac without defeating it. Stopped per the rules. Real
+  HWCAP values and libpairipcore's JNI_OnLoad recorded as faithful core follow-ups; S-11's substitutes still needed.
+- 2026-12-18 merged as 2f1052f via task-finish (full gate PASS).

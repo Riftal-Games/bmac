@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: S-11 (4bfba68): 1.26.71.1 reaches its start screen at OpenGL ES 3.1
-In progress: S-12 (1.26.71.1 own libraries, loaded world). M3b paused at T-040.
+Last merged: S-12 (2f1052f): own PairIP libraries need an Android runtime; substitutes stay
+In progress: S-13 (libmaesdk substitute, loaded world on 1.26.71.1). M3b paused at T-040.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -15,7 +15,8 @@ Waiting on Nasir (S-1):
 |---|---|---|---|
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
-| S-12 | Load 1.26.71.1's own protected libraries and reach a loaded world (ADR-012) | core | in_progress |
+| S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |
+| S-12 | Load 1.26.71.1's own protected libraries and reach a loaded world (ADR-012) | core | done |
 | S-11 | Get 1.26.71.1 to the main menu on bmac-core (ADR-010 options C, then D) | core | done |
 | S-10 | Run the latest game release on bmac-core with OpenGL ES 3.1 (ADR-010) | core | done |
 | S-9 | Find what makes the game call this Mac an unsupported device (ADR-009) | core | done |
