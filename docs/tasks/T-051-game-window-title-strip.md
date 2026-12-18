@@ -25,6 +25,13 @@ because both change bmac-core's patches.
 - [ ] Deskward screenshot of a running game with the title set and no strip (main session takes it).
 - [ ] `scripts/gate.sh fast` passes.
 
+## Also carry (T-050 review)
+- bmac-core README: edit patches by committing each in the prepared submodule and using `git format-patch`, so two
+  patches on one file stay separate.
+- `03-httpclient-jni-binding.patch`: open `libHttpClient.Android.so` with `RTLD_NOLOAD`, so only a copy the game
+  loaded is used.
+- `bmac-prepare.sh`: check each `patches/<dir>` is a submodule root before applying.
+
 ## Context
 - T-049 (decided naming), ADR-001, docs/upstream/client-cli.md (game-window sets the title today).
 

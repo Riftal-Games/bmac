@@ -3,7 +3,7 @@ id: T-050
 title: Carry the engine fixes that let 1.26.71.1 load a world in bmac-core
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [S-14]
 e2e: false
 paths:
@@ -47,3 +47,11 @@ by bmac-core's own script, unless that proves unworkable; say so before creating
 
 ## Log
 - 2026-12-19 S-14 reached a loaded 1.26.71.1 world on a scratch build; this task makes it reproducible.
+
+## Result
+Merged 4f0266e (2026-12-19), after one rerun of the full gate (an E2E stall from a covered window). bmac-core `ng`
+fast-forwarded to 46e89d4, which carries the pin move, `bmac-prepare.sh` and six patches (linker rounding,
+`getTotalSpace`, `webrtc::` hook names, the macOS condition-variable clock, the libHttpClient JNI binding).
+`core.lock` points at it. On that build 1.21.72.01 and 1.26.71.1 each loaded a survival world (Deskward). Review
+passed; its findings on the README's patch-editing advice, `RTLD_NOLOAD` for the binding and the patch-dir check
+move to T-051.
