@@ -3,7 +3,7 @@ id: S-13
 title: Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013)
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [S-12]
 e2e: false
 paths:
@@ -41,3 +41,10 @@ public PlayFab plus a `libmaesdk.so` from another 1.26 release. 1.26.0.2's copy 
 
 ## Log
 - 2026-12-18 Nasir: the latest release is the top priority; do what it takes within the rules.
+
+## Result
+Merged 207c4f7 (2026-12-18). The world-start failure is not `libmaesdk.so`: three core gaps were found and fixed in
+scratch (`getTotalSpace`, the `webrtc::` hook rename, the macOS condition-variable clock); with them the world is
+written and its level opens. The game then times out joining its own world over NetherNet (Kelp,
+InitialConnection-32) and the joining side never starts a connection. No candidate release was downloaded. ADR-013
+proposes landing the three fixes as core tasks and a spike on the join; a decompiler for that spike is Nasir's call.
