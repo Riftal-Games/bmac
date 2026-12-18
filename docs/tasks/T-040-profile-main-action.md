@@ -43,3 +43,4 @@ or Play (drawn but off until launching exists).
 - Mockups A1 (Play), A5 (Sign in to play).
 
 ## Log
+- 2026-12-18 Nasir: the off Play button's reason reads "Playing isn't available yet".
