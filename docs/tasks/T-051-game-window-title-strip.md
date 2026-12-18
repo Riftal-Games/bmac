@@ -3,7 +3,7 @@ id: T-051
 title: Show the profile name as the game window title and hide the engine's menu strip
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [T-050]
 e2e: false
 paths:
@@ -37,3 +37,10 @@ because both change bmac-core's patches.
 - T-049 (decided naming), ADR-001, docs/upstream/client-cli.md (game-window sets the title today).
 
 ## Log
+
+## Result
+Merged 46bb49a (2026-12-19), full gate PASS. bmac-core `ng` fast-forwarded to 47d4314: `--window-title`/`-wt`,
+the menu strip hidden unless `--menubar`/`-mb`, `RTLD_NOLOAD` for the HTTP binding, the patch-dir check, and a
+rewritten README. Live through the helper bundle: title "Survival", menu bar "bmac", no strip. Not yet checked on
+this pin: a world load and a server join after the `RTLD_NOLOAD` change (T-054's next live run), `--menubar`.
+Passing the profile name is for the M1 launch task.
