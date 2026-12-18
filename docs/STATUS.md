@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: S-9 (24f7c7b): the unsupported-device notice comes from the GL version prefix
-In progress: M3b (concept A UI): T-039; S-10 (latest release, ES 3.1)
+Last merged: T-039 (713a0a9)
+In progress: S-10 (latest release, ES 3.1). M3b paused at T-040 while S-10 runs.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -116,7 +116,7 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 | T-036 | Report a download's total size and file count once Google's plan is known | backend | done |
 | T-037 | Add typed UI wrappers for the installed versions and the profile commands | ui | done |
 | T-038 | List the profiles in the sidebar and show the selected one's header | ui | done |
-| T-039 | Pick a profile's game version from Installed and Available groups | ui | in_progress |
+| T-039 | Pick a profile's game version from Installed and Available groups | ui | done |
 | T-040 | Make the profile header's main action Download, Play or Sign in to play | ui | todo |
 | T-041 | Start downloads only from the profile header, removing the Get the game screen | ui | todo |
 | T-042 | Show one overall download bar with the current file, keeping the file list behind Details | ui | todo |
