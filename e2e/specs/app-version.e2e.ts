@@ -13,10 +13,21 @@ function workspaceVersion(): string {
 }
 
 describe("app version", () => {
-  it("shows the version from launcher-core", async () => {
-    const badge = $('[data-testid="app-version"]');
-    await badge.waitForDisplayed({ timeout: 20_000 });
-    await expect(badge).toHaveText(`v${workspaceVersion()}`);
+  // The next spec file drives the same app window and starts from Get the game.
+  after(async () => {
+    const getTheGame = $('nav[aria-label="Library"]').$("button=Get the game");
+    await getTheGame.click();
+    await expect(getTheGame).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows the version from launcher-core in Settings", async () => {
+    const settings = $('nav[aria-label="Library"]').$("button=Settings");
+    await settings.waitForClickable({ timeout: 20_000 });
+    await settings.click();
+    await expect(settings).toHaveAttribute("aria-current", "page");
+    const version = $('[data-testid="app-version"]');
+    await version.waitForDisplayed({ timeout: 20_000 });
+    await expect(version).toHaveText(`bmac ${workspaceVersion()}`);
   });
 
   it("rejects an unknown backend command", async () => {

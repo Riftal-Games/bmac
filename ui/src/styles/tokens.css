@@ -1,38 +1,55 @@
 /*
- * Design tokens. Every colour, radius, shadow and timing in the UI comes from here.
+ * Design tokens. Every colour, radius, size, shadow and timing in the UI comes from here.
  * Tailwind reads them through the @theme block in index.css.
+ * The palette and sizes are concept A's (docs/design/concept-a/, ADR-008).
  */
 :root {
   color-scheme: dark;
 
-  --color-bg: oklch(0.17 0.012 160);
-  --color-bg-raised: oklch(0.21 0.014 160);
-  --color-surface: oklch(0.25 0.016 160);
-  --color-border: oklch(0.32 0.018 160);
-  --color-text: oklch(0.96 0.01 140);
-  --color-text-muted: oklch(0.72 0.02 150);
-  --color-text-faint: oklch(0.55 0.02 150);
+  --color-bg: #17181a;
+  /* The sidebar and other chrome that sits beside the content. */
+  --color-bg-raised: #1d1f22;
+  /* Selected rows, inputs and pickers. */
+  --color-surface: #26282c;
+  /* An option highlighted inside a raised surface, such as a picker's selected row. */
+  --color-surface-strong: #2c2f34;
+  --color-border: #363a40;
+  --color-text: #f2f3f5;
+  --color-text-muted: #a9aeb6;
+  --color-text-faint: #7d838c;
 
-  --color-accent: oklch(0.78 0.17 145);
-  --color-accent-strong: oklch(0.7 0.19 145);
-  --color-accent-ink: oklch(0.2 0.05 150);
+  --color-accent: #4ade80;
+  --color-accent-strong: #22c55e;
+  --color-accent-ink: #06230f;
+  /* Tiles that stand for a profile or a world. */
+  --color-tile: #2b5239;
+  --color-tile-deep: #1f3a2a;
   --color-danger: oklch(0.68 0.19 25);
   --color-warning: oklch(0.82 0.15 85);
 
-  --radius-sm: 6px;
+  --radius-sm: 8px;
   --radius-md: 10px;
   --radius-lg: 16px;
   --radius-pill: 999px;
 
-  --shadow-raised: 0 1px 0 oklch(1 0 0 / 0.04) inset, 0 12px 32px oklch(0 0 0 / 0.35);
-  --glow-accent: 0 0 0 1px oklch(0.78 0.17 145 / 0.35), 0 8px 28px oklch(0.78 0.17 145 / 0.18);
+  --shadow-raised: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 32px rgb(0 0 0 / 0.35);
+  --shadow-popover: 0 16px 40px rgb(0 0 0 / 0.45);
+  --glow-accent:
+    0 0 0 1px color-mix(in oklab, var(--color-accent) 35%, transparent),
+    0 8px 28px color-mix(in oklab, var(--color-accent) 18%, transparent);
   --glow-danger: 0 0 24px -8px var(--color-danger);
+
+  --sidebar-width: 232px;
+  /* The smallest height of anything the player clicks. */
+  --control-height: 44px;
+  --progress-height: 6px;
+  /* How far a switch's thumb moves: the track's width less the thumb and its two insets. */
+  --switch-travel: 18px;
 
   /* Badges, captions and byte counts. */
   --text-2xs: 0.6875rem;
-  /* How far a switch's thumb moves: the track's width less the thumb and its two insets. */
-  --switch-travel: 18px;
-  --progress-height: 6px;
+  /* A pane's heading. */
+  --text-title: 1.75rem;
 
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "SF Pro Text", sans-serif;
   --font-display: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;

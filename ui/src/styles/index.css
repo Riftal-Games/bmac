@@ -5,6 +5,7 @@
   --color-bg: var(--color-bg);
   --color-bg-raised: var(--color-bg-raised);
   --color-surface: var(--color-surface);
+  --color-surface-strong: var(--color-surface-strong);
   --color-border: var(--color-border);
   --color-text: var(--color-text);
   --color-text-muted: var(--color-text-muted);
@@ -12,6 +13,8 @@
   --color-accent: var(--color-accent);
   --color-accent-strong: var(--color-accent-strong);
   --color-accent-ink: var(--color-accent-ink);
+  --color-tile: var(--color-tile);
+  --color-tile-deep: var(--color-tile-deep);
   --color-danger: var(--color-danger);
   --color-warning: var(--color-warning);
   --radius-sm: var(--radius-sm);
@@ -21,6 +24,7 @@
   --font-display: var(--font-display);
   --font-mono: var(--font-mono);
   --text-2xs: var(--text-2xs);
+  --text-title: var(--text-title);
   --animate-indeterminate: indeterminate 1.4s var(--ease-out) infinite;
 
   @keyframes indeterminate {

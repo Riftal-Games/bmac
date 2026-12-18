@@ -6,69 +6,52 @@ import App from "./App";
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
+function backend() {
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "app_version") return "1.2.3";
+    if (command === "google_status") return { state: "signed_out" };
+    return [];
+  });
+}
+
 describe("App", () => {
   beforeEach(() => {
     invoke.mockReset();
   });
 
-  it("shows the version reported by the backend in the window footer", async () => {
-    invoke.mockResolvedValue("1.2.3");
+  it("shows the Welcome screen and no sidebar outside developer mode", async () => {
+    backend();
     render(<App devMode={false} />);
-    const footer = screen.getByRole("contentinfo");
-    expect(await within(footer).findByTestId("app-version")).toHaveTextContent("v1.2.3");
-    expect(within(screen.getByRole("main")).queryByTestId("app-version")).toBeNull();
-    expect(invoke).toHaveBeenCalledWith("app_version");
-  });
-
-  it("shows a loading state in the footer while the backend has not answered", () => {
-    invoke.mockReturnValue(new Promise(() => {}));
-    render(<App devMode={false} />);
-    const footer = screen.getByRole("contentinfo");
-    expect(within(footer).getByRole("status", { name: "Loading version" })).toBeInTheDocument();
-    expect(within(footer).queryByTestId("app-version")).toBeNull();
-  });
-
-  it("shows an error in the footer when the backend call fails", async () => {
-    invoke.mockRejectedValue(new Error("no backend"));
-    render(<App devMode={false} />);
-    const footer = screen.getByRole("contentinfo");
-    expect(await within(footer).findByRole("alert")).toHaveTextContent("Backend unavailable");
-    expect(within(footer).queryByTestId("app-version")).toBeNull();
-  });
-
-  it("retries the backend call from the error state", async () => {
-    invoke.mockRejectedValueOnce(new Error("no backend")).mockResolvedValueOnce("1.2.3");
-    render(<App devMode={false} />);
-    const footer = screen.getByRole("contentinfo");
-    await within(footer).findByRole("alert");
-
-    await userEvent.click(within(footer).getByRole("button", { name: "Retry" }));
-
-    expect(await within(footer).findByTestId("app-version")).toHaveTextContent("v1.2.3");
-    expect(within(footer).queryByRole("alert")).toBeNull();
-    expect(invoke).toHaveBeenCalledTimes(2);
-  });
-
-  it("keeps the game download screen hidden outside developer mode", async () => {
-    invoke.mockResolvedValue("1.2.3");
-    render(<App devMode={false} />);
-    await screen.findByTestId("app-version");
+    expect(await screen.findByRole("heading", { name: "bmac" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Get the game" })).toBeNull();
-    expect(invoke).not.toHaveBeenCalledWith("versions_remote", expect.anything());
-    expect(invoke).not.toHaveBeenCalledWith("google_status");
+    expect(screen.queryByRole("contentinfo")).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
   });
 
-  it("shows the game download screen in developer mode", async () => {
-    invoke.mockImplementation(async (command: string) => {
-      if (command === "app_version") return "1.2.3";
-      if (command === "google_status") return { state: "signed_out" };
-      return [];
-    });
+  it("opens the library frame on Get the game in developer mode", async () => {
+    backend();
     render(<App devMode />);
+    const nav = await screen.findByRole("navigation", { name: "Library" });
+    expect(within(nav).getByRole("button", { name: "Get the game" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("button", { name: "Settings" })).not.toHaveAttribute("aria-current");
     const main = screen.getByRole("main");
     expect(await within(main).findByRole("heading", { name: "Get the game" })).toBeInTheDocument();
     expect(await within(main).findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
-    expect(await within(screen.getByRole("contentinfo")).findByTestId("app-version")).toHaveTextContent("v1.2.3");
     expect(invoke).toHaveBeenCalledWith("versions_remote", { all: false });
+    expect(screen.queryByRole("contentinfo")).toBeNull();
+  });
+
+  it("shows the version in Settings in developer mode", async () => {
+    backend();
+    render(<App devMode />);
+    const nav = await screen.findByRole("navigation", { name: "Library" });
+
+    await userEvent.click(within(nav).getByRole("button", { name: "Settings" }));
+
+    const main = screen.getByRole("main");
+    expect(within(main).getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(await within(main).findByTestId("app-version")).toHaveTextContent("bmac 1.2.3");
+    expect(invoke).toHaveBeenCalledWith("app_version");
   });
 });

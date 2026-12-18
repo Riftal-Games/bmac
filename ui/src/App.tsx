@@ -1,24 +1,28 @@
 import { MotionConfig, motion } from "motion/react";
 import { lazy, Suspense } from "react";
-import { useAppVersion } from "./useAppVersion";
-import { WindowFooter } from "./WindowFooter";
 
 // `__BMAC_DEV__` is a build-time constant, so a release bundle drops the developer screens' code entirely.
-const GetTheGame = __BMAC_DEV__
-  ? lazy(() => import("./versions/GetTheGame").then((module) => ({ default: module.GetTheGame })))
+const Library = __BMAC_DEV__
+  ? lazy(() => import("./library/Library").then((module) => ({ default: module.Library })))
   : null;
 
 function OpeningScreen() {
   return (
-    <div role="status" aria-label="Opening the developer screen" className="flex flex-1 items-center justify-center">
-      <span className="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-    </div>
+    <main className="flex flex-1 items-center justify-center">
+      <div role="status" aria-label="Opening the developer screen">
+        <span className="block size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+      </div>
+    </main>
   );
 }
 
 function Welcome() {
   return (
-    <div className="flex flex-1 items-center justify-center">
+    <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-accent/15 blur-3xl"
+      />
       <motion.section
         initial={{ opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -37,30 +41,21 @@ function Welcome() {
           <p className="text-sm text-text-muted">Minecraft Bedrock, native on your Mac.</p>
         </div>
       </motion.section>
-    </div>
+    </main>
   );
 }
 
 export default function App({ devMode = __BMAC_DEV__ }: { devMode?: boolean }) {
-  const { state: version, retry } = useAppVersion();
-
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex h-full flex-col">
-        <main className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-accent/15 blur-3xl"
-          />
-          {devMode && GetTheGame ? (
-            <Suspense fallback={<OpeningScreen />}>
-              <GetTheGame />
-            </Suspense>
-          ) : (
-            <Welcome />
-          )}
-        </main>
-        <WindowFooter version={version} onRetry={retry} />
+        {devMode && Library ? (
+          <Suspense fallback={<OpeningScreen />}>
+            <Library />
+          </Suspense>
+        ) : (
+          <Welcome />
+        )}
       </div>
     </MotionConfig>
   );
