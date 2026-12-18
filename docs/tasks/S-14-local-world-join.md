@@ -3,7 +3,7 @@ id: S-14
 title: Find what stops 1.26.71.1 joining its own world, and get to a loaded world (ADR-014)
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [S-13]
 e2e: false
 paths:
@@ -49,3 +49,10 @@ scratch, `JAVA_HOME` set as above). `libminecraftpe.so` is large: analyse once, 
 
 ## Log
 - 2026-12-18 Nasir: the latest release is the top priority; install Ghidra for this.
+
+## Result
+Merged 7a1f624 (2026-12-19). The game's HTTP responses went to the substitute PlayFab library's copy of
+libHttpClient, because the client looked up the `Java_com_xbox_httpclient_*` entry points in load order. No request
+completed, the game's anonymous PlayFab identity stayed "signing in", and the progress screen never started the step
+that joins the local world, which timed out at 90 s. With the binding fixed in scratch, 1.26.71.1 loaded a survival
+world (run d1, screenshot taken). Not the protection. Landing the four fixes in bmac-core is T-050.
