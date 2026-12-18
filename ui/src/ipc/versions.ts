@@ -30,6 +30,27 @@ export async function versionsRemote(all: boolean): Promise<RemoteVersion[]> {
   }));
 }
 
+/** Why listing the installed versions failed, or `unknown` for anything outside the backend's contract. */
+export type InstalledErrorKind = "forbidden" | "disk" | "unknown";
+
+/**
+ * The names of the game versions installed in bmac's data folder, newest first. Entries without a string name are
+ * dropped. Rejects with an {@link InstalledErrorKind}; the backend's own text is never passed on.
+ */
+export async function versionsInstalled(): Promise<string[]> {
+  let wire: unknown;
+  try {
+    wire = await invoke<unknown>("versions_installed");
+  } catch (error) {
+    throw error === "forbidden" || error === "disk" ? error : ("unknown" satisfies InstalledErrorKind);
+  }
+  if (!Array.isArray(wire)) throw "unknown" satisfies InstalledErrorKind;
+  return wire.flatMap((entry: unknown) => {
+    const { name } = (entry ?? {}) as Record<string, unknown>;
+    return typeof name === "string" ? [name] : [];
+  });
+}
+
 /** Why a download failed: the backend's `ErrorKind`, or `unknown` for anything outside that contract. */
 export type DownloadErrorKind = (typeof downloadKinds)[number] | "unknown";
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { versionsDownload, versionsDownloadCancel, type DownloadEvent } from "./versions";
+import { versionsDownload, versionsDownloadCancel, versionsInstalled, type DownloadEvent } from "./versions";
 
 const { invoke, channels } = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -75,5 +75,42 @@ describe("versions download wrappers", () => {
     invoke.mockResolvedValue(true);
     await expect(versionsDownloadCancel("1.21.72.01")).resolves.toBe(true);
     expect(invoke).toHaveBeenCalledWith("versions_download_cancel", { name: "1.21.72.01" });
+  });
+});
+
+describe("versionsInstalled", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("returns the installed names, newest first as the backend sends them, and nothing else", async () => {
+    invoke.mockResolvedValue([
+      { name: "1.21.80.03", path: "/Users/someone/Library/Application Support/bmac/versions/1.21.80.03" },
+      { name: "1.21.72.01" },
+    ]);
+
+    const names = await versionsInstalled();
+
+    expect(invoke).toHaveBeenCalledWith("versions_installed");
+    expect(names).toEqual(["1.21.80.03", "1.21.72.01"]);
+    expect(JSON.stringify(names)).not.toContain("someone");
+  });
+
+  it("drops entries without a string name", async () => {
+    invoke.mockResolvedValue([{ name: 12172 }, null, "1.21.60.10", {}, { name: "1.21.72.01" }]);
+    await expect(versionsInstalled()).resolves.toEqual(["1.21.72.01"]);
+  });
+
+  it("rejects with unknown when the answer is not a list", async () => {
+    invoke.mockResolvedValue({ versions: [{ name: "1.21.72.01" }] });
+    await expect(versionsInstalled()).rejects.toBe("unknown");
+  });
+
+  it("rejects with the backend's disk kind, and unknown for anything else without passing its text on", async () => {
+    invoke.mockRejectedValueOnce("disk");
+    await expect(versionsInstalled()).rejects.toBe("disk");
+
+    invoke.mockRejectedValueOnce("permission denied: /Users/someone/Library/Application Support/bmac");
+    await expect(versionsInstalled()).rejects.toBe("unknown");
   });
 });
