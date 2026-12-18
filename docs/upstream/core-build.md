@@ -10,34 +10,28 @@ Xcode 27.0, Apple clang 21.0.0, Homebrew 7.0.21). Measurements, the base compari
 | | |
 |---|---|
 | Repo | github.com/Riftal-Games/bmac-core, a fork of minecraft-linux/mcpelauncher-manifest, default branch `ng` |
-| Commit | `fb58aa2dbd966573844fc3fe53dadcddb6719009` (`core.lock`) |
+| Commit | `46e89d4c628d400a82ee874b08b3ef7d6581956a` (`core.lock`), on bmac-core's branch `task/T-050` |
+| Upstream base | `fb58aa2dbd966573844fc3fe53dadcddb6719009`, the head of `ng`; what the pin adds is in [patches.md](patches.md) |
 
 ## Clone
 
-`.gitmodules` at `fb58aa2` uses relative URLs for 22 of its 31 submodules (`url = ../logger.git` and so on). Git resolves
-them against the remote the manifest was cloned from, so a clone of the fork asks for `Riftal-Games/logger.git`, which
-does not exist, and `git submodule update` fails (`Failed to clone 'android-support-headers' a second time, aborting`,
-`scripts/fetch-core.sh` run on 2026-12-17). Until bmac-core makes those URLs absolute, point them at minecraft-linux
-after `init` and before `update`:
-
 ```sh
 git clone https://github.com/Riftal-Games/bmac-core "$SRC"
-git -C "$SRC" checkout fb58aa2dbd966573844fc3fe53dadcddb6719009
-git -C "$SRC" submodule init
-git -C "$SRC" config --get-regexp '^submodule\..*\.url$' | while read -r key url; do
-  case "$url" in
-    https://github.com/Riftal-Games/*)
-      git -C "$SRC" config "$key" "https://github.com/minecraft-linux/${url#https://github.com/Riftal-Games/}" ;;
-  esac
-done
-git -C "$SRC" submodule update --init --recursive
+git -C "$SRC" checkout 46e89d4c628d400a82ee874b08b3ef7d6581956a
+"$SRC/bmac-prepare.sh"
 ```
 
-The two `../../MCMrARM/...` entries already resolve outside the org and need no change. `--init` leaves the rewritten
-URLs alone and initialises the nested `mcpelauncher-linker/bionic` and `mcpelauncher-linker/core`, whose relative URLs
-then resolve against minecraft-linux. Checked on 2026-12-17 on a clone of the fork: no URL left pointing at Riftal-Games,
-and `mcpelauncher-linker` with both nested submodules checked out at the pinned SHAs. A full recursive clone took
-3 min 11 s in S-1 (from the upstream repo).
+`bmac-prepare.sh` is bmac-core's own script. It does two things, and running it again changes nothing:
+
+- **Submodules.** `.gitmodules` uses upstream's relative URLs for 22 of its 31 submodules (`url = ../logger.git` and so
+  on). Git resolves them against the remote the manifest was cloned from, so a clone of the fork asks for
+  `Riftal-Games/logger.git`, which does not exist, and a plain `git submodule update` fails. The script points
+  `../x` at `minecraft-linux/x` and `../../owner/x` at `owner/x` after `init`, then updates recursively. The nested
+  `mcpelauncher-linker/bionic` and `mcpelauncher-linker/core` then resolve against minecraft-linux.
+- **Patches.** It applies each `patches/<submodule path>/*.patch` inside that submodule, in name order, and skips one
+  that is already applied. The patched submodules therefore show as modified in `git status`.
+
+A full recursive clone took 3 min 11 s in S-1 (from the upstream repo); `bmac-prepare.sh` took 1 min 52 s in T-050.
 
 ## Dependencies
 
