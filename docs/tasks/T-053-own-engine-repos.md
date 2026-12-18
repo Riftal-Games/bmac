@@ -1,0 +1,48 @@
+---
+id: T-053
+title: Move every engine submodule into Riftal-Games and carry the patches as commits
+milestone: M1
+area: core
+status: todo
+depends_on: [T-051]
+e2e: false
+paths:
+  - (Riftal-Games) one new standalone repository per engine submodule, nested ones included
+  - (bmac-core repo) .gitmodules, submodule pins, patches/** (removed), bmac-prepare.sh, README.md
+  - core.lock
+  - scripts/fetch-core.sh
+  - docs/upstream/patches.md
+  - docs/upstream/core-build.md
+---
+
+## Goal
+The engine builds only from Riftal-Games repositories. Every repository bmac-core pulls in (31 direct submodules and
+any nested ones, such as the linker's bionic) has a standalone copy in Riftal-Games with its full history, and
+bmac-core's changes sit as ordinary commits in those copies instead of patch files.
+
+## Decided
+- 2026-12-19 Nasir: bmac maintains its own engine; upstream is no longer maintained and no pull requests go back.
+  Everything lives in Riftal-Games. Copy what is needed as standalone repositories (not linked to upstream, like
+  PocketMine-MP), and do not point at upstream URLs.
+
+## Acceptance
+- [ ] Each submodule repository, nested ones included, exists in Riftal-Games as a standalone public repository
+      with upstream's branches, tags and history, and a README line crediting the upstream project and licence.
+      List them all in docs/upstream/core-build.md.
+- [ ] bmac-core's `.gitmodules` uses absolute Riftal-Games URLs only; nested submodules point at Riftal-Games too.
+      `git submodule update --init --recursive` from a clean clone contacts no other GitHub owner (paste the
+      fetched URLs).
+- [ ] Each patch from `patches/` is a commit in its repository, one concern per commit, with its reason in the
+      message; `patches/` and the apply step are gone; docs/upstream/patches.md lists repository and commit.
+- [ ] `core.lock` points at the new bmac-core commit; `scripts/fetch-core.sh` builds it from a clean cache, and
+      1.26.71.1 reaches its start screen on that build (main session checks a world).
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- The third-party libraries bmac-core does not take as submodules. Detaching bmac-core itself from GitHub's fork
+  network (needs GitHub support; ask Nasir first).
+
+## Context
+- T-050 and T-051 (patches and prepare script), docs/upstream/core-build.md (the URL rewrite it replaces).
+
+## Log
