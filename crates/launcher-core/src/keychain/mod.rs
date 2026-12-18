@@ -1,9 +1,14 @@
-//! The token store: bmac's Google account items, kept only in the macOS login keychain (ADR-006 decision 10).
+//! The token store: bmac's Google account values, kept only in the macOS login keychain, all in one item
+//! (ADR-006 decision 10).
 //!
 //! Logic takes a [`TokenStore`], so tests run against [`MemoryStore`] and never touch a keychain.
 //! `BMAC_TOKEN_STORE=memory` selects the in-memory store in debug builds only; a release build always uses
 //! the Keychain, whatever its environment says.
 
+mod encoding;
+mod item;
+#[cfg(test)]
+mod item_tests;
 mod macos;
 mod memory;
 mod redacted;
@@ -12,7 +17,7 @@ mod tests;
 
 use std::fmt;
 
-pub use macos::KeychainStore;
+pub use item::{ITEM_ACCOUNT, KeychainStore};
 pub use memory::MemoryStore;
 pub use redacted::Secret;
 
@@ -25,8 +30,9 @@ pub const STORE_ENV: &str = "BMAC_TOKEN_STORE";
 /// Release builds ignore `BMAC_TOKEN_STORE`, so a release build cannot be pointed away from the Keychain.
 const ALLOW_OVERRIDES: bool = cfg!(debug_assertions);
 
-/// One item in the store. Its Keychain account name is [`Key::name`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// One value in the store, named [`Key::name`] inside the Keychain item. Builds before T-028 kept each value in its
+/// own item, with the name as the account; sign-out still deletes those.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Key {
     /// The long-lived Google account token. Secret.
     AccountToken,
@@ -52,7 +58,7 @@ pub enum Key {
 }
 
 impl Key {
-    /// Every item bmac stores; sign-out deletes exactly these.
+    /// Every value bmac stores; sign-out deletes exactly these.
     pub const ALL: [Key; 10] = [
         Key::AccountToken,
         Key::Email,
@@ -100,11 +106,14 @@ impl Key {
 pub enum Error {
     /// A Keychain call failed with this `OSStatus`.
     Keychain { code: i32, message: String },
-    /// The item exists but its value is not UTF-8.
-    NotUtf8(Key),
+    /// The Keychain item is not in the format bmac writes.
+    Corrupt(Corrupt),
+    /// The value for this key holds a line break, which the item's format cannot carry.
+    LineBreak(Key),
     /// `BMAC_TOKEN_STORE` holds something other than `memory`.
     UnknownStore,
-    /// Sign-out deleted `deleted` items but could not delete these, named by key.
+    /// Sign-out deleted `deleted` items but could not delete these: the one item as "the bmac item", a per-key
+    /// item (or a [`MemoryStore`] value) by its key name.
     SignOut {
         deleted: usize,
         failed: Vec<(&'static str, Error)>,
@@ -115,7 +124,12 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Keychain { code, message } => write!(f, "Keychain error {code}: {message}"),
-            Error::NotUtf8(key) => write!(f, "Keychain item {} is not UTF-8", key.name()),
+            Error::Corrupt(problem) => write!(f, "bmac's Keychain item is unreadable: {problem}"),
+            Error::LineBreak(key) => write!(
+                f,
+                "the value for {} holds a line break, which bmac does not store",
+                key.name()
+            ),
             Error::UnknownStore => write!(f, "{STORE_ENV} must be \"memory\" or unset"),
             Error::SignOut { deleted, failed } => {
                 write!(
@@ -134,12 +148,50 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Why the Keychain item could not be read. Names a key or a line number, never a line's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Corrupt {
+    NotUtf8,
+    /// The first line is not the format tag bmac writes.
+    NoFormatTag,
+    NoFinalNewline,
+    NoEquals {
+        line: usize,
+    },
+    UnknownKey {
+        line: usize,
+    },
+    Repeated(Key),
+    /// bmac never stores a value with a line break, so a `\r` means bmac did not write the item.
+    CarriageReturn {
+        line: usize,
+    },
+}
+
+impl fmt::Display for Corrupt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Corrupt::NotUtf8 => f.write_str("not UTF-8"),
+            Corrupt::NoFormatTag => f.write_str("no known format tag"),
+            Corrupt::NoFinalNewline => f.write_str("no final line break"),
+            Corrupt::NoEquals { line } => write!(f, "line {line} has no '='"),
+            Corrupt::UnknownKey { line } => write!(f, "line {line} names no known key"),
+            Corrupt::Repeated(key) => write!(f, "{} appears twice", key.name()),
+            Corrupt::CarriageReturn { line } => write!(f, "line {line} holds a carriage return"),
+        }
+    }
+}
+
 pub trait TokenStore {
     fn get(&self, key: Key) -> Result<Option<Secret>, Error>;
-    /// Creates the item or replaces its value.
+    /// Stores `value` for `key`, replacing any earlier value.
     fn set(&self, key: Key, value: &Secret) -> Result<(), Error>;
-    /// Returns whether there was an item to delete.
+    /// Returns whether there was a value to delete.
     fn delete(&self, key: Key) -> Result<bool, Error>;
+    /// Deletes everything the store keeps for the account and returns how many stored items existed.
+    fn delete_all(&self) -> Result<usize, Error> {
+        delete_each(&Key::ALL, Key::name, |key| self.delete(key))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,13 +230,15 @@ pub fn signed_in(store: &dyn TokenStore) -> Result<bool, Error> {
     Ok(store.get(Key::AccountToken)?.is_some())
 }
 
-/// Deletes every item in [`Key::ALL`] and returns how many existed. A failed delete does not stop the others;
-/// the error then names each key that failed. Nothing outside bmac's service is touched.
+/// Deletes every value in [`Key::ALL`] through [`TokenStore::delete_all`] and returns how many stored items existed.
+/// A failed delete does not stop the others; the error then names each one that failed. Nothing outside bmac's
+/// service is touched.
 pub fn sign_out(store: &dyn TokenStore) -> Result<usize, Error> {
-    delete_each(&Key::ALL, Key::name, |key| store.delete(key))
+    store.delete_all()
 }
 
-/// Generic over the key so tests can cover a failure in the middle of a list longer than [`Key::ALL`].
+/// Generic over the key so the Keychain store can pass account names, and tests can cover a failure in the middle
+/// of a list.
 fn delete_each<K: Copy>(
     keys: &[K],
     name: impl Fn(K) -> &'static str,

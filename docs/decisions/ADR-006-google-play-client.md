@@ -194,9 +194,12 @@ SHA-256 fields for this package.
      ([ui] `googleapkdownloadtask.cpp:135-149,162-175`).
    - Error texts never contain a URL, header, body or token (upstream puts URL and body into exceptions).
 
-10. **What bmac stores.** Every item is a generic password in the login keychain, service `games.riftal.bmac.google`,
-    account = the key below. Nothing Google-related goes into a file, so `bmac google sign-out` deletes one known list
-    of items.
+10. **What bmac stores.** Every value below lives in one generic password in the login keychain: service
+    `games.riftal.bmac.google`, account `account` (T-028). Its data is the line `bmac-google-items 1`, then one
+    `key=value` line per stored value; a value never holds a line break, and an item that does not parse is an
+    error, never an empty store. One item means an untrusted build is asked for access once, not once per value.
+    Nothing Google-related goes into a file. `bmac google sign-out` deletes the item and any per-key items (account =
+    the key below) that builds before T-028 left; those are never read, so their owner signs in again.
 
 | Key | Value | Secret? | Why it is in the Keychain |
 |---|---|---|---|
@@ -209,6 +212,7 @@ SHA-256 fields for this package.
 | `device_config_token` | from R6 | Yes (opaque Google token) | as above |
 | `toc_cookie` | `cookie` from R5 | Yes (opaque Google token) | as above |
 | `profile` | bmac's profile version, for example `1` | No | a changed profile forces a fresh check-in (upstream keys its check-in by ABI list, [ui] `googleplayapi.cpp:42-52`) |
+| `accepted_terms` | SHA-256, lowercase hex, of the Play terms the user accepted (T-027) | No | so Google's repeated terms do not block downloads; kept with the check-in so sign-out and a fresh check-in drop it |
 
 Not stored: service tokens (`ac2dm`, `androidmarket` `Auth`, memory only with expiry, T-010), `tosToken`, the
 download cookie and URLs (per download, memory only), experiment targets, the `user_id` cookie, and generated device

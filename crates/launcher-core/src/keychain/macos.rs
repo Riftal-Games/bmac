@@ -1,24 +1,20 @@
 use security_framework::passwords;
 
-use super::{Error, Key, SERVICE, Secret, TokenStore};
+use super::Error;
+use super::item::Items;
 
 /// `errSecItemNotFound`.
 const ITEM_NOT_FOUND: i32 = -25300;
 
-/// Generic passwords in the login keychain, one item per [`Key`], all under one service.
+/// Generic passwords in the login keychain under one service. Only passes bytes through; every rule about what
+/// the bytes hold lives in [`super::KeychainStore`], which tests run against a fake.
 #[derive(Debug)]
-pub struct KeychainStore {
+pub(super) struct LoginKeychain {
     service: &'static str,
 }
 
-impl KeychainStore {
-    /// bmac's Google items, under [`SERVICE`].
-    pub fn google() -> Self {
-        Self { service: SERVICE }
-    }
-
-    #[cfg(test)]
-    pub(super) fn for_service(service: &'static str) -> Self {
+impl LoginKeychain {
+    pub(super) fn new(service: &'static str) -> Self {
         Self { service }
     }
 }
@@ -32,27 +28,25 @@ impl From<security_framework::base::Error> for Error {
     }
 }
 
-impl TokenStore for KeychainStore {
-    fn get(&self, key: Key) -> Result<Option<Secret>, Error> {
-        match passwords::get_generic_password(self.service, key.name()) {
-            Ok(bytes) => String::from_utf8(bytes)
-                .map(|value| Some(Secret::new(value)))
-                .map_err(|_| Error::NotUtf8(key)),
+impl Items for LoginKeychain {
+    fn read(&self, account: &str) -> Result<Option<Vec<u8>>, Error> {
+        match passwords::get_generic_password(self.service, account) {
+            Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.code() == ITEM_NOT_FOUND => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
 
-    fn set(&self, key: Key, value: &Secret) -> Result<(), Error> {
+    fn write(&self, account: &str, data: &[u8]) -> Result<(), Error> {
         Ok(passwords::set_generic_password(
             self.service,
-            key.name(),
-            value.expose().as_bytes(),
+            account,
+            data,
         )?)
     }
 
-    fn delete(&self, key: Key) -> Result<bool, Error> {
-        match passwords::delete_generic_password(self.service, key.name()) {
+    fn remove(&self, account: &str) -> Result<bool, Error> {
+        match passwords::delete_generic_password(self.service, account) {
             Ok(()) => Ok(true),
             Err(error) if error.code() == ITEM_NOT_FOUND => Ok(false),
             Err(error) => Err(error.into()),

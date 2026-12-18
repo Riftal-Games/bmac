@@ -16,9 +16,12 @@ export function keychainStamp(status: number | null, stdout: string): string {
   return `${status}|${modified ?? ""}`;
 }
 
-/** Looks the item up by service name with no `-w` or `-g`, so no secret is read. Nothing is printed. */
+/**
+ * Looks up bmac's one item by service and account (ADR-006 decision 10) with no `-w` or `-g`, so no secret is read.
+ * Nothing is printed.
+ */
 export function keychainState(): string {
-  const lookup = spawnSync("security", ["find-generic-password", "-s", "games.riftal.bmac.google"], {
+  const lookup = spawnSync("security", ["find-generic-password", "-s", "games.riftal.bmac.google", "-a", "account"], {
     encoding: "utf8",
   });
   return keychainStamp(lookup.status, lookup.stdout);

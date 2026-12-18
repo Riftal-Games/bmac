@@ -3,9 +3,9 @@ use std::marker::PhantomData;
 use super::*;
 
 // Fake, and chosen so that no three-character run of it occurs in "Secret(<redacted>)".
-const FAKE: &str = "QZXJ-fake-0451";
+pub(super) const FAKE: &str = "QZXJ-fake-0451";
 
-fn assert_hides_fake(text: &str) {
+pub(super) fn assert_hides_fake(text: &str) {
     let chars: Vec<char> = FAKE.chars().collect();
     for part in chars.windows(3) {
         let part: String = part.iter().collect();
