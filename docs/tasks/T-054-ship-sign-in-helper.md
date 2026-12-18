@@ -23,8 +23,8 @@ of failing with Llama (0x80070057).
       put there by the build step, and the T-049 helper bundle's client finds it (test for the path).
 - [ ] Live on 1.26.71.1 through the helper bundle (main session, Deskward): "Sign in now" opens the window.
 - [ ] Recorded in docs/upstream/xbox-sign-in.md: closing the window mid sign-in gives the game's error, not a hang;
-      the window comes to the front over a full-screen game; what Microsoft's page does with passkeys; a real
-      sign-in result fits the 512-byte cap (Nasir signs in; record only pass or fail, never the URL or its length).
+      the window comes to the front over a full-screen game; a real sign-in result fits the 1024-byte limit (Nasir
+      signs in; record only pass or fail, never the URL or its length). Passkeys move to the M4 token task.
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Context

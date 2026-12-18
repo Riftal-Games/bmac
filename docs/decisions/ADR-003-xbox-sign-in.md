@@ -56,8 +56,8 @@ says "Xbox sign-in (MSA) is a separate build". Before M4 is planned we need to k
 Details and citations are in `docs/upstream/xbox-sign-in.md`, "Mechanism 1".
 
 - The client finds `mcpelauncher-webview`:
-  - first in the build-time `XAL_WEBVIEW_QT_PATH` list, relative to the client binary's folder (packaged
-    macOS builds use `.`, which is `Contents/MacOS/`);
+  - first in the build-time `XAL_WEBVIEW_QT_PATH` list, relative to the folder of the client binary's resolved
+    path (`.` on macOS: beside the real `mcpelauncher-client`, not beside a link to it; see T-054);
   - then in `PATH`.
   [cli] `src/xal_webview_qt.cpp:14-23`; [mb] `__main__.py:139`
 - It runs `mcpelauncher-webview <startUrl> <endUrlPrefix>` with `fork()`+`execv()` and blocks until the
