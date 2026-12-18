@@ -3,7 +3,7 @@ id: T-029
 title: Show one overall download bar and the current file, with the file list behind Details
 milestone: M3a
 area: ui
-status: blocked
+status: done
 depends_on: [T-028]
 e2e: false
 paths:
@@ -37,3 +37,4 @@ after a real download showed 12 per-file bars (base, 10 small splits, and a 677 
 ## Log
 - 2026-12-18 main session: opened at Nasir's request during T-023.
 - 2026-12-18 main session: on hold. Nasir asked for a whole-UI redesign (concepts to choose from); this task is rewritten from the chosen concept.
+- 2026-12-18 main session: closed without building; replaced by the concept A tasks (ADR-008).

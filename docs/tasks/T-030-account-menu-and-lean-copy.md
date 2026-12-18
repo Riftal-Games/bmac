@@ -3,7 +3,7 @@ id: T-030
 title: Move the Google account into a corner avatar menu and cut screen text to what the user acts on
 milestone: M3a
 area: ui
-status: blocked
+status: done
 depends_on: [T-029]
 e2e: false
 paths:
@@ -45,3 +45,4 @@ here", and the reassurance text ("bmac does not read your password", "never sign
 ## Log
 - 2026-12-18 main session: opened at Nasir's request during T-023.
 - 2026-12-18 main session: on hold. Nasir asked for a whole-UI redesign (concepts to choose from); this task is rewritten from the chosen concept.
+- 2026-12-18 main session: closed without building; replaced by the concept A tasks (ADR-008).
