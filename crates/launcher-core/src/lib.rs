@@ -10,6 +10,7 @@ pub mod install;
 pub mod installed;
 pub mod keychain;
 pub mod paths;
+pub mod profiles;
 pub mod versiondb;
 
 /// The launcher's version, shared by the CLI, the Tauri app and the UI.

@@ -16,6 +16,7 @@ use launcher_core::install::{self, Event};
 use launcher_core::installed;
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
 use launcher_core::paths;
+use launcher_core::profiles::{self, Profile};
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
 
 #[derive(Parser)]
@@ -38,6 +39,34 @@ enum Command {
     /// The Google account bmac downloads game versions with. Its items live only in the login keychain.
     #[command(subcommand)]
     Google(GoogleCommand),
+    /// The launcher's profiles: an id, a name and a game version each. Lines are id, name and version
+    /// (or "-" for none), tab-separated.
+    #[command(subcommand)]
+    Profiles(ProfilesCommand),
+}
+
+#[derive(Subcommand)]
+enum ProfilesCommand {
+    /// List the profiles in creation order, one per line. On first use, writes one profile named "Default"
+    /// with the newest installed game version.
+    List {
+        /// Print a JSON array of {"id", "name", "version"} objects instead of lines; version is null for none.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add a profile and print it. The name is trimmed and has 1 to 40 characters.
+    Create {
+        name: String,
+        /// The game version's name, for example 1.21.72.01. It need not be installed.
+        #[arg(long)]
+        version: Option<String>,
+    },
+    /// Rename a profile and print it.
+    Rename { id: String, name: String },
+    /// Set a profile's game version and print the profile. The version need not be installed.
+    SetVersion { id: String, version: String },
+    /// Delete a profile. The last profile is never deleted.
+    Delete { id: String },
 }
 
 #[derive(Subcommand)]
@@ -142,6 +171,7 @@ fn main() -> ExitCode {
         Command::Versions(VersionsCommand::Download { name }) => versions_download(&name),
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
         Command::Google(command) => google(command),
+        Command::Profiles(command) => profiles(command),
     }
 }
 
@@ -337,6 +367,51 @@ fn versions_installed(json: bool) -> ExitCode {
             .collect()
     };
     write_stdout(&text)
+}
+
+fn profiles(command: ProfilesCommand) -> ExitCode {
+    let text = || -> CliResult<String> {
+        let data_dir = paths::data_dir()?;
+        Ok(match command {
+            ProfilesCommand::List { json: true } => {
+                serde_json::to_string(&profiles::list(&data_dir)?)? + "\n"
+            }
+            ProfilesCommand::List { json: false } => profiles::list(&data_dir)?
+                .iter()
+                .map(profile_line)
+                .collect(),
+            ProfilesCommand::Create { name, version } => {
+                profile_line(&profiles::create(&data_dir, &name, version.as_deref())?)
+            }
+            ProfilesCommand::Rename { id, name } => {
+                profile_line(&profiles::rename(&data_dir, &id, &name)?)
+            }
+            ProfilesCommand::SetVersion { id, version } => {
+                profile_line(&profiles::set_version(&data_dir, &id, &version)?)
+            }
+            ProfilesCommand::Delete { id } => {
+                profiles::delete(&data_dir, &id)?;
+                format!("deleted {id}\n")
+            }
+        })
+    };
+    match text() {
+        Ok(text) => write_stdout(&text),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Names hold no tab or line break, as control characters are refused, so the columns stay apart.
+fn profile_line(profile: &Profile) -> String {
+    format!(
+        "{}\t{}\t{}\n",
+        profile.id(),
+        profile.name(),
+        profile.version().unwrap_or("-")
+    )
 }
 
 /// The version code of `name` in the version list, which is read before anything is sent to Google.

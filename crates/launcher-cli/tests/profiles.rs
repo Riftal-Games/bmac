@@ -1,0 +1,167 @@
+//! Runs `bmac profiles ...` with `BMAC_DATA_DIR` pointing at a temp folder.
+//!
+//! Debug builds only: a release binary ignores the data folder override and would read the real folder.
+#![cfg(debug_assertions)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use launcher_core::apk::MANIFEST_ENTRY;
+use launcher_core::apk::extract::GAME_LIBRARY;
+use launcher_core::paths;
+use launcher_core::profiles::PROFILES_FILE;
+
+fn scratch(test: &str) -> PathBuf {
+    let dir = std::env::temp_dir()
+        .join(format!("bmac-cli-profiles-{}", std::process::id()))
+        .join(test);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A version folder as an extraction leaves it, with empty stand-ins for the two files the listing checks.
+fn install(data_dir: &Path, name: &str) {
+    let folder = paths::versions_dir(data_dir).join(name);
+    let library = folder.join(GAME_LIBRARY);
+    fs::create_dir_all(library.parent().unwrap()).unwrap();
+    fs::write(&library, b"").unwrap();
+    fs::write(folder.join(MANIFEST_ENTRY), b"").unwrap();
+}
+
+fn bmac(data_dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_bmac"))
+        .args(args)
+        .env(paths::DATA_DIR_ENV, data_dir)
+        .output()
+        .expect("run bmac")
+}
+
+/// Runs `args`, checks it succeeds, and returns its stdout after checking no path is in it.
+fn ok(data_dir: &Path, args: &[&str]) -> String {
+    let output = bmac(data_dir, args);
+    assert!(output.status.success(), "{args:?}: {output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains(&*data_dir.to_string_lossy()), "{stdout}");
+    assert!(!stdout.contains(PROFILES_FILE), "{stdout}");
+    stdout
+}
+
+/// Runs `args`, checks it fails with nothing on stdout, and returns its stderr after checking no path is in it.
+fn fails(data_dir: &Path, args: &[&str]) -> String {
+    let output = bmac(data_dir, args);
+    assert!(!output.status.success(), "{args:?}: {output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stderr.contains(&*data_dir.to_string_lossy()), "{stderr}");
+    stderr
+}
+
+#[test]
+fn list_on_a_fresh_data_folder_prints_the_default_profile() {
+    let data = scratch("fresh");
+    install(&data, "1.21.72.01");
+    assert_eq!(
+        ok(&data, &["profiles", "list"]),
+        "p1\tDefault\t1.21.72.01\n"
+    );
+    assert!(data.join(PROFILES_FILE).is_file());
+}
+
+#[test]
+fn list_json_prints_ids_names_and_versions() {
+    let data = scratch("json");
+    ok(
+        &data,
+        &["profiles", "create", "Survival", "--version", "1.21.72.01"],
+    );
+    assert_eq!(
+        ok(&data, &["profiles", "list", "--json"]),
+        "[{\"id\":\"p1\",\"name\":\"Default\",\"version\":null},\
+         {\"id\":\"p2\",\"name\":\"Survival\",\"version\":\"1.21.72.01\"}]\n"
+    );
+}
+
+#[test]
+fn every_operation_reaches_the_store() {
+    let data = scratch("operations");
+    assert_eq!(
+        ok(&data, &["profiles", "create", "  Survival  "]),
+        "p2\tSurvival\t-\n"
+    );
+    assert_eq!(
+        ok(
+            &data,
+            &["profiles", "create", "Creative", "--version", "1.21.80.3"]
+        ),
+        "p3\tCreative\t1.21.80.3\n"
+    );
+    assert_eq!(
+        ok(&data, &["profiles", "rename", "p2", "Hardcore"]),
+        "p2\tHardcore\t-\n"
+    );
+    assert_eq!(
+        ok(&data, &["profiles", "set-version", "p2", "1.21.72.01"]),
+        "p2\tHardcore\t1.21.72.01\n"
+    );
+    assert_eq!(ok(&data, &["profiles", "delete", "p1"]), "deleted p1\n");
+    assert_eq!(
+        ok(&data, &["profiles", "list"]),
+        "p2\tHardcore\t1.21.72.01\np3\tCreative\t1.21.80.3\n"
+    );
+}
+
+#[test]
+fn refused_calls_exit_non_zero_and_say_why() {
+    let data = scratch("refused");
+    let cases: [(&[&str], &str); 5] = [
+        (&["profiles", "create", "   "], "1 to 40 characters"),
+        (
+            &["profiles", "create", "Name", "--version", "../x"],
+            "not a plain version name",
+        ),
+        (
+            &["profiles", "rename", "p9", "Name"],
+            "no profile has the id \"p9\"",
+        ),
+        (
+            &["profiles", "set-version", "p1", "1.21/72"],
+            "not a plain version name",
+        ),
+        (
+            &["profiles", "delete", "p1"],
+            "the last profile cannot be deleted",
+        ),
+    ];
+    for (args, expected) in cases {
+        let stderr = fails(&data, args);
+        assert!(stderr.contains(expected), "{args:?}: {stderr}");
+    }
+    assert_eq!(ok(&data, &["profiles", "list"]), "p1\tDefault\t-\n");
+}
+
+#[test]
+fn a_newer_file_is_reported_and_left_as_it_is() {
+    let data = scratch("newer");
+    let bytes = br#"{"schema":2,"profiles":[]}"#;
+    fs::write(data.join(PROFILES_FILE), bytes).unwrap();
+    for args in [
+        &["profiles", "list"][..],
+        &["profiles", "create", "New"],
+        &["profiles", "delete", "p1"],
+    ] {
+        let stderr = fails(&data, args);
+        assert!(stderr.contains("schema 2"), "{args:?}: {stderr}");
+    }
+    assert_eq!(fs::read(data.join(PROFILES_FILE)).unwrap(), bytes);
+}
+
+#[test]
+fn profiles_fails_on_a_relative_data_folder() {
+    let stderr = fails(Path::new("relative-data"), &["profiles", "list"]);
+    assert!(stderr.contains("must be an absolute path"), "{stderr}");
+    assert!(!Path::new("relative-data").exists());
+}
