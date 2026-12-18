@@ -7,6 +7,8 @@ status: in_progress
 depends_on: [T-038]
 e2e: false
 paths:
+  - ui/src/App.test.tsx
+  - e2e/specs/google-download.e2e.ts
   - ui/src/library/**
 ---
 
@@ -41,3 +43,4 @@ versions that can be downloaded.
 
 ## Log
 - 2026-12-18 Nasir: the picker lists only releases that run on this Mac; no Show all option for betas or versions that won't run.
+- 2026-12-18 ui-builder stopped: App.test.tsx:42 and google-download.e2e.ts:73 expect "No version" in the header, which this task changes to "Choose a version". Main session added both to paths (one line each; the e2e spec may also open the picker for a screenshot).
