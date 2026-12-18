@@ -11,6 +11,7 @@ paths:
   - core.lock
   - docs/upstream/patches.md
   - docs/upstream/client-cli.md
+  - docs/upstream/core-build.md
 ---
 
 ## Goal
