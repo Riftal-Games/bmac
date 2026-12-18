@@ -50,3 +50,7 @@ then records what Nasir reports. This is the only task in M3a that contacts Goog
 
 ## Log
 - 2026-12-18 main session: checklist written in docs/manual/M3a-google-download.md; waiting on Nasir.
+- 2026-12-18 Nasir, first run: sign-in worked, the window closed by itself, and the account showed signed in (ADR-007's
+  open point: Google accepted the WKWebView window). Google asked for terms: plain text, one sentence with a link,
+  shown complete. Accept succeeded, but the download failed with terms_not_accepted and the terms screen reopened,
+  in a loop. Paused for T-027.
