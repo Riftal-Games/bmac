@@ -3,7 +3,7 @@ id: T-031
 title: List the game versions installed in bmac's data folder
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -25,17 +25,17 @@ first: launcher-core's `installed::list`, reached from `bmac versions installed`
 command. This closes the gap logged in STATUS (2026-12-18): a downloaded version still showed Download.
 
 ## Acceptance
-- [ ] `cargo test -p launcher-core installed::` passes, with temp-folder tests: a complete folder is listed; skipped
+- [x] `cargo test -p launcher-core installed::` passes, with temp-folder tests: a complete folder is listed; skipped
       are a folder without `AndroidManifest.xml` or without `lib/arm64-v8a/libminecraftpe.so`, a `.extract-*` temp
       folder, an entry that is a symbolic link, a plain file, and a name that is not a plain version name; a missing
       `versions` folder gives an empty list; a linked data or `versions` folder lists nothing; order is newest first
       by numeric parts (`1.21.100.1` before `1.21.72.01` before `1.21.9.0`).
-- [ ] `bmac versions installed` prints one name per line and `--json` prints `[{"name":"1.21.72.01"}]`; with nothing
+- [x] `bmac versions installed` prints one name per line and `--json` prints `[{"name":"1.21.72.01"}]`; with nothing
       installed it prints nothing and exits 0 (CLI test with `BMAC_DATA_DIR` set to a temp folder).
-- [ ] `cargo test -p bmac-app` passes, with a test that `versions_installed` (data folder passed as a value, like
+- [x] `cargo test -p bmac-app` passes, with a test that `versions_installed` (data folder passed as a value, like
       `versions_remote_from`) serialises to `[{"name": ...}]` with no path in it, and the existing source tests
       pass with the new command (starts with `ipc::main_only`; lib.rs, build.rs and main-window.toml agree).
-- [ ] `scripts/gate.sh fast`, `cargo clippy --release --workspace --exclude bmac-app --all-targets -- -D warnings`
+- [x] `scripts/gate.sh fast`, `cargo clippy --release --workspace --exclude bmac-app --all-targets -- -D warnings`
       and `cargo test --release --workspace --exclude bmac-app` pass.
 
 ## Out of scope
@@ -53,3 +53,9 @@ command. This closes the gap logged in STATUS (2026-12-18): a downloaded version
 
 ## Log
 - 2026-12-18 backend-builder stopped: `install::plain_name` is private. Main session added `install/mod.rs` to paths (make it `pub(crate)`, no behaviour change).
+- 2026-12-18 backend-builder: `installed::list` (complete, plain-named, non-linked folders only; newest first by
+  numeric parts, ties by text), `bmac versions installed [--json]`, `versions_installed` (names only, errors `disk`).
+- 2026-12-18 reviewer: PASS, no required fixes. Note for later tasks: `install` refuses `already_installed` when
+  `versions/<name>` exists at all, but `list` skips incomplete folders, so a half-copied folder shows Download and
+  the download then fails. Recorded on T-040.
+- 2026-12-18 merged as 8f3d3de via task-finish (full gate with E2E PASS).

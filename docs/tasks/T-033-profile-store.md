@@ -3,7 +3,7 @@ id: T-033
 title: Keep the launcher's profiles in a JSON file in the data folder
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-031]
 e2e: false
 paths:
