@@ -121,15 +121,22 @@ Upstream fills that folder from the prebuilt `mvk-angle.zip` of the minecraft-li
 
 ## Start a game
 
-A template for S-8. `$BMAC_GAME_DIR` is one extracted game version (client-cli.md, "The game folder").
+`$BMAC_GAME_DIR` is one extracted game version (client-cli.md, "The game folder"). This is the command S-8 ran on
+2026-12-18 to start 1.21.72.01 from bmac's version folder; its log is in ADR-001 ("Launch").
 
 ```sh
 CLIENT="$BUILD/mcpelauncher-client/mcpelauncher-client"
 # Not from inside a game folder: the client would take it as its data dir (client-cli.md, "Working-directory rule").
 cd "$HOME"
+# The client puts its file_handler socket in the default data dir even with -dd; the XDG variables move that dir
+# so nothing is written into upstream's ~/Library/Application Support/mcpelauncher/.
 DYLD_LIBRARY_PATH="$ANGLE_DIR" ANGLE_DEFAULT_PLATFORM=metal \
-  "$CLIENT" -dg "$BMAC_GAME_DIR" -dd "$DATA_DIR" -ww 1280 -wh 720 2>&1 | tee "$LOG"
+XDG_DATA_HOME="$SCRATCH/xdg-data" XDG_CACHE_HOME="$SCRATCH/xdg-cache" \
+  "$CLIENT" -dg "$BMAC_GAME_DIR" -dd "$DATA_DIR" -dc "$CACHE_DIR" -ww 1280 -wh 720 > "$LOG" 2>&1 &
 ```
 
-Lines to look for: `Game version: ...`, `Loaded Minecraft library`, then the GL vendor, renderer and version lines.
+Lines to look for: `Game version: ...`, `Loaded Minecraft library`, then `[GL] Vendor`, `[GL] Renderer` and
+`[GL] Version` (printed by `imgui_ui.cpp:416-418`). For 1.21.72.01 with the `metal-freeze` ANGLE the version line is
+`OpenGL ES 3.0.0 (ANGLE 2.1.24882 git hash: c7068f790980)`. A `Failed to load Minecraft: ... glBindRenderbuffer` error
+before `Creating window` is expected: it is the desktop-GL attempt, after which the client switches to ES.
 Exit 51 means `libminecraftpe.so` did not load (client-cli.md, "Exit codes").

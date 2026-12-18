@@ -8,9 +8,11 @@ S-1 built and measured both bases. The terminal launch of a game is task S-8 (do
 which adds its results to this ADR. The build how-to is in [docs/upstream/core-build.md](../upstream/core-build.md).
 Licence facts are recorded as found and are subject to ADR-005; nothing here concludes on licences.
 
-Scratch paths in pasted output are shortened to `<scratch>`. No game file, APK or sign-in was used. The upstream
-launcher app was not run; its bundle was only listed and its libraries read with `otool`, `lipo`, `codesign -dv`
-and `strings`.
+Scratch paths in pasted output are shortened to `<scratch>`, bmac's Application Support folder to `<data dir>`.
+S-1 used no game file, APK or sign-in. S-8 read the game version bmac downloaded (T-023) from its version folder,
+without copying or changing it, and signed in to nothing. The upstream launcher app was not run in either spike;
+its bundle was only listed, its libraries read with `otool`, `lipo`, `codesign -dv` and `strings`, and, for S-8,
+its two ANGLE libraries copied into a scratch folder.
 
 ## Context
 
@@ -329,11 +331,167 @@ Not attempted in S-1. What it would take, read from the recipes above:
   plus MoltenVK (KhronosGroup release v1.4.1 binary or its own build). No public recipe exists; upstream ships the Edge
   binary instead.
 
-## Launch
+## Launch (S-8, 2026-12-18)
 
-Moved to S-8 (docs/tasks/S-8-core-first-launch.md) on 2026-12-17: the game files come from bmac's own download
-(T-023, game 1.21.72.01), not from the upstream launcher. S-8 adds the launch command, its log tail and the GL version
-line to this ADR. The command template and the ANGLE set-up are in docs/upstream/core-build.md.
+The game version bmac downloaded through Google Play at T-023 (1.21.72.01, in `<data dir>/versions/1.21.72.01`)
+starts from the terminal with bmac-core at the `core.lock` commit, built in a scratch clone, and ANGLE copied from the
+upstream app. No patch to bmac-core was needed.
+
+### Build of the pinned commit
+
+Scratch clone of github.com/Riftal-Games/bmac-core, checked out at `fb58aa2dbd966573844fc3fe53dadcddb6719009`, with
+the submodule URL rewrite from docs/upstream/core-build.md ("Clone"). The rewrite works on the fork: the clone and
+`git submodule update --init --recursive` exited 0, all 33 entries of `git submodule status --recursive` sit at their
+pins with no `+`/`-` marker, and no submodule URL points at Riftal-Games.
+
+| | |
+|---|---|
+| Clone + submodules | 1 min 58 s |
+| Configure | OK, 1 min 03 s (the core-build.md flags, unchanged) |
+| Build | OK, 39 s, `ninja ... mcpelauncher-client`, 457 steps, 63 compiler `warning:` lines, 0 errors |
+| Binary | `<scratch>/build/mcpelauncher-client/mcpelauncher-client`, Mach-O 64-bit arm64, 9,817,248 bytes (same size as S-1's upstream build) |
+| Links outside the OS | Homebrew `openssl@3` `libssl.3.dylib` and `libcrypto.3.dylib` (absolute paths); no `LC_RPATH` |
+
+Configure tail:
+
+```
+-- Generating done (0.1s)
+-- Build files have been written to: <scratch>/build
+```
+
+Build tail:
+
+```
+[452/457] Building CXX object mcpelauncher-client/CMakeFiles/mcpelauncher-client.dir/__/imgui/imgui_widgets.cpp.o
+[453/457] Building C object mcpelauncher-client/CMakeFiles/mcpelauncher-client.dir/src/glad.c.o
+[454/457] Building CXX object mcpelauncher-client/CMakeFiles/mcpelauncher-client.dir/__/imgui/imgui_draw.cpp.o
+[455/457] Building CXX object mcpelauncher-client/CMakeFiles/mcpelauncher-client.dir/__/imgui/imgui.cpp.o
+[456/457] Building CXX object mcpelauncher-client/CMakeFiles/mcpelauncher-client.dir/src/jni/jni_descriptors.cpp.o
+[457/457] Linking CXX executable mcpelauncher-client/mcpelauncher-client
+ld: warning: ignoring duplicate libraries: '-lpthread'
+```
+
+### ANGLE used for the launch
+
+Copied, as Nasir allowed on 2026-12-17, from the installed upstream launcher app
+(`/Applications/Minecraft Bedrock Launcher.app/Contents/Frameworks/`, `CFBundleVersion` 0.2.565) into
+`<scratch>/angle/`. Only `libEGL.dylib` and `libGLESv2.dylib`; nothing was run from the app, and the copies stay in
+the scratch folder.
+
+| File | Size | sha256 | `lipo -info` |
+|---|---|---|---|
+| `libEGL.dylib` | 1,241,248 | `12a228919772eef025ca369ff3ee50ed42d64ef994d9d19c8f9e078acdaf9f5c` | `i386 x86_64 arm64` |
+| `libGLESv2.dylib` | 37,128,704 | `30478f5396b74dd513c48bcf84291a462ed625a0a20f07371fa7484dffdc8ee0` | `i386 x86_64 arm64` |
+
+```
+$ file libEGL.dylib libGLESv2.dylib
+libEGL.dylib (for architecture arm64):	Mach-O 64-bit dynamically linked shared library arm64
+libGLESv2.dylib (for architecture arm64):	Mach-O 64-bit dynamically linked shared library arm64
+$ lipo libGLESv2.dylib -thin arm64 -output libGLESv2.arm64.dylib && strings -a libGLESv2.arm64.dylib | grep 'git hash'
+2.1.24882 git hash: c7068f790980
+```
+
+(`file` also lists the i386 and x86_64 slices; only the arm64 lines are shown.) The arm64 slice of `libGLESv2.dylib`
+reports ANGLE 2.1.24882, commit `c7068f790980`, the head of minecraft-linux/angle `metal-freeze` (see "Where the
+binaries come from"). The arm64 slice of `libEGL.dylib` carries no version string; the `2.1.14073 git hash:
+26930173647b` strings in the universal files are in the x86 slices. Both are ad-hoc signed (`codesign -dv`:
+`Signature=adhoc`), install names `./libEGL.dylib` and `./libGLESv2.dylib`. The renderer line in the log below
+confirms the same build was loaded at run time.
+
+How the client found them: `DYLD_LIBRARY_PATH=<scratch>/angle` (the binary has no rpath and no hardened runtime, so
+dyld honours it), and `ANGLE_DEFAULT_PLATFORM=metal`. No `-fes`: the client first tried desktop GL, failed to load the
+game on `glBindRenderbuffer`, and switched to OpenGL ES through ANGLE (`main.cpp:508-510`), as S-1 read from source.
+
+### Launch command
+
+Run from `$HOME` (not a game folder, see the working-directory rule in client-cli.md). `XDG_DATA_HOME` and
+`XDG_CACHE_HOME` point at scratch because the client always puts its `file_handler` socket in its default data dir,
+even with `-dd`; without them the run would write into the upstream launcher's `~/Library/Application Support/mcpelauncher/`.
+
+```sh
+BMAC_GAME_DIR="$HOME/Library/Application Support/bmac/versions/1.21.72.01"
+CLIENT="<scratch>/build/mcpelauncher-client/mcpelauncher-client"
+cd "$HOME"
+DYLD_LIBRARY_PATH="<scratch>/angle" ANGLE_DEFAULT_PLATFORM=metal \
+XDG_DATA_HOME="<scratch>/xdg-data" XDG_CACHE_HOME="<scratch>/xdg-cache" \
+  "$CLIENT" -dg "$BMAC_GAME_DIR" -dd "<scratch>/data" -dc "<scratch>/cache" -ww 1280 -wh 720 \
+  > "<scratch>/launch.log" 2>&1 &
+```
+
+The client kept running until it was stopped with `kill` (SIGTERM) after the world below was created.
+
+### Log
+
+Start of the log to the first frames (lines 1-6, 24, 28-31, 35, 62-63, 78 and 87-97 of 116; `SwappyGL` hook lines, linker
+notices and JNI start-up lines left out). The device id the game generated is replaced with `<device id>`:
+
+```
+17:58:05 Info  [Launcher] Version: client 7890498 / manifest fb58aa2
+17:58:05 Info  [Launcher] OS: macOS
+17:58:05 Info  [Launcher] Arch: arm64
+17:58:05 Info  [Launcher] Minecraft Package: com.mojang.minecraftpe
+17:58:05 Info  [Launcher] Minecraft Version Code: 972107201
+17:58:05 Info  [Launcher] Game version: 1.21.72.1
+17:58:06 Trace [Launcher] Loading Minecraft library
+17:58:06 Error [MinecraftUtils] Failed to load libpairipcore: dlopen failed: library "libpairipcore.so" not found
+17:58:06 Error [MinecraftUtils] Failed to load Minecraft: dlopen failed: cannot locate symbol "glBindRenderbuffer" referenced by "<data dir>/versions/1.21.72.01/lib/arm64-v8a/libminecraftpe.so"...
+17:58:06 Info  [Launcher] Loading gamepad mappings
+17:58:06 Info  [Launcher] Creating window
+17:58:06 Error [MinecraftUtils] Failed to load libpairipcore: dlopen failed: library "libpairipcore.so" not found
+17:58:07 Info  [Launcher] Loaded Minecraft library
+17:58:07 Debug [Launcher] Minecraft is at offset 0x12C581000
+17:58:07 Info  [Launcher] Executing main thread
+17:58:07 Error [MCPE] *** setCachedDeviceId(<device id>)
+17:58:07 Info  [Bedrock] Breakpad config: directory is: /crash, sessionid is: <session id>
+17:58:07 Info  [Minecraft] NO LOG FILE! - AppPlatform_android::setStorageDirectory - using External dir (NEW) - CurrentFileStoragePath is now '<scratch>/data/'
+17:58:07 Warn  [Minecraft] NO LOG FILE! - [Graphics] The graphics context was gained
+17:58:07 Warn  [Minecraft] NO LOG FILE! - [Graphics] The graphics context was gained
+17:58:07 Warn  [Minecraft] MinecraftGame::init && MinecraftGame::setSize!
+17:58:07 Warn  [FakeEGL] eglQueryString 308d
+17:58:07 Warn  [Main] Android stub ANativeWindow_setBuffersGeometry called
+17:58:07 Info  [GL] Vendor: Google Inc. (Apple)
+17:58:07 Info  [GL] Renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Max, Version 27.2.1 (Build 26B131))
+17:58:07 Info  [GL] Version: OpenGL ES 3.0.0 (ANGLE 2.1.24882 git hash: c7068f790980)
+```
+
+Tail (the last lines, after a world was created; the player name and ids are replaced):
+
+```
+17:58:10 Info  [Minecraft] NO LOG FILE! - Time played notifier not required for 'en'
+18:00:25 Info  [Minecraft] NO LOG FILE! - Opening level '<scratch>/data/games/com.mojang/minecraftWorlds/<world id>/db'
+18:00:25 Info  [Minecraft] NO LOG FILE! - [SERVER] Pack Stack - None
+18:00:26 Info  [Minecraft] NO LOG FILE! - Player connected: <player>, xuid: 
+18:00:30 Info  [Minecraft] NO LOG FILE! - Player Spawned: <player> xuid: , pfid: <pfid>
+```
+
+The game reports **OpenGL ES 3.0** through ANGLE's Metal backend, which is enough for 1.21.72.
+
+Errors in the log that did not stop the game: `libpairipcore.so` is not in this version (optional, client-cli.md);
+`CorePatches` found no `AppPlatform_android23` vtable to patch; eight `Missing native symbol: Java_...` lines from
+`JniSupport` (`MainActivity` register/initialise, Xbox Live, lib HTTP client, XAL web view, Play Integrity).
+
+### Game folder layout
+
+`<data dir>/versions/1.21.72.01/assets/` holds the APK's own `assets/` folder as `assets/assets/` (from the
+`split_install_pack` split), next to files such as `xbox_live_notification.mp3`. That is what the client expects: it
+redirects `.` to `<game dir>/assets/` (`[REDIRECT] . to <data dir>/versions/1.21.72.01/assets/`), the game loaded its
+resources, and the client's own font lookup tries `assets/assets/fonts/Mojangles.ttf` first (client-cli.md). No
+layout change is needed in bmac's extraction.
+
+### What the window showed
+
+The main session took three screenshots of the game window through Deskward, approved by Nasir (`game-window.png`,
+`main-menu-full-screen.png`, `in-world.png`; kept outside the repo):
+
+1. The game window rendered and showed the "Welcome to Minecraft" sign-in prompt. "Maybe later" was chosen; no
+   sign-in was made.
+2. A game dialog, "This device is no longer supported": support has ended, no updates after March 2025, this is
+   the final update for this device, and worlds stay playable.
+3. The main menu, showing v1.21.72.
+4. Play, Create new world, Create: a Survival world loaded and rendered terrain, trees, water, sky and the HUD (hearts,
+   hunger, hotbar). Holding W moved the player forward. The game also noted "You are playing on an external storage".
+
+The world was written to `<scratch>/data/`, outside both repos and outside bmac's data folder.
 
 ## Decision
 
@@ -356,7 +514,8 @@ Why:
   bmac should not take it by default.
 
 What would reopen it: S-8 shows that the game only starts with bedrock-mc's newer client or libc-shim commits, and
-porting them is more than a handful of patches.
+porting them is more than a handful of patches. S-8 (2026-12-18) did not show that: the pinned upstream commit, with no
+patch, started 1.21.72.01 into a playable world ("Launch (S-8, 2026-12-18)" above).
 
 ## Consequences
 
@@ -364,6 +523,8 @@ Easy:
 
 - `scripts/fetch-core.sh` has the measured flags; they are the same for both bases.
 - No Qt and no Homebrew packages beyond cmake, ninja and openssl@3.
+- The pinned commit runs a game bmac downloaded itself (1.21.72.01) with no bmac-core patch, and bmac's version folder
+  layout (nested `assets/assets/`) is what the client expects (S-8).
 
 Hard:
 
@@ -385,6 +546,10 @@ Hard:
 - The client links Homebrew OpenSSL by absolute path and finds ANGLE through rpath or `DYLD_LIBRARY_PATH`. A
   distributable bmac-core needs bundled `libcrypto` (and `libssl` on upstream's curl), an `LC_RPATH`, and no
   `DYLD_*` reliance under the hardened runtime (ADR-005 C).
+- `-dd` does not keep the client out of upstream's data folder: it always creates its `file_handler` socket in the
+  default data dir (`~/Library/Application Support/mcpelauncher/`). S-8 redirected that with `XDG_DATA_HOME` and
+  `XDG_CACHE_HOME`; the launcher (M1) has to set both, or bmac-core needs a patch, so bmac never writes into or shares
+  upstream's folder (ADR-002 lists sharing it as an open question).
 - `scripts/fetch-core.sh` builds with `ninja -C "$cache/build"`, the default `all` target, which S-1 did not measure:
   the measurement built only `mcpelauncher-client`, and `all` also builds the other targets and downloads
   `gamecontrollerdb.txt` from SDL_GameControllerDB `master`. M1 should either build `mcpelauncher-client` only or
@@ -394,9 +559,19 @@ Hard:
 
 Open:
 
-- The first terminal launch, its log and the GL version line (S-8).
-- ES 3.1 on a 1.26.x build stays open. It needs a 1.26.x game folder, an `mvk-angle` folder (Vulkan-backend ANGLE plus
-  MoltenVK 1.4.x and its ICD JSON) next to the client as `../Frameworks/mvk-angle/`, and a log showing `OpenGL ES 3.1`.
+- **ES 3.1 on a 1.26.x build is not checked.** S-8 showed only OpenGL ES 3.0 (Metal ANGLE `c7068f790980`) on
+  1.21.72. The check needs:
+  - a 1.26.x game folder. bmac lists 1.26.x only with `bmac versions remote --all` (T-003 limits the default list to
+    1.19.70 to 1.21.73), and downloading it needs the same signed-in Google account as T-023;
+  - an `mvk-angle` folder (Vulkan-backend ANGLE plus MoltenVK 1.4.x and its `MoltenVK_icd.json`) at
+    `<client dir>/../Frameworks/mvk-angle/`, which a build-tree client does not have. The installed upstream app has
+    one; copying it needs Nasir's permission, like the Metal ANGLE for S-8, and its licence is open (below);
+  - a log with `[GL] Version: OpenGL ES 3.1` and the game reaching its main menu.
   The only known evidence so far is a closed, unmerged PR description (mcpelauncher-client PR 158:
   `ANGLE (Apple, Vulkan 1.1.334 (Apple M1 Max), MoltenVK-0.2.2209)`, OpenGL ES 3.1, game 1.26.60.4).
+- **What makes 1.21.72 say "This device is no longer supported".** The dialog appears after the sign-in prompt
+  (S-8, "What the window showed"); worlds still play. Not known whether the game decides from the Android API level or
+  device it is shown, or from the OpenGL ES 3.0 context (versions after March 2025 need ES 3.1, per the upstream README's
+  macOS warning). Reading which value the game checks, or launching with an ES 3.1 context, would answer it.
+- The Xbox sign-in prompt was dismissed ("Maybe later"); sign-in through the game is ADR-003's question.
 - Whether bmac may redistribute the Edge-derived `mvk-angle` binaries (ADR-005).
