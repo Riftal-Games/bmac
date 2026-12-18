@@ -36,6 +36,8 @@ bmac-core's changes sit as ordinary commits in those copies instead of patch fil
       message; `patches/` and the apply step are gone; docs/upstream/patches.md lists repository and commit.
 - [ ] `core.lock` points at the new bmac-core commit; `scripts/fetch-core.sh` builds it from a clean cache, and
       1.26.71.1 reaches its start screen on that build (main session checks a world).
+- [ ] The client reads the sign-in window's stdout to EOF instead of one 1024-byte read
+      (`src/xal_webview_qt.cpp`), and `crates/signin-window` lifts its 1024-byte line limit to match (T-054 log).
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Out of scope

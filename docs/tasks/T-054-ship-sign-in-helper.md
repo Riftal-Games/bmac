@@ -11,6 +11,7 @@ paths:
   - crates/launcher-core/src/gamebundle/**
   - docs/upstream/core-build.md
   - docs/upstream/xbox-sign-in.md
+  - crates/signin-window/**
 ---
 
 ## Goal
@@ -30,3 +31,5 @@ of failing with Llama (0x80070057).
 - T-052 (the helper, its argv contract and the cap), T-049 (helper bundle), ADR-003 option A.
 
 ## Log
+- 2026-12-19 A real sign-in (Nasir, with 2FA) failed: the helper refused a result over 512 bytes (T-052's
+  PIPE_BUF cap). This task raises the limit to the client's 1024-byte read; T-053 makes the client read to EOF.
