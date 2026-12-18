@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/launcher-core", "crates/launcher-cli", "src-tauri"]
+members = ["crates/launcher-core", "crates/launcher-cli", "crates/signin-window", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -32,6 +32,11 @@ security-framework = { version = "3.7.0", default-features = false }
 prost = { version = "0.14.6", default-features = false, features = ["derive", "std"] }
 # Free disk space through statfs(2), and whether a process still runs through kill(2) with signal 0, as safe Rust.
 rustix = { version = "1.1.6", features = ["fs", "process"] }
+# The sign-in window (crates/signin-window) uses the webview stack Tauri 2.12.7 already locks, so the workspace
+# builds one wry, tao and muda. Move these with tauri in src-tauri/Cargo.toml.
+wry = { version = "0.57.4", default-features = false }
+tao = { version = "0.37.3", default-features = false, features = ["rwh_06"] }
+muda = { version = "0.20.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

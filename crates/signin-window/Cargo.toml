@@ -1,0 +1,22 @@
+[package]
+name = "signin-window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# mcpelauncher-client runs a program by this exact name for the Microsoft sign-in page (ADR-003 option A).
+[[bin]]
+name = "mcpelauncher-webview"
+path = "src/main.rs"
+
+[dependencies]
+wry.workspace = true
+tao.workspace = true
+muda.workspace = true
+# `stdio` points the process's own stdout and stderr at /dev/null, so nothing but the result reaches the client.
+# `pipe` gives the platform's PIPE_BUF.
+rustix = { workspace = true, features = ["stdio", "pipe"] }
+
+[lints]
+workspace = true
