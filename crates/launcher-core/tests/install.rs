@@ -270,6 +270,7 @@ mod install {
 
     fn describe(event: &Event<'_>) -> String {
         match event {
+            Event::Planned { files, total } => format!("planned {files} files {total} bytes"),
             Event::File {
                 name, no_digest, ..
             } => format!("file {name} hash={}", no_digest.is_none()),
@@ -337,6 +338,7 @@ mod install {
         assert_eq!(
             events,
             [
+                format!("planned 2 files {} bytes", base_size + split_size),
                 "file base.apk hash=true".to_owned(),
                 format!("progress base.apk {base_size}/{base_size}"),
                 format!("file {SPLIT_FILE} hash=true"),
@@ -622,6 +624,73 @@ mod install {
             "{result:?}"
         );
         assert!(!scratch.version().exists());
+    }
+
+    #[test]
+    fn a_resumed_download_plans_the_whole_size_and_reports_bytes_on_disk() {
+        let mut scratch = Scratch::new("planned_resume", &no_terms());
+        let (base, split) = (scratch.offered(0), scratch.offered(1));
+        scratch.plan(&base, &split);
+        scratch.serve(0);
+        fs::create_dir_all(scratch.downloads()).unwrap();
+        let half = split.size / 2;
+        fs::write(
+            scratch.downloads().join(format!("{SPLIT_FILE}.part")),
+            &scratch.apks[1][..half],
+        )
+        .unwrap();
+        scratch
+            .server
+            .mock("GET", split.path)
+            .match_header("range", format!("bytes={half}-").as_str())
+            .with_status(206)
+            .with_header(
+                "content-range",
+                &format!("bytes {half}-{}/{}", split.size - 1, split.size),
+            )
+            .with_body(&scratch.apks[1][half..])
+            .create();
+
+        let (result, events) = scratch.run();
+
+        assert_eq!(result.unwrap(), scratch.version());
+        let total = base.size + split.size;
+        assert_eq!(events[0], format!("planned 2 files {total} bytes"));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.starts_with("planned"))
+                .count(),
+            1,
+            "{events:?}"
+        );
+        assert!(
+            events.contains(&format!("progress {SPLIT_FILE} {0}/{0}", split.size)),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_failed_plan_sends_no_event() {
+        let mut scratch = Scratch::new("plan_failure", &no_terms());
+        let delivery = scratch
+            .server
+            .mock("GET", delivery_path(u64::from(CODE)).as_str())
+            .with_status(500)
+            .expect(1)
+            .create();
+        let apks = scratch
+            .server
+            .mock("GET", Matcher::Regex("^/apk/".into()))
+            .expect(0)
+            .create();
+
+        let (result, events) = scratch.run();
+
+        assert!(matches!(result, Err(InstallError::Plan(_))), "{result:?}");
+        assert!(events.is_empty(), "{events:?}");
+        delivery.assert();
+        apks.assert();
     }
 
     #[test]

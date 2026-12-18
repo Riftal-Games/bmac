@@ -139,9 +139,9 @@ enum VersionsCommand {
         name: String,
     },
     /// Download a game version from Google Play, named as in the version list, into bmac's versions folder, and
-    /// delete the APKs. Prints a line per file when only its size can be checked, a progress line per file at
-    /// most every 500 ms, then the folder path. Never accepts Google Play's terms, and never prints a download
-    /// URL, cookie or token.
+    /// delete the APKs. Prints the file count and total size once Google's plan is known, a line per file when
+    /// only its size can be checked, a progress line per file at most every 500 ms, then the folder path. Never
+    /// accepts Google Play's terms, and never prints a download URL, cookie or token.
     Download {
         /// The version name, for example 1.21.72.01.
         name: String,
@@ -449,6 +449,7 @@ fn versions_check(name: &str) -> ExitCode {
 fn versions_download(name: &str) -> ExitCode {
     let mut on_event = |event: Event<'_>| {
         let line = match event {
+            Event::Planned { files, total } => planned_line(files, total),
             Event::File {
                 name,
                 no_digest: Some(why),
@@ -494,6 +495,12 @@ fn versions_download(name: &str) -> ExitCode {
     }
 }
 
+/// `12 files, 770.1 MB`: what a download fetches, once Google's plan is known.
+fn planned_line(files: usize, total: u64) -> String {
+    let noun = if files == 1 { "file" } else { "files" };
+    format!("{files} {noun}, {:.1} MB", total as f64 / 1_000_000.0)
+}
+
 fn version_line(version: &RemoteVersion) -> String {
     let channel = if version.beta() { "beta" } else { "release" };
     let range = if version.runs_on_this_mac() {
@@ -521,5 +528,16 @@ fn write_stdout(text: &str) -> ExitCode {
             eprintln!("bmac: could not write output: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::planned_line;
+
+    #[test]
+    fn the_planned_line_counts_files_and_megabytes() {
+        assert_eq!(planned_line(12, 770_100_000), "12 files, 770.1 MB");
+        assert_eq!(planned_line(1, 49_999), "1 file, 0.0 MB");
     }
 }

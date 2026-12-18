@@ -42,6 +42,11 @@ const EXTRACT_PREFIX: &str = ".extract-";
 
 #[derive(Debug)]
 pub enum Event<'a> {
+    /// Google's plan is known: `files` APKs of `total` bytes in all. Sent once, before the first [`Event::File`].
+    Planned {
+        files: usize,
+        total: u64,
+    },
     /// A file's download starts. `no_digest` says why only its size can be checked.
     File {
         name: &'a str,
@@ -126,6 +131,10 @@ pub fn download_version_with(
     }
     let plan = delivery::plan(http, google, store, version_code).map_err(InstallError::Plan)?;
     let apks: Vec<PathBuf> = plan.files().map(|file| folder.join(file.name())).collect();
+    on_event(Event::Planned {
+        files: apks.len(),
+        total: plan.total_size(),
+    });
     let result = fetch_all(http, &plan, &apks, on_event, cancel)
         .and_then(|()| extract(&plan, name, &apks, data_dir, on_event, free_space));
     match &result {

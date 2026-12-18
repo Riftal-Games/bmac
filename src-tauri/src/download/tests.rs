@@ -212,6 +212,10 @@ impl Fake {
 fn every_download_event_serialises_to_its_event_tag_and_fields() {
     let events = [
         DownloadEvent::Started,
+        DownloadEvent::Planned {
+            files: 2,
+            total: 770_100_000,
+        },
         DownloadEvent::Progress {
             file: "base.apk".to_owned(),
             done: 5,
@@ -231,6 +235,7 @@ fn every_download_event_serialises_to_its_event_tag_and_fields() {
         serde_json::to_value(events).unwrap(),
         json!([
             { "event": "started" },
+            { "event": "planned", "files": 2, "total": 770_100_000 },
             { "event": "progress", "file": "base.apk", "done": 5, "total": 10 },
             { "event": "extracting" },
             { "event": "finished", "path": "/data/versions/1.21.72.01", "apks_left": 2 },
@@ -269,6 +274,7 @@ fn a_full_download_reports_progress_then_finished_and_frees_the_place() {
         events,
         [
             json!({ "event": "started" }),
+            json!({ "event": "planned", "files": 1, "total": size }),
             json!({ "event": "progress", "file": "base.apk", "done": 0, "total": size }),
             json!({ "event": "progress", "file": "base.apk", "done": size, "total": size }),
             json!({ "event": "extracting" }),

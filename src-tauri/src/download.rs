@@ -24,12 +24,19 @@ mod tests;
 // of 100 ms or more keeps them at or under about 10 a second per file.
 const _: () = assert!(install::PROGRESS_INTERVAL.as_millis() >= 100);
 
-/// What the channel of `versions_download` receives, tagged by `event`: `started` first, then `progress` and
-/// `extracting`, then exactly one of `finished`, `failed` and `cancelled`. Never a URL, cookie, token or id.
+/// What the channel of `versions_download` receives, tagged by `event`: `started` first, then `planned` once
+/// Google's plan is known, then `progress` and `extracting`, then exactly one of `finished`, `failed` and
+/// `cancelled`. Never a URL, cookie, token or id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum DownloadEvent {
     Started,
+    /// The download fetches `files` APKs of `total` bytes in all. A `progress` event's `done` counts bytes on
+    /// disk, resumed ones included, so the sum of each file's latest `done` reaches `total`.
+    Planned {
+        files: usize,
+        total: u64,
+    },
     /// `file` is the APK's name, such as `base.apk`; a file's first event has `done` 0.
     Progress {
         file: String,
@@ -53,6 +60,7 @@ impl DownloadEvent {
     /// `None` for [`Event::NotDeleted`], which the UI learns from `finished`.
     fn from_core(event: &Event<'_>) -> Option<Self> {
         match *event {
+            Event::Planned { files, total } => Some(Self::Planned { files, total }),
             Event::File { name, size, .. } => Some(Self::Progress {
                 file: name.to_owned(),
                 done: 0,

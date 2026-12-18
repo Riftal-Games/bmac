@@ -108,8 +108,10 @@ fn offered(url: &str, sizes: [usize; 2]) -> Vec<u8> {
     field(1, &field(21, &field(2, &data)))
 }
 
-fn serve(server: &mut ServerGuard, apks: &Path) {
+/// Serves the two fixture APKs and returns their total size.
+fn serve(server: &mut ServerGuard, apks: &Path) -> usize {
     let apks = game_apks(apks);
+    let total = apks[0].len() + apks[1].len();
     let url = server.url();
     server
         .mock("GET", "/versions.arm64-v8a.json.min")
@@ -139,6 +141,7 @@ fn serve(server: &mut ServerGuard, apks: &Path) {
         .mock("POST", Matcher::Regex("acceptTos".into()))
         .expect(0)
         .create();
+    total
 }
 
 fn bmac(server: &ServerGuard, data: &Path, name: &str) -> Output {
@@ -171,7 +174,7 @@ fn text(bytes: &[u8]) -> String {
 fn download_prints_progress_per_file_then_the_folder_and_never_a_url() {
     let mut server = mockito::Server::new();
     let data = scratch("full");
-    serve(&mut server, &data.with_extension("apks"));
+    let total = serve(&mut server, &data.with_extension("apks"));
 
     let output = bmac(&server, &data, "1.21.72.01");
 
@@ -182,6 +185,13 @@ fn download_prints_progress_per_file_then_the_folder_and_never_a_url() {
         assert!(!all.contains(secret), "{secret:?} printed: {all}");
     }
     let lines: Vec<&str> = stdout.lines().collect();
+    let planned = format!("2 files, {:.1} MB", total as f64 / 1_000_000.0);
+    assert_eq!(lines.first().copied(), Some(planned.as_str()), "{stdout}");
+    assert_eq!(
+        lines.iter().filter(|line| **line == planned).count(),
+        1,
+        "{stdout}"
+    );
     let version = data.join("versions/1.21.72.01");
     assert_eq!(lines.last().copied(), Some(version.to_str().unwrap()));
     assert!(version.join("lib/arm64-v8a/libminecraftpe.so").is_file());
