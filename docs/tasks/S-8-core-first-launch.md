@@ -3,7 +3,7 @@ id: S-8
 title: Launch a downloaded game from the terminal with bmac-core (ADR-001)
 milestone: M0
 area: core
-status: todo
+status: in_progress
 depends_on: [S-1, T-023]
 e2e: false
 paths:

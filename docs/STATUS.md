@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-035 (4e39a38)
-In progress: M3b (concept A UI): T-034 (review), T-036
+Last merged: T-034 (1658f99)
+In progress: M3b (concept A UI): T-036 (review); S-8 (first game launch)
 Next: S-1, which waits on Nasir
 Next after M3a: S-8 (first game launch with bmac-core), now unblocked
 Waiting on Nasir (S-1):
@@ -15,7 +15,7 @@ Waiting on Nasir (S-1):
 |---|---|---|---|
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
-| S-8 | Launch a downloaded game from the terminal with bmac-core (ADR-001) | core | todo (needs T-023) |
+| S-8 | Launch a downloaded game from the terminal with bmac-core (ADR-001) | core | in_progress |
 | S-2 | Record what mcpelauncher-client needs to start a game version (ADR-002) | backend | done |
 | S-3 | Record how upstream Xbox sign-in works without the Qt UI (ADR-003) | backend | done (ADR-003 proposed, 3 questions for Nasir) |
 | S-4 | Record the WebdriverIO embedded-provider setup (ADR-004) | infra | done (ADR-004 accepted) |
@@ -105,7 +105,7 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 | T-031 | List the game versions installed in bmac's data folder | backend | done |
 | T-032 | Lay out the developer screen as concept A's sidebar beside a main pane | ui | done |
 | T-033 | Keep the launcher's profiles in a JSON file in the data folder | backend | done |
-| T-034 | Move the Google account into an avatar menu in the sidebar's corner | ui | in_progress |
+| T-034 | Move the Google account into an avatar menu in the sidebar's corner | ui | done |
 | T-035 | Expose the profile store as Tauri commands | backend | done |
 | T-036 | Report a download's total size and file count once Google's plan is known | backend | in_progress |
 | T-037 | Add typed UI wrappers for the installed versions and the profile commands | ui | todo |
