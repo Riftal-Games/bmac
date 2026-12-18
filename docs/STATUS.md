@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: S-13 (207c4f7): 1.26.71.1 creates and opens a world with three core fixes; the local NetherNet join times out
-In progress: none. Waiting on Nasir: ADR-013 (land the three fixes, join spike, decompiler). M3b paused at T-040.
+In progress: S-14 (local world join on 1.26.71.1, with Ghidra). Next: land ADR-013's three core fixes. M3b paused at T-040.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
