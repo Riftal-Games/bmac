@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-050 (4f0266e): the pinned bmac-core build loads a 1.26.71.1 world
-In progress: T-052 (sign-in window, ADR-003 option A), T-051 (window title, menu strip). Next: T-053 (all engine repos into Riftal-Games, decided by Nasir 2026-12-19). M3b paused at T-040.
+Last merged: T-052 (6049472): Xbox sign-in works in 1.26.71.1 through bmac's window; the game joined CubeCraft
+In progress: T-051 (window title, menu strip; in review). Next: T-054 (sign-in window beside the client), T-053 (all engine repos into Riftal-Games, decided by Nasir 2026-12-19). M3b paused at T-040.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):

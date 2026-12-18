@@ -3,7 +3,7 @@ id: T-052
 title: Show the game's Microsoft sign-in in a bmac-owned window
 milestone: M4
 area: backend
-status: in_progress
+status: done
 depends_on: [T-050]
 e2e: false
 paths:
@@ -47,3 +47,9 @@ back to the game. Today the game fails with "Llama (0x80070057)" because no `mcp
 - 2026-12-19 Review PASS; fixed before merge: the end-prefix matcher compares bytes (a multi-byte character at the
   scheme boundary panicked), and the stdout line is capped at PIPE_BUF (512) so the write is atomic.
 - 2026-12-19 Nasir: go ahead; build the sign-in window now.
+
+## Result
+Merged 6049472 (2026-12-19), full gate PASS. `crates/signin-window` builds `mcpelauncher-webview`; on 1.26.71.1 it
+opened from the game's "Sign in now", Nasir signed in, and the game joined CubeCraft. Carried to T-054: placing the
+helper beside the client in bmac's engine install, and the live checks still open (cancel from the game, full
+screen, passkeys, a real result against the 512-byte cap).
