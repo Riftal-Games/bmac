@@ -85,6 +85,8 @@ How to try: `just gate-full` runs every check and an E2E test against the real a
   version still shows Download; the redesign shows installed versions with Play (needs a backend list of installed
   versions).
 
+- 2026-12-18 Nasir: the running game shows "mcpelauncher-client" in the menu bar and the engine's debug strip in its window; T-049 (M1) fixes both. Open: the name shown while playing.
+
 Decisions waiting on Nasir, by ADR:
 - S-1 (blocks M0): Screen Recording permission or a manual screenshot for launch evidence. (Game version and who
   forks bmac-core: decided 2026-12-17, see above.)
