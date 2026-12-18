@@ -3,7 +3,7 @@ id: T-051
 title: Show the profile name as the game window title and hide the engine's menu strip
 milestone: M1
 area: core
-status: todo
+status: in_progress
 depends_on: [T-050]
 e2e: false
 paths:

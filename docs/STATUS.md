@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: T-050 (4f0266e): the pinned bmac-core build loads a 1.26.71.1 world
-In progress: T-052 (sign-in window, ADR-003 option A). Next: T-051. M3b paused at T-040.
+In progress: T-052 (sign-in window, ADR-003 option A), T-051 (window title, menu strip). M3b paused at T-040.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
