@@ -79,6 +79,11 @@ four of five spikes merged. Nothing launches the game yet; that is S-1, then M1.
 
 How to try: `just gate-full` runs every check and an E2E test against the real app. `just dev` opens the app.
 
+- 2026-12-18 (Nasir, by voice, to confirm in ADR-002): launching a downloaded version requires a signed-in Google
+  account that owns the game. Gap found: the version list doesn't know which versions are installed, so a downloaded
+  version still shows Download; the redesign shows installed versions with Play (needs a backend list of installed
+  versions).
+
 Decisions waiting on Nasir, by ADR:
 - S-1 (blocks M0): Screen Recording permission or a manual screenshot for launch evidence. (Game version and who
   forks bmac-core: decided 2026-12-17, see above.)
