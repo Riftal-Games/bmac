@@ -37,7 +37,7 @@ describe("App", () => {
     expect(within(nav).getByRole("button", { name: "Settings" })).not.toHaveAttribute("aria-current");
     const main = screen.getByRole("main");
     expect(await within(main).findByRole("heading", { name: "Get the game" })).toBeInTheDocument();
-    expect(await within(main).findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
+    expect(await within(nav).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith("versions_remote", { all: false });
     expect(screen.queryByRole("contentinfo")).toBeNull();
   });

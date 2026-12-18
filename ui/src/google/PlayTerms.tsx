@@ -1,132 +1,12 @@
 import { motion } from "motion/react";
 import { Dialog } from "radix-ui";
-import { useEffect, useId, useRef, type ReactNode, type Ref } from "react";
-import type { GooglePlayErrorKind } from "../ipc/google";
+import { useEffect, useId, useRef } from "react";
+import { playFailures } from "./playText";
 import { Spinner } from "./Spinner";
-import { danger, ease, enter, focusRing, primary, quiet } from "./styles";
+import { ease, enter, focusRing, primary, quiet } from "./styles";
 import type { useGoogleTerms } from "./useGoogleTerms";
 
 type Terms = ReturnType<typeof useGoogleTerms>;
-
-const playFailures: Record<GooglePlayErrorKind, string> = {
-  network: "Check your internet connection, then try again.",
-  refused: "Google Play refused the request. Try again later, or sign out and sign in again.",
-  store: "bmac couldn't read the account token from the macOS Keychain. If a Keychain prompt appeared, allow it.",
-  not_signed_in: "bmac has no usable account token for Google Play. Sign out, then sign in again.",
-  not_checked_in: "Google Play isn't set up for this account yet. Try again.",
-  terms_changed: "Google changed its terms. Try again to read the new ones.",
-  unusable: "Google Play sent an answer bmac can't read. Try again in a moment.",
-  unknown: "Something unexpected went wrong. Try again.",
-};
-
-function Row({
-  tone,
-  icon,
-  title,
-  rowRef,
-  children,
-}: {
-  tone: "accent" | "warning" | "muted";
-  icon: ReactNode;
-  title: string;
-  rowRef?: Ref<HTMLDivElement>;
-  children?: ReactNode;
-}) {
-  const tones = {
-    accent: "border-accent/30 bg-accent/5",
-    warning: "border-warning/30 bg-warning/5",
-    muted: "border-border bg-surface/40",
-  };
-  const marks = { accent: "bg-accent/15 text-accent", warning: "bg-warning/15 text-warning", muted: "text-text-faint" };
-  return (
-    <motion.div
-      key={title}
-      {...enter}
-      ref={rowRef}
-      tabIndex={-1}
-      className={`flex items-center gap-3 rounded-md border px-4 py-3 text-sm outline-none ${tones[tone]}`}
-    >
-      <span aria-hidden className={`grid size-7 shrink-0 place-items-center rounded-full font-bold ${marks[tone]}`}>
-        {icon}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="font-semibold text-text">{title}</span>
-        {children}
-      </div>
-    </motion.div>
-  );
-}
-
-/** The signed-in account's Google Play state, under the account summary. */
-export function PlayStatus({
-  terms,
-  reviewRef,
-  rowRef,
-}: {
-  terms: Terms;
-  reviewRef: Ref<HTMLButtonElement>;
-  rowRef: Ref<HTMLDivElement>;
-}) {
-  const titleId = useId();
-  const { state } = terms;
-  if (state.status === "idle") return null;
-  if (state.status === "check_failed") {
-    return (
-      <motion.div
-        {...enter}
-        role="alert"
-        aria-labelledby={titleId}
-        className="flex items-center gap-3 rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
-      >
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span id={titleId} className="font-semibold text-danger">
-            Couldn't set up Google Play
-          </span>
-          <span className="text-text-muted">{playFailures[state.kind]}</span>
-        </div>
-        <motion.button type="button" onClick={terms.retry} whileTap={{ scale: 0.96 }} className={danger}>
-          Retry
-        </motion.button>
-      </motion.div>
-    );
-  }
-  if (state.status === "checking" && !state.changed) {
-    return (
-      <Row tone="muted" icon={<Spinner />} title="Checking Google Play…" rowRef={rowRef}>
-        <span className="text-text-muted">Setting up this account with Google Play.</span>
-      </Row>
-    );
-  }
-  if (state.status === "not_required" || state.status === "accepted") {
-    return (
-      <Row
-        tone="accent"
-        icon="✓"
-        title={state.status === "accepted" ? "Google Play's terms accepted" : "Google Play is ready"}
-        rowRef={rowRef}
-      >
-        <span className="text-text-muted">Downloads are available for this account.</span>
-      </Row>
-    );
-  }
-  return (
-    <Row tone="warning" icon="!" title="Google Play's terms are waiting" rowRef={rowRef}>
-      <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <span className="text-text-muted">Downloads stay off until you accept them.</span>
-        <motion.button
-          ref={reviewRef}
-          type="button"
-          onClick={terms.review}
-          whileHover={{ y: -1 }}
-          whileTap={{ scale: 0.96 }}
-          className={quiet}
-        >
-          Review terms
-        </motion.button>
-      </span>
-    </Row>
-  );
-}
 
 function TermsText({ paragraphs }: { paragraphs: string[][] | null }) {
   if (paragraphs === null) {
@@ -272,8 +152,7 @@ export function PlayTermsDialog({ terms, onClosed }: { terms: Terms; onClosed: (
               </Notice>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-text-faint">bmac never signs you up for Google's marketing e-mails.</span>
+            <div className="flex justify-end">
               <div className="flex gap-2">
                 <Dialog.Close className={quiet}>Not now</Dialog.Close>
                 <motion.button

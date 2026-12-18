@@ -2,7 +2,7 @@ import type { DownloadErrorKind } from "../ipc/versions";
 import type { DownloadState } from "./useDownload";
 
 const tryAgain = "Something unexpected went wrong. Retry the download.";
-const reviewTerms = "Review and accept Google Play's terms in the Google account card, then download again.";
+const reviewTerms = "Review and accept Google Play's terms, then download again.";
 
 export const downloadFailures: Record<DownloadErrorKind, { title: string; body: string }> = {
   no_space: {
@@ -29,7 +29,7 @@ export const downloadFailures: Record<DownloadErrorKind, { title: string; body: 
   },
   not_checked_in: {
     title: "Google Play isn't set up yet",
-    body: "Wait until the Google account card shows Google Play is ready, then retry.",
+    body: "Wait until Google Play is set up, then retry.",
   },
   not_offered: {
     title: "Google Play doesn't offer this version",

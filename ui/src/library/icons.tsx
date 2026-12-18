@@ -1,10 +1,10 @@
 /** Line icons drawn on a 24-unit grid, as in concept A's mockups. They take the text colour around them. */
-function Icon({ children }: { children: React.ReactNode }) {
+function Icon({ size = 18, children }: { size?: number; children: React.ReactNode }) {
   return (
     <svg
       aria-hidden="true"
-      width="18"
-      height="18"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -37,6 +37,24 @@ export function SettingsIcon() {
       <path d="M4 17h1" />
       <path d="M11 17h9" />
       <circle cx="8" cy="17" r="2.5" />
+    </Icon>
+  );
+}
+
+export function ChevronIcon() {
+  return (
+    <Icon size={16}>
+      <path d="M6 9l6 6 6-6" />
+    </Icon>
+  );
+}
+
+export function SignOutIcon() {
+  return (
+    <Icon size={16}>
+      <path d="M14 4h5v16h-5" />
+      <path d="M10 8l-4 4 4 4" />
+      <path d="M6 12h9" />
     </Icon>
   );
 }

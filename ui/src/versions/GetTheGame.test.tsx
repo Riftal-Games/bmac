@@ -1,6 +1,8 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
+import { useGoogleTerms } from "../google/useGoogleTerms";
 import { GetTheGame } from "./GetTheGame";
 
 const invoke = vi.fn();
@@ -27,6 +29,13 @@ function answer(byAll: (all: boolean) => Promise<Wire[]>) {
   });
 }
 
+// The frame owns the account and Play's terms; this stands in for it.
+function Screen() {
+  const account = useGoogleAccount();
+  const terms = useGoogleTerms(hasAccount(account.state));
+  return <GetTheGame account={account.state} terms={terms} />;
+}
+
 function rows() {
   return within(screen.getByRole("list", { name: "Game versions" })).getAllByRole("listitem");
 }
@@ -38,7 +47,7 @@ describe("GetTheGame", () => {
 
   it("lists the versions that run on this Mac in the order the backend sends them", async () => {
     answer(async () => releases);
-    render(<GetTheGame />);
+    render(<Screen />);
 
     await screen.findByRole("list", { name: "Game versions" });
     expect(rows().map((row) => within(row).getByTestId("version-name").textContent)).toEqual([
@@ -50,9 +59,20 @@ describe("GetTheGame", () => {
     expect(screen.getByRole("switch", { name: "Show all versions" })).not.toBeChecked();
   });
 
+  it("shows no account card, and says to sign in while signed out", async () => {
+    answer(async () => releases);
+    render(<Screen />);
+
+    await screen.findByRole("list", { name: "Game versions" });
+    expect(await screen.findByText("Sign in to download.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Google account" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sign in/ })).toBeNull();
+    expect(screen.queryByRole("status", { name: /account/i })).toBeNull();
+  });
+
   it("renders a version name as text, never as markup", async () => {
     answer(async () => [{ name: "<img src=x onerror=alert(1)>", code: 1, beta: false, runs_on_this_mac: true }]);
-    const { container } = render(<GetTheGame />);
+    const { container } = render(<Screen />);
 
     expect(await screen.findByTestId("version-name")).toHaveTextContent("<img src=x onerror=alert(1)>");
     expect(container.querySelector("img")).toBeNull();
@@ -60,7 +80,7 @@ describe("GetTheGame", () => {
 
   it("shows a designed loading state while the list is on its way", () => {
     answer(() => new Promise(() => {}));
-    render(<GetTheGame />);
+    render(<Screen />);
 
     expect(screen.getByRole("status", { name: "Loading game versions" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Game versions" })).toBeNull();
@@ -68,7 +88,7 @@ describe("GetTheGame", () => {
 
   it("explains an empty list and offers to show every version", async () => {
     answer(async (all) => (all ? everything : []));
-    render(<GetTheGame />);
+    render(<Screen />);
 
     expect(await screen.findByRole("heading", { name: "No versions run on this Mac yet" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Game versions" })).toBeNull();
@@ -87,7 +107,7 @@ describe("GetTheGame", () => {
       if (calls === 1) throw "versiondb: connection refused";
       return releases;
     });
-    render(<GetTheGame />);
+    render(<Screen />);
 
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByRole("heading", { name: "Couldn't load the version list" })).toBeInTheDocument();
@@ -103,7 +123,7 @@ describe("GetTheGame", () => {
 
   it("shows every version with betas and unsupported versions marked when the toggle is on", async () => {
     answer(async (all) => (all ? everything : releases));
-    render(<GetTheGame />);
+    render(<Screen />);
     await screen.findByRole("list", { name: "Game versions" });
 
     await userEvent.click(screen.getByRole("switch", { name: "Show all versions" }));
@@ -123,7 +143,7 @@ describe("GetTheGame", () => {
     answer((all) =>
       all ? Promise.resolve(everything) : new Promise((resolve) => (finishDefault = resolve)),
     );
-    render(<GetTheGame />);
+    render(<Screen />);
 
     await userEvent.click(screen.getByRole("switch", { name: "Show all versions" }));
     await vi.waitFor(() => expect(rows()).toHaveLength(4));

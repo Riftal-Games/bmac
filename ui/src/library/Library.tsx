@@ -1,5 +1,9 @@
 import { LayoutGroup, motion } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
+import { AccountCorner } from "../google/AccountCorner";
+import { PlayTermsDialog } from "../google/PlayTerms";
+import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
+import { useGoogleTerms } from "../google/useGoogleTerms";
 import { GetTheGame } from "../versions/GetTheGame";
 import { DownloadIcon, SettingsIcon } from "./icons";
 import { ease, focusRing } from "./motion";
@@ -12,14 +16,17 @@ function PlaceButton({
   icon,
   selected,
   onSelect,
+  buttonRef,
 }: {
   label: string;
   icon: ReactNode;
   selected: boolean;
   onSelect: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <motion.button
+      ref={buttonRef}
       type="button"
       aria-current={selected ? "page" : undefined}
       onClick={onSelect}
@@ -64,10 +71,23 @@ function Pane({ shown, children }: { shown: boolean; children: ReactNode }) {
 
 /**
  * Concept A's frame (ADR-008): a sidebar of places beside a main pane that shows the selected one. Settings and the
- * account sit in the sidebar's bottom corner.
+ * account sit in the sidebar's bottom corner. The frame owns the Google account and Play's terms, so the corner,
+ * the terms dialog and Get the game share one of each.
  */
-export function Library({ account }: { account?: ReactNode }) {
+export function Library() {
   const [place, setPlace] = useState<Place>("get-the-game");
+  const account = useGoogleAccount();
+  const terms = useGoogleTerms(hasAccount(account.state));
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+
+  // The dialog opens by itself, so it may close over Settings. Focus then stays on what is showing rather than going
+  // into the hidden Get the game pane, where it would fall to the body.
+  const afterTerms = () => {
+    if (place === "get-the-game") (reviewButton.current ?? heading.current)?.focus();
+    else settingsButton.current?.focus();
+  };
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -88,21 +108,18 @@ export function Library({ account }: { account?: ReactNode }) {
             icon={<SettingsIcon />}
             selected={place === "settings"}
             onSelect={() => setPlace("settings")}
+            buttonRef={settingsButton}
           />
         </LayoutGroup>
         <div data-testid="account-slot" className="flex flex-col">
-          {account && (
-            <>
-              <div aria-hidden className="my-1 h-px bg-border" />
-              {account}
-            </>
-          )}
+          <div aria-hidden className="my-1 h-px bg-border" />
+          <AccountCorner account={account} terms={terms.state} />
         </div>
       </nav>
       <main className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
         {/* Get the game stays mounted while hidden, so a running download keeps its progress on screen. */}
         <Pane shown={place === "get-the-game"}>
-          <GetTheGame />
+          <GetTheGame account={account.state} terms={terms} reviewRef={reviewButton} headingRef={heading} />
         </Pane>
         {place === "settings" && (
           <Pane shown>
@@ -110,6 +127,9 @@ export function Library({ account }: { account?: ReactNode }) {
           </Pane>
         )}
       </main>
+      {/* On Get the game, focus goes back to what now stands for the terms: Review terms after Not now, else the
+          pane's heading. */}
+      <PlayTermsDialog terms={terms} onClosed={afterTerms} />
     </div>
   );
 }

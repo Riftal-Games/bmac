@@ -1,9 +1,10 @@
 import { motion, useReducedMotion } from "motion/react";
 import { Switch } from "radix-ui";
-import { useEffect, useId, useRef } from "react";
-import { GoogleAccount } from "../google/GoogleAccount";
-import { hasAccount, useGoogleAccount, type GoogleAccountState } from "../google/useGoogleAccount";
-import { useGoogleTerms } from "../google/useGoogleTerms";
+import { useEffect, useId, useRef, type Ref } from "react";
+import { playFailures } from "../google/playText";
+import { quiet } from "../google/styles";
+import type { GoogleAccountState } from "../google/useGoogleAccount";
+import type { useGoogleTerms } from "../google/useGoogleTerms";
 import type { RemoteVersion } from "../ipc/versions";
 import { DownloadButton, DownloadPanel } from "./Download";
 import { downloadAnnouncement } from "./downloadText";
@@ -270,44 +271,114 @@ function ListBody({
   );
 }
 
+type Terms = ReturnType<typeof useGoogleTerms>;
+
+/** Why a new download can't start, and the step that unblocks it here, if there is one. */
+type Block = { text: string; action: "review" | "retry" | null };
+
 /** Why a new download can't start, or null when it can. Downloads never answer Google Play's terms themselves. */
-function downloadBlock(
-  account: GoogleAccountState,
-  terms: ReturnType<typeof useGoogleTerms>,
-  download: DownloadState,
-): string | null {
-  if (download.status === "running") return `${download.name} is downloading. One version downloads at a time.`;
+function downloadBlock(account: GoogleAccountState, terms: Terms, download: DownloadState): Block | null {
+  const only = (text: string): Block => ({ text, action: null });
+  if (download.status === "running") return only(`${download.name} is downloading. One version downloads at a time.`);
   switch (account.status) {
     case "loading":
-      return "Checking your Google account…";
+      return only("Checking your Google account…");
     case "error":
-      return "bmac couldn't check the Google account. Retry in the Google account card.";
+      return only("Couldn't check the Google account. Retry it in the sidebar.");
     case "signed_out":
-      return "Sign in with Google to download a version.";
+      return only("Sign in to download.");
     case "signing_in":
-      return "Finish signing in to Google to download a version.";
+      return only("Finish signing in to Google to download.");
     case "signing_out":
-      return "Signing out of Google.";
+      return only("Signing out of Google.");
     case "signed_in":
       break;
   }
-  if (terms.termsRequired) return "Accept Google Play's terms to download a version.";
-  if (terms.state.status === "check_failed") return "Google Play isn't set up. Retry in the Google account card.";
-  return terms.ready ? null : "Checking Google Play…";
+  if (terms.termsRequired) {
+    const action = terms.state.status === "required" ? "review" : null;
+    return { text: "Accept Google Play's terms to download", action };
+  }
+  if (terms.state.status === "check_failed") {
+    return { text: `Couldn't set up Google Play. ${playFailures[terms.state.kind]}`, action: "retry" };
+  }
+  return terms.ready ? null : only("Checking Google Play…");
 }
 
-/** Developer-only: App shows it only in builds made with `__BMAC_DEV__` on. */
-export function GetTheGame() {
+function BlockLine({
+  block,
+  id,
+  terms,
+  reviewRef,
+}: {
+  block: Block;
+  id: string;
+  terms: Terms;
+  reviewRef?: Ref<HTMLButtonElement>;
+}) {
+  const failed = block.action === "retry";
+  return (
+    <motion.div
+      key={block.text}
+      {...enter}
+      role={failed ? "alert" : undefined}
+      className={`flex min-h-11 items-center gap-2.5 border-b border-border px-5 py-1.5 text-xs text-text-muted ${
+        failed ? "bg-danger/5" : "bg-warning/5"
+      }`}
+    >
+      <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${failed ? "bg-danger" : "bg-warning"}`} />
+      <p id={id} className="min-w-0 flex-1">
+        {block.text}
+      </p>
+      {block.action === "review" && (
+        <motion.button
+          ref={reviewRef}
+          type="button"
+          onClick={terms.review}
+          whileHover={{ y: -1 }}
+          whileTap={{ scale: 0.96 }}
+          className={`shrink-0 ${quiet} px-3 py-1 text-xs`}
+        >
+          Review terms
+        </motion.button>
+      )}
+      {block.action === "retry" && (
+        <motion.button
+          type="button"
+          onClick={terms.retry}
+          whileHover={{ y: -1 }}
+          whileTap={{ scale: 0.96 }}
+          className={`shrink-0 ${quiet} px-3 py-1 text-xs`}
+        >
+          Retry
+        </motion.button>
+      )}
+    </motion.div>
+  );
+}
+
+/**
+ * Developer-only: App shows it only in builds made with `__BMAC_DEV__` on. The frame owns the account and Play's
+ * terms; `terms.ready` is what downloads wait for, false while Google's terms are required and unanswered.
+ */
+export function GetTheGame({
+  account,
+  terms,
+  reviewRef,
+  headingRef,
+}: {
+  account: GoogleAccountState;
+  terms: Terms;
+  reviewRef?: Ref<HTMLButtonElement>;
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   const { state, all, setAll, retry } = useRemoteVersions();
-  const account = useGoogleAccount();
-  // `terms.ready` is what downloads wait for: false while Google's terms are required and unanswered.
-  const terms = useGoogleTerms(hasAccount(account.state));
   const switchId = useId();
   const download = useDownload();
-  const blocked = downloadBlock(account.state, terms, download.state);
+  const block = downloadBlock(account, terms, download.state);
+  const blocked = block?.text ?? null;
 
   // Google now asks for terms the screen thought were settled. Reading them again (never accepting) reopens the
-  // terms screen, and the account card offers Review terms.
+  // terms screen, and the reason line offers Review terms.
   const { retry: readTermsAgain } = terms;
   useEffect(() => {
     const ended = download.state;
@@ -332,7 +403,12 @@ export function GetTheGame() {
           <span className="w-fit rounded-full border border-warning/40 bg-warning/10 px-2.5 py-0.5 text-2xs font-medium tracking-wide text-warning uppercase">
             Developer preview
           </span>
-          <h1 id={`${switchId}-title`} className="font-display text-3xl font-semibold tracking-tight">
+          <h1
+            ref={headingRef}
+            id={`${switchId}-title`}
+            tabIndex={-1}
+            className="font-display text-3xl font-semibold tracking-tight outline-none"
+          >
             Get the game
           </h1>
           <p className="min-h-10 max-w-md text-sm text-text-muted">
@@ -356,8 +432,6 @@ export function GetTheGame() {
         </div>
       </header>
 
-      <GoogleAccount account={account} terms={terms} />
-
       <div className="overflow-hidden rounded-lg border border-border bg-bg-raised shadow-[var(--shadow-raised)]">
         <div className="flex items-center justify-between border-b border-border bg-surface/40 px-5 py-2.5 text-xs">
           <span className="font-medium text-text-muted">{all ? "All versions" : "Releases for this Mac"}</span>
@@ -365,18 +439,11 @@ export function GetTheGame() {
             {count === null ? "—" : `${count} ${count === 1 ? "version" : "versions"}`}
           </span>
         </div>
-        {offersDownload && blocked && (
-          <motion.div
-            key={blocked}
-            {...enter}
-            className="flex items-center gap-2.5 border-b border-border bg-warning/5 px-5 py-2 text-xs text-text-muted"
-          >
-            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
-            <p id={downloads.reasonId}>{blocked}</p>
-          </motion.div>
+        {block && (offersDownload || block.action) && (
+          <BlockLine block={block} id={downloads.reasonId} terms={terms} reviewRef={reviewRef} />
         )}
         <ListBody state={state} all={all} onShowAll={() => setAll(true)} onRetry={retry} downloads={downloads} />
-        {/* The list's one live region for downloads. Not a status role: the account card's region is the screen's status. */}
+        {/* The list's one live region for downloads. Not a status role: the account corner's region is the frame's status. */}
         <p aria-live="polite" aria-atomic="true" data-testid="download-announcer" className="sr-only">
           {downloadAnnouncement(download.state, download.copied)}
         </p>

@@ -22,36 +22,83 @@ async function mockState(): Promise<MockState> {
   return (await response.json()) as MockState;
 }
 
+const account = () => $('button[aria-label="Account"]');
+
+// Radix opens the menu on pointerdown. If a WebDriver click doesn't open it, Enter on the focused trigger must.
+async function openAccountMenu() {
+  const menu = $('[role="menu"]');
+  await account().click();
+  if (!(await menu.isDisplayed())) {
+    await browser.execute(() => document.querySelector<HTMLElement>('button[aria-label="Account"]')?.focus());
+    await browser.keys("Enter");
+    await menu.waitForDisplayed({ timeout: 5_000 });
+  }
+  // The menu fades in; waiting for it to settle keeps the screenshot from catching it half drawn.
+  await browser.waitUntil(() =>
+    browser.execute(() => getComputedStyle(document.querySelector('[role="menu"]')!).opacity === "1"),
+  );
+  return menu;
+}
+
 describe("Google sign-in, terms and download against the local mock", () => {
   before(() => {
     expect(mockUrl).toMatch(/^http:\/\/localhost:\d+$/);
     expect(dataDir).not.toBe("");
   });
 
+  it("starts signed out, with Sign in in the sidebar's corner", async () => {
+    const signIn = $('[data-testid="account-slot"]').$("button=Sign in");
+    await signIn.waitForClickable({ timeout: 20_000 });
+    await expect($('button[aria-label="Account"]')).not.toBeExisting();
+  });
+
   it("signs in through the fake sign-in page", async () => {
-    const signIn = $("button=Sign in with Google");
+    const signIn = $("button=Sign in");
     await signIn.waitForClickable({ timeout: 20_000 });
     const main = await browser.getWindowHandle();
-    const { email } = await mockState();
     await signIn.click();
     // The WebDriver may follow the sign-in window while it is open, and that window closes itself. Once only one
-    // window is left it is the app's, so the driver goes back to it and looks for the signed-in e-mail there.
+    // window is left it is the app's, so the driver goes back to it and looks for the account menu there.
     await browser.waitUntil(
       async () => {
         try {
           if ((await browser.getWindowHandles()).length !== 1) return false;
           await browser.switchToWindow(main);
-          return await $(`span=${email}`).isDisplayed();
+          return await account().isDisplayed();
         } catch {
           return false;
         }
       },
-      { timeout: 30_000, timeoutMsg: "the main window never showed the signed-in e-mail" },
+      { timeout: 30_000, timeoutMsg: "the main window never showed the account menu" },
     );
-    await expect($(`span=${email}`)).toBeDisplayed();
+  });
+
+  it("opens the account menu with the e-mail and Sign out", async () => {
+    const { email } = await mockState();
+    // The terms dialog opens by itself after sign-in; Not now closes it without answering Google.
+    const dialog = $('[role="dialog"]');
+    await dialog.waitForDisplayed({ timeout: 30_000 });
+    await dialog.$("button=Not now").click();
+    await dialog.waitForDisplayed({ reverse: true });
+    expect((await mockState()).accept_tos).toBe(0);
+
+    const menu = await openAccountMenu();
+    await expect(menu).toHaveText(expect.stringContaining(email));
+    await expect(menu.$('[role="menuitem"]')).toHaveText("Sign out");
+  });
+
+  it("closes the account menu with Escape, back on the avatar", async () => {
+    await browser.keys("Escape");
+    await $('[role="menu"]').waitForDisplayed({ reverse: true });
+    await expect(account()).toBeFocused();
+    expect((await mockState()).accept_tos).toBe(0);
   });
 
   it("shows Google Play's terms and sends acceptTos only on Accept", async () => {
+    const { newest } = await mockState();
+    const download = $(`button[aria-label="Download ${newest}"]`);
+    await expect(download).toBeDisabled();
+    await $("button=Review terms").click();
     const dialog = $('[role="dialog"]');
     await dialog.waitForDisplayed({ timeout: 30_000 });
     await expect(dialog.$('[aria-label="Terms from Google"]')).toHaveText(
@@ -62,7 +109,7 @@ describe("Google sign-in, terms and download against the local mock", () => {
     expect((await mockState()).accept_tos).toBe(0);
 
     await accept.click();
-    await expect($("span=Google Play's terms accepted")).toBeDisplayed({ wait: 30_000 });
+    await download.waitForEnabled({ timeout: 30_000 });
     expect((await mockState()).accept_tos).toBe(1);
   });
 
@@ -106,7 +153,9 @@ describe("Google sign-in, terms and download against the local mock", () => {
     expect((await mockState()).accept_tos).toBe(1);
 
     await dialog.$("button=Accept").click();
-    await expect($("span=Google Play's terms accepted")).toBeDisplayed({ wait: 30_000 });
+    await dialog.waitForDisplayed({ reverse: true, timeout: 30_000 });
+    // The failed download's panel replaces the row's Download button; its Retry turns on once Play is ready.
+    await $('button[aria-label="Retry download"]').waitForEnabled({ timeout: 30_000 });
     expect((await mockState()).accept_tos).toBe(2);
   });
 

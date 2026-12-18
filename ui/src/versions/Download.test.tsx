@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GetTheGame } from "./GetTheGame";
+import { Library } from "../library/Library";
 import { rowDelay } from "./motion";
 
 const { invoke, channels } = vi.hoisted(() => ({
@@ -63,7 +63,7 @@ function announcer() {
 }
 
 async function ready() {
-  const view = render(<GetTheGame />);
+  const view = render(<Library />);
   await vi.waitFor(() => expect(downloadButton("1.21.72.01")).toBeEnabled());
   return view;
 }
@@ -101,23 +101,23 @@ describe("Downloading a game version", () => {
 
   it("keeps Download off with a reason while signed out", async () => {
     backend({ account: { state: "signed_out" } });
-    render(<GetTheGame />);
+    render(<Library />);
 
     const button = await vi.waitFor(() => downloadButton("1.21.72.01"));
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription("Sign in with Google to download a version.");
+    expect(button).toHaveAccessibleDescription("Sign in to download.");
     await userEvent.click(button);
     expect(calls("versions_download")).toHaveLength(0);
   });
 
   it("keeps Download off with a reason while Google Play's terms wait, and never answers them", async () => {
     backend({ setup: { state: "required", content: "<p>Play terms</p>" } });
-    render(<GetTheGame />);
+    render(<Library />);
     await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
 
     await vi.waitFor(() =>
       expect(downloadButton("1.21.72.01")).toHaveAccessibleDescription(
-        "Accept Google Play's terms to download a version.",
+        "Accept Google Play's terms to download",
       ),
     );
     expect(downloadButton("1.21.72.01")).toBeDisabled();
@@ -286,7 +286,7 @@ describe("Downloading a game version", () => {
 
       expect(
         within(row("1.21.72.01")).getByText(
-          "Review and accept Google Play's terms in the Google account card, then download again.",
+          "Review and accept Google Play's terms, then download again.",
         ),
       ).toBeInTheDocument();
       expect(await screen.findByRole("dialog")).toBeInTheDocument();
@@ -356,7 +356,7 @@ describe("Downloading a game version", () => {
 
   it("keeps Download off while Google Play is being checked", async () => {
     backend({ setup: () => new Promise(() => {}) });
-    render(<GetTheGame />);
+    render(<Library />);
 
     await vi.waitFor(() =>
       expect(downloadButton("1.21.72.01")).toHaveAccessibleDescription("Checking Google Play…"),
