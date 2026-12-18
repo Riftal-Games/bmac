@@ -1,0 +1,40 @@
+---
+id: T-048
+title: Drive the profile library end to end against the mock
+milestone: M3b
+area: infra
+status: todo
+depends_on: [T-043, T-047]
+e2e: true
+paths:
+  - e2e/specs/**
+  - e2e/wdio.conf.ts
+  - crates/launcher-core/examples/mock_google.rs
+---
+
+## Goal
+One E2E spec drives the library as a player would: profiles, the account menu and the main action, against the local
+mock.
+
+## Acceptance
+- [ ] A new `e2e/specs/library.e2e.ts` (runs after google-download, so the newest version is installed) finds the
+      "Default" profile selected and `profiles.json` in the data folder; choosing the installed version in the picker
+      shows Play, disabled with its reason.
+- [ ] It creates "Survival" on the installed version (the sheet says "Create") and "Second" on the older one (the
+      sidebar says "Not downloaded"), renames "Second", deletes it after the confirm, and the sidebar follows each
+      step.
+- [ ] It opens the account menu, signs out through the confirm, then sees "Sign in to play" in the header and "Sign
+      in" in the corner.
+- [ ] The spec checks that no request went to another host and that the Keychain is unchanged, as google-download
+      does; `BMAC_WDIO_PORT=4485 scripts/gate.sh full` passes, and with `BMAC_SCREENSHOTS=1` the screenshots for
+      Nasir's review are saved under e2e/screenshots (not committed).
+
+## Out of scope
+- The download progress card in E2E: the mock's files finish too fast to see it; unit tests cover it (T-042).
+
+## Context
+- wdio starts the app again for each spec file, against one data folder and one mock (e2e/wdio.conf.ts), so state
+  from google-download.e2e.ts is still there.
+- Menus and Select open on pointerdown in Radix; use the keyboard in the spec where a click does not open them.
+
+## Log

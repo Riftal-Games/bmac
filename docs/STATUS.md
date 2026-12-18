@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: T-028 (798a780); T-023 done: first real download of 1.21.72.01
-In progress: planning the concept A UI (ADR-008, chosen by Nasir 2026-12-18)
+In progress: M3b (concept A UI): T-031, T-032
 Next: S-1, which waits on Nasir
 Next after M3a: S-8 (first game launch with bmac-core), now unblocked
 Waiting on Nasir (S-1):
@@ -98,3 +98,25 @@ Decisions waiting on Nasir, by ADR:
 Follow-ups logged: paths.rs has no release-only test that `BMAC_DATA_DIR` is ignored in release (T-025). bmac-core's .gitmodules uses relative URLs, so cloning the fork fails; fix in scripts/fetch-core.sh
 (rewrite submodule URLs to minecraft-linux after init, keeping the fork identical to upstream) as M1's first task;
 S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses.md misses x-signin-ui-qt's MIT LICENSE.org; ADR-005 predates ADR-002.
+
+## M3b task list (planned 2026-12-18, ADR-008)
+| id | title | area | status |
+|---|---|---|---|
+| T-031 | List the game versions installed in bmac's data folder | backend | in_progress |
+| T-032 | Lay out the developer screen as concept A's sidebar beside a main pane | ui | in_progress |
+| T-033 | Keep the launcher's profiles in a JSON file in the data folder | backend | todo |
+| T-034 | Move the Google account into an avatar menu in the sidebar's corner | ui | todo |
+| T-035 | Expose the profile store as Tauri commands | backend | todo |
+| T-036 | Report a download's total size and file count once Google's plan is known | backend | todo |
+| T-037 | Add typed UI wrappers for the installed versions and the profile commands | ui | todo |
+| T-038 | List the profiles in the sidebar and show the selected one's header | ui | todo |
+| T-039 | Pick a profile's game version from Installed and Available groups | ui | todo |
+| T-040 | Make the profile header's main action Download, Play or Sign in to play | ui | todo |
+| T-041 | Start downloads only from the profile header, removing the Get the game screen | ui | todo |
+| T-042 | Show one overall download bar with the current file, keeping the file list behind Details | ui | todo |
+| T-043 | Stop sending the version folder's path to the UI when a download finishes | backend | todo |
+| T-044 | Create a profile from the New profile sheet | ui | todo |
+| T-045 | Rename or delete a profile from its options menu | ui | todo |
+| T-046 | Show Worlds, Add-ons and Resource packs tabs with an empty state | ui | todo |
+| T-047 | Cut the remaining screen text to what the player acts on | ui | todo |
+| T-048 | Drive the profile library end to end against the mock | infra | todo |
