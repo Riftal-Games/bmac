@@ -3,7 +3,7 @@ id: T-054
 title: Put the sign-in window beside the game client bmac runs, and finish its live checks
 milestone: M4
 area: backend
-status: in_progress
+status: done
 depends_on: [T-052]
 e2e: false
 paths:
@@ -33,3 +33,9 @@ of failing with Llama (0x80070057).
 ## Log
 - 2026-12-19 A real sign-in (Nasir, with 2FA) failed: the helper refused a result over 512 bytes (T-052's
   PIPE_BUF cap). This task raises the limit to the client's 1024-byte read; T-053 makes the client read to EOF.
+
+## Result
+Merged 2cacc1f (2026-12-19), full gate PASS. `fetch-core.sh` puts the release helper beside the client;
+`bmac game-bundle` refuses a client without one. The helper's result limit is 1024 bytes (a real sign-in passed),
+it runs as an accessory app so it opens over a full-screen game, and its menu has no Hide. Live: cancel passed
+windowed and full screen, full screen passed, Cmd+H does nothing. Paste and passkeys not tried (token task).

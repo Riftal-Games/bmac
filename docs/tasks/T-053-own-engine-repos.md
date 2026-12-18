@@ -3,7 +3,7 @@ id: T-053
 title: Move every engine submodule into Riftal-Games and carry the patches as commits
 milestone: M1
 area: core
-status: todo
+status: in_progress
 depends_on: [T-051]
 e2e: false
 paths:
