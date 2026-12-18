@@ -3,7 +3,7 @@ id: T-038
 title: List the profiles in the sidebar and show the selected one's header
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-034, T-037]
 e2e: true
 paths:

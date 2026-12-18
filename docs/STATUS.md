@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-036 (574b168)
-In progress: M3b (concept A UI): T-037; S-8 (first game launch)
+Last merged: T-037 (804ff54)
+In progress: M3b (concept A UI): T-038; S-8 (first game launch, writing up)
 Next: S-1, which waits on Nasir
 Next after M3a: S-8 (first game launch with bmac-core), now unblocked
 Waiting on Nasir (S-1):
@@ -108,8 +108,8 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 | T-034 | Move the Google account into an avatar menu in the sidebar's corner | ui | done |
 | T-035 | Expose the profile store as Tauri commands | backend | done |
 | T-036 | Report a download's total size and file count once Google's plan is known | backend | done |
-| T-037 | Add typed UI wrappers for the installed versions and the profile commands | ui | in_progress |
-| T-038 | List the profiles in the sidebar and show the selected one's header | ui | todo |
+| T-037 | Add typed UI wrappers for the installed versions and the profile commands | ui | done |
+| T-038 | List the profiles in the sidebar and show the selected one's header | ui | in_progress |
 | T-039 | Pick a profile's game version from Installed and Available groups | ui | todo |
 | T-040 | Make the profile header's main action Download, Play or Sign in to play | ui | todo |
 | T-041 | Start downloads only from the profile header, removing the Get the game screen | ui | todo |
