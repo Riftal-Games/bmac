@@ -11,6 +11,9 @@ paths:
   - ui/src/App.test.tsx
   - ui/src/library/**
   - ui/src/styles/**
+  - ui/src/WindowFooter.tsx
+  - ui/src/useAppVersion.ts
+  - e2e/specs/app-version.e2e.ts
 ---
 
 ## Goal
@@ -46,3 +49,4 @@ Settings; the sidebar's bottom corner holds an empty account slot that T-034 fil
 - Runs in parallel with T-031 (no shared paths).
 
 ## Log
+- 2026-12-18 Nasir: no window footer; the app version moves into the Settings pane. Main session added WindowFooter.tsx, useAppVersion.ts and the app-version E2E spec to paths.
