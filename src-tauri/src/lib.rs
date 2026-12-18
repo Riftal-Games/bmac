@@ -3,6 +3,7 @@
 mod download;
 mod google;
 mod ipc;
+mod profiles;
 
 use launcher_core::compat::{self, Selection};
 use std::path::PathBuf;
@@ -93,6 +94,11 @@ pub fn run() {
             google::google_accept_terms,
             download::versions_download,
             download::versions_download_cancel,
+            profiles::profiles_list,
+            profiles::profiles_create,
+            profiles::profiles_rename,
+            profiles::profiles_set_version,
+            profiles::profiles_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the bmac app");

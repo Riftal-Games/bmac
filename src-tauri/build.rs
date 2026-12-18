@@ -11,6 +11,11 @@ const COMMANDS: &[&str] = &[
     "google_accept_terms",
     "versions_download",
     "versions_download_cancel",
+    "profiles_list",
+    "profiles_create",
+    "profiles_rename",
+    "profiles_set_version",
+    "profiles_delete",
 ];
 
 fn main() {

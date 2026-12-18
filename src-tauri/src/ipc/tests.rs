@@ -1,6 +1,10 @@
+use std::io;
+
 use launcher_core::google::play::PlayError;
 use launcher_core::google::signin::WINDOW_LABEL;
+use launcher_core::installed::InstalledError;
 use launcher_core::keychain::{self, Backend, Key, Secret};
+use launcher_core::profiles::ProfileError;
 use launcher_core::versiondb::VersionDbError;
 use serde_json::json;
 
@@ -56,6 +60,12 @@ fn error_kinds_are_fixed_snake_case_strings() {
             "refused",
         ),
         (ErrorKind::Busy, "busy"),
+        (ErrorKind::from(ProfileError::BadName), "bad_profile_name"),
+        (
+            ErrorKind::from(ProfileError::UnknownId { id: "p9".into() }),
+            "unknown_profile",
+        ),
+        (ErrorKind::from(ProfileError::LastProfile), "last_profile"),
         (ErrorKind::TimedOut, "timed_out"),
     ];
     for (kind, text) in kinds {
@@ -63,11 +73,46 @@ fn error_kinds_are_fixed_snake_case_strings() {
     }
 }
 
+#[test]
+fn every_profile_error_is_a_fixed_kind() {
+    let disk = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let errors = [
+        (ProfileError::BadName, "bad_profile_name"),
+        (ProfileError::BadVersion, "bad_name"),
+        (
+            ProfileError::UnknownId {
+                id: "p9".to_owned(),
+            },
+            "unknown_profile",
+        ),
+        (ProfileError::LastProfile, "last_profile"),
+        (ProfileError::LinkedFolder, "disk"),
+        (ProfileError::LinkedFile, "disk"),
+        (ProfileError::Read(disk()), "disk"),
+        (ProfileError::Write(disk()), "disk"),
+        (ProfileError::Versions(InstalledError::Read(disk())), "disk"),
+        (
+            ProfileError::Invalid("the file's own words".to_owned()),
+            "unusable",
+        ),
+        (ProfileError::NewerSchema { schema: 2 }, "unusable"),
+    ];
+    for (error, text) in errors {
+        let shown = error.to_string();
+        assert_eq!(
+            serde_json::to_value(ErrorKind::from(error)).unwrap(),
+            json!(text),
+            "{shown}"
+        );
+    }
+}
+
 /// The app's command sources, without their test files.
-const SOURCES: [(&str, &str); 3] = [
+const SOURCES: [(&str, &str); 4] = [
     ("lib.rs", include_str!("../lib.rs")),
     ("google.rs", include_str!("../google.rs")),
     ("download.rs", include_str!("../download.rs")),
+    ("profiles.rs", include_str!("../profiles.rs")),
 ];
 
 /// Each `#[tauri::command]` function's name and the first line of its body.
@@ -107,7 +152,7 @@ fn names_between<'a>(text: &'a str, start: &str, end: &str) -> Vec<&'a str> {
 #[test]
 fn every_command_checks_the_window_before_anything_else() {
     let commands = commands();
-    assert!(commands.len() >= 10, "{commands:?}");
+    assert!(commands.len() >= 15, "{commands:?}");
     for (name, first) in &commands {
         assert!(
             first.starts_with("ipc::main_only(window.label())"),

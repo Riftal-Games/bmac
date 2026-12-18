@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-profiles-set-version"
+description = "Enables the profiles_set_version command without any pre-configured scope."
+commands.allow = ["profiles_set_version"]
+
+[[permission]]
+identifier = "deny-profiles-set-version"
+description = "Denies the profiles_set_version command without any pre-configured scope."
+commands.deny = ["profiles_set_version"]

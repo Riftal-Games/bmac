@@ -12,6 +12,7 @@ use launcher_core::google::play::delivery::DeliveryError;
 use launcher_core::google::signin;
 use launcher_core::install::InstallError;
 use launcher_core::keychain::{self, Backend, KeychainStore, MemoryStore, TokenStore};
+use launcher_core::profiles::ProfileError;
 use launcher_core::versiondb::VersionDbError;
 use serde::Serialize;
 
@@ -44,14 +45,22 @@ pub enum ErrorKind {
     /// The version name is not in the version list.
     UnknownVersion,
     AlreadyInstalled,
+    /// The version name is not a plain version name.
     BadName,
+    /// A profile name is empty after trimming, too long, or holds characters that draw nothing.
+    BadProfileName,
+    /// No profile has the id, as when another bmac deleted it.
+    UnknownProfile,
+    /// The only profile cannot be deleted, so one is always selected.
+    LastProfile,
     /// A download is running; one runs at a time.
     Busy,
     NoSpace,
     /// A downloaded file is not the one Google Play described.
     CheckFailed,
     Disk,
-    /// Google's answer, or a downloaded file, cannot be used.
+    /// Google's answer, a downloaded file, or the profiles file cannot be used. A profiles file from a newer bmac
+    /// is this kind too.
     Unusable,
     /// The work stopped unexpectedly.
     Internal,
@@ -169,6 +178,23 @@ impl From<VersionDbError> for ErrorKind {
             VersionDbError::Http(_) => Self::Network,
             VersionDbError::Parse(_) => Self::Unusable,
             VersionDbError::NotListed => Self::UnknownVersion,
+        }
+    }
+}
+
+impl From<ProfileError> for ErrorKind {
+    fn from(error: ProfileError) -> Self {
+        match error {
+            ProfileError::BadName => Self::BadProfileName,
+            ProfileError::BadVersion => Self::BadName,
+            ProfileError::UnknownId { .. } => Self::UnknownProfile,
+            ProfileError::LastProfile => Self::LastProfile,
+            ProfileError::LinkedFolder
+            | ProfileError::LinkedFile
+            | ProfileError::Read(_)
+            | ProfileError::Write(_)
+            | ProfileError::Versions(_) => Self::Disk,
+            ProfileError::Invalid(_) | ProfileError::NewerSchema { .. } => Self::Unusable,
         }
     }
 }
