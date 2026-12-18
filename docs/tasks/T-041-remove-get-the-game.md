@@ -36,3 +36,4 @@ The profile header is the only place a download starts; the Get the game screen 
 - Mostly deletions; the added lines are the spec changes.
 
 ## Log
+- 2026-12-18 Nasir: the picker lists only releases that run on this Mac; no Show all option for betas or versions that won't run.

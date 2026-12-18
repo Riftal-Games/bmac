@@ -19,7 +19,8 @@ profile switcher). Nasir chose A.
 - Selecting a profile fills the window with it: a header with its name, a version picker and the main action, then
   tabs (Worlds, Add-ons, Resource packs) that share one list pattern. A new kind of content is one more tab.
 - The version picker groups Installed and Available. A version on this Mac shows Play; only a version not on this
-  Mac shows Download. A profile whose version is not downloaded says so.
+  Mac shows Download. Available lists only releases that run on this Mac: no betas, nothing marked won't run
+  (Nasir, 2026-12-18). A profile whose version is not downloaded says so.
 - While a version downloads, the header's main action becomes one overall bar with the current file; per-file
   detail sits behind a collapsed Details.
 - The Google account is an avatar menu (e-mail, Sign out), never a card. Signed out, the main action reads

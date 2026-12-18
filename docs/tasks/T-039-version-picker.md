@@ -40,3 +40,4 @@ versions that can be downloaded.
   `onChange`.
 
 ## Log
+- 2026-12-18 Nasir: the picker lists only releases that run on this Mac; no Show all option for betas or versions that won't run.
