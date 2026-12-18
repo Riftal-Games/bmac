@@ -3,7 +3,7 @@ id: T-036
 title: Report a download's total size and file count once Google's plan is known
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-033]
 e2e: true
 paths:
@@ -20,14 +20,14 @@ As soon as Google's download plan is known, a download reports its total size an
 one bar for the whole version.
 
 ## Acceptance
-- [ ] launcher-core's `install` sends `Event::Planned { files, total }` once, after the plan and before the first
+- [x] launcher-core's `install` sends `Event::Planned { files, total }` once, after the plan and before the first
       `File`; `total` is the sum of the plan's file sizes. Tests: sent with the right numbers; not sent when the plan
       fails.
-- [ ] `versions_download`'s channel gets `{"event":"planned","files":n,"total":n}` between `started` and the first
+- [x] `versions_download`'s channel gets `{"event":"planned","files":n,"total":n}` between `started` and the first
       `progress`; `every_download_event_serialises_to_its_event_tag_and_fields` covers it, still with no URL, cookie
       or token.
-- [ ] `bmac versions download` prints one line such as `12 files, 770.1 MB` before the progress lines (CLI test).
-- [ ] `scripts/gate.sh fast`, release clippy and release tests pass; `BMAC_WDIO_PORT=4475 scripts/gate.sh full`
+- [x] `bmac versions download` prints one line such as `12 files, 770.1 MB` before the progress lines (CLI test).
+- [x] `scripts/gate.sh fast`, release clippy and release tests pass; `BMAC_WDIO_PORT=4475 scripts/gate.sh full`
       passes (the UI ignores the new event until T-042).
 
 ## Out of scope
@@ -43,3 +43,8 @@ one bar for the whole version.
 - Depends on T-033 only because both edit the CLI's main.rs. Runs in parallel with T-035 and the UI tasks.
 
 ## Log
+- 2026-12-18 backend-builder: core `Event::Planned { files, total }` once after the plan, before the first file;
+  channel event `{"event":"planned","files","total"}`; the CLI prints "12 files, 770.1 MB" first. Nothing is sent
+  when the plan fails.
+- 2026-12-18 reviewer: PASS, no required fixes.
+- 2026-12-18 merged as 574b168 via task-finish (full gate with E2E PASS).

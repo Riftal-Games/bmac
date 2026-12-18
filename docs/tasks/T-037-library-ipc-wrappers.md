@@ -3,7 +3,7 @@ id: T-037
 title: Add typed UI wrappers for the installed versions and the profile commands
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-031, T-035]
 e2e: false
 paths:
