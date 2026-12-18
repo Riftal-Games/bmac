@@ -7,6 +7,9 @@ status: in_progress
 depends_on: [T-032]
 e2e: true
 paths:
+  - ui/src/versions/Download.test.tsx
+  - ui/src/versions/downloadText.ts
+  - ui/src/test/setup.ts
   - ui/src/google/**
   - ui/src/library/**
   - ui/src/versions/GetTheGame.tsx
@@ -50,3 +53,4 @@ The Google account lives in the sidebar's bottom corner as an avatar menu (e-mai
 - Runs in parallel with T-033, T-035, T-036 and T-037 (no shared paths).
 
 ## Log
+- 2026-12-18 ui-builder stopped: Download.test.tsx renders GetTheGame without the new props and checks the old texts. Main session added it, downloadText.ts (only to drop the two mentions of "the Google account card") and test/setup.ts (a ResizeObserver stand-in for Radix under jsdom) to paths.
