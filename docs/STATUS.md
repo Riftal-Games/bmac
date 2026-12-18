@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-032 (db0dcaa)
-In progress: M3b (concept A UI): T-033, T-034
+Last merged: T-033 (79d0e5a)
+In progress: M3b (concept A UI): T-034, T-035
 Next: S-1, which waits on Nasir
 Next after M3a: S-8 (first game launch with bmac-core), now unblocked
 Waiting on Nasir (S-1):
@@ -104,9 +104,9 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 |---|---|---|---|
 | T-031 | List the game versions installed in bmac's data folder | backend | done |
 | T-032 | Lay out the developer screen as concept A's sidebar beside a main pane | ui | done |
-| T-033 | Keep the launcher's profiles in a JSON file in the data folder | backend | in_progress |
+| T-033 | Keep the launcher's profiles in a JSON file in the data folder | backend | done |
 | T-034 | Move the Google account into an avatar menu in the sidebar's corner | ui | in_progress |
-| T-035 | Expose the profile store as Tauri commands | backend | todo |
+| T-035 | Expose the profile store as Tauri commands | backend | in_progress |
 | T-036 | Report a download's total size and file count once Google's plan is known | backend | todo |
 | T-037 | Add typed UI wrappers for the installed versions and the profile commands | ui | todo |
 | T-038 | List the profiles in the sidebar and show the selected one's header | ui | todo |

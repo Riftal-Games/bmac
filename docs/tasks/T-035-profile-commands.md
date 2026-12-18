@@ -3,7 +3,7 @@ id: T-035
 title: Expose the profile store as Tauri commands
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-033]
 e2e: false
 paths:
@@ -40,3 +40,4 @@ The app can reach every operation of launcher-core's profile store through thin 
 - Runs in parallel with T-036 (T-036 touches only download.rs among src-tauri files) and with UI tasks.
 
 ## Log
+- 2026-12-18 main session, from T-033's review: `ProfileError` also has `Versions`, `LinkedFolder` and `LinkedFile`; map them (and any I/O variant) to `disk`. Every variant must be mapped explicitly.
