@@ -3,7 +3,7 @@ id: T-054
 title: Put the sign-in window beside the game client bmac runs, and finish its live checks
 milestone: M4
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-052]
 e2e: false
 paths:
