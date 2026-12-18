@@ -6,6 +6,9 @@
 //! request to stderr as `<method> <path>`, without the query. A request meant for another host (a `CONNECT`, an
 //! absolute URL or another `Host`) is answered 403 and kept as foreign, logged by its host only.
 //! `GET /__mock/state` answers the log as JSON and is not logged itself. Exits when stdin closes.
+//!
+//! `toc` keeps sending its terms after `acceptTos`, as Google's does. `POST /__mock/change-terms`, not logged
+//! either, makes it send other terms from then on.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -29,6 +32,8 @@ const NEWEST: (&str, u32) = ("1.21.72.01", 972107201);
 const OLDER: (&str, u32) = ("1.21.60.10", 972106010);
 const EMAIL: &str = "player@example.test";
 const TERMS: &str = "Fake Google Play terms for bmac's E2E test.\n\nNothing here is Google's text.";
+const CHANGED_TERMS: &str =
+    "Changed fake Google Play terms for bmac's E2E test.\n\nNothing here is Google's text.";
 const SPLIT: &str = "config.arm64_v8a";
 /// The app's `devUrl` port. A sign-in page there could call bmac's commands (ADR-007 decision 4).
 const DEV_PORT: u16 = 1420;
@@ -38,6 +43,7 @@ struct State {
     requests: Vec<String>,
     foreign: Vec<String>,
     accept_tos: u32,
+    terms_changed: bool,
 }
 
 struct Mock {
@@ -163,9 +169,14 @@ impl Mock {
                 "foreign": state.foreign,
                 "accept_tos": state.accept_tos,
                 "newest": NEWEST.0,
+                "older": OLDER.0,
                 "email": EMAIL,
             });
             return ok(json.to_string());
+        }
+        if local && method == "POST" && path == "/__mock/change-terms" {
+            self.state().terms_changed = true;
+            return ok("");
         }
         let mut state = self.state();
         if !local {
@@ -207,11 +218,15 @@ impl Mock {
             .encode_to_vec()),
             ("GET", "/fdfe/userSettings") => ok(""),
             ("GET", "/fdfe/toc") => {
-                let required = state.accept_tos == 0;
+                let (terms, token) = if state.terms_changed {
+                    (CHANGED_TERMS, "fake-changed-tos-token")
+                } else {
+                    (TERMS, "fake-tos-token")
+                };
                 wrapper(Payload {
                     toc_response: Some(TocResponse {
-                        tos_content: required.then(|| TERMS.to_owned()),
-                        tos_token: required.then(|| "fake-tos-token".to_owned()),
+                        tos_content: Some(terms.to_owned()),
+                        tos_token: Some(token.to_owned()),
                         cookie: Some("fake-toc-cookie".to_owned()),
                         ..TocResponse::default()
                     }),
@@ -354,7 +369,9 @@ mod tests {
         use launcher_core::endpoints::{Endpoints, Google};
         use launcher_core::google::auth::Client;
         use launcher_core::google::play::delivery::{self, DeliveryError};
-        use launcher_core::google::play::{self, Acceptance, PlayError, TermsConsent, TermsState};
+        use launcher_core::google::play::{
+            self, AcceptError, Acceptance, PlayError, TermsConsent, TermsState,
+        };
         use launcher_core::http::Http;
         use launcher_core::keychain::{Backend, Secret};
         use launcher_core::{google, install, versiondb};
@@ -415,6 +432,39 @@ mod tests {
         let folder = installed.unwrap();
         assert_eq!(folder, data.join("versions").join(NEWEST.0));
         assert!(folder.join(GAME_LIBRARY).is_file());
-        assert!(mock.state().foreign.is_empty());
+
+        // The toc still sends the accepted terms; only other terms are asked for again.
+        assert_eq!(
+            play::setup(&http, &google, &*store).unwrap(),
+            TermsState::NotRequired
+        );
+        let change = format!(
+            "POST /__mock/change-terms HTTP/1.1\r\nHost: {}\r\nContent-Length: 0\r\n\r\n",
+            mock.hosts[0]
+        );
+        assert!(raw(&mock, &change).starts_with("HTTP/1.1 200"));
+        assert_eq!(
+            play::setup(&http, &google, &*store).unwrap(),
+            TermsState::Required {
+                content: CHANGED_TERMS.to_owned(),
+                marketing_checkbox_text: None,
+            }
+        );
+        assert!(matches!(
+            delivery::plan(&http, &google, &*store, NEWEST.1.into()),
+            Err(DeliveryError::Setup(PlayError::TermsNotAccepted))
+        ));
+        let stale = play::accept_shown_terms(
+            &http,
+            &google,
+            &*store,
+            TERMS,
+            TermsConsent::from_user_action,
+        );
+        assert_eq!(stale, Err(AcceptError(PlayError::TermsChanged)));
+        let state = mock.state();
+        assert_eq!(state.accept_tos, 1);
+        assert!(!state.requests.iter().any(|line| line.contains("__mock")));
+        assert!(state.foreign.is_empty());
     }
 }

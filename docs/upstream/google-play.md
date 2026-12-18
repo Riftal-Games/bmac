@@ -178,6 +178,13 @@ may send with an error ([gpa] `proto/play_respone.proto:14-19,108-110`). Upstrea
 `[ui]` calls `toc` once, stores the cookie, calls it again to read `requiresUploadDeviceConfig`, and only on that
 branch looks at the terms ([ui] `googleplayapi.cpp:145-163`).
 
+FINDING (T-023, 2026-12-18, first run against the real Google): after a successful `acceptTos`, `toc` keeps sending
+`tosContent` and `tosToken` in every answer, with the same terms text. So terms in a `toc` answer do not mean they are
+still unaccepted. Upstream `[ui]` never meets this: it reads the terms only on the setup branch above and runs setup
+only while `toc_cookie` or `device_config_token` is empty (flow step 4). bmac keeps a SHA-256 of the raw `tosContent`
+the user accepted (`accepted_terms`, T-027) and treats those exact terms as accepted; any other terms are shown to the
+user again.
+
 ### R6. `POST uploadDeviceConfig`
 
 | Part | Field | Value | Source |

@@ -9,6 +9,8 @@ use std::process::{Command, Output};
 use mockito::{Matcher, Mock, ServerGuard};
 
 const TERMS: &str = "<p>Fake Play terms for tests</p>";
+/// `shasum -a 256` of [`TERMS`].
+const TERMS_SHA256: &str = "b4b1c245204c0252959ae1cba867d48f30bd2c3b83c25048f6e431976ea24d41";
 const TOS_TOKEN: &str = "fake-tos-token-for-tests";
 const MARKET_AUTH: &str = "fake-androidmarket-auth-for-tests";
 const SEED: &str = "account_token=fake-account-token-for-tests\nemail=player@example.test\n\
@@ -72,8 +74,12 @@ impl Google {
     }
 
     fn bmac(&self, name: &str, args: &[&str]) -> Output {
+        self.bmac_seeded(name, SEED, args)
+    }
+
+    fn bmac_seeded(&self, name: &str, items: &str, args: &[&str]) -> Output {
         let seed = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.seed"));
-        std::fs::write(&seed, SEED).unwrap();
+        std::fs::write(&seed, items).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_bmac"))
             .args(["google", "terms"])
             .args(args)
@@ -184,5 +190,36 @@ fn terms_that_change_after_they_were_printed_are_not_accepted() {
         "bmac: accepting the Google Play terms failed: Google asks for other terms than the ones shown, so \
          nothing was sent\n"
     );
+    google.accept.assert();
+}
+
+/// Google's `toc` keeps sending terms after they were accepted; the stored hash says which ones were.
+#[test]
+fn terms_accepted_before_show_as_accepted_though_google_still_sends_them() {
+    let google = Google::serving(toc_with_terms());
+    let seed = format!("{SEED}accepted_terms={TERMS_SHA256}\n");
+    let cases: [(&[&str], &str); 2] = [
+        (&[], "terms: accepted or not required\n"),
+        (&["--accept"], "nothing to accept\n"),
+    ];
+    for (args, expected) in cases {
+        let output = google.bmac_seeded("accepted_before", &seed, args);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(text(&output.stdout), expected, "{args:?}");
+    }
+    google.accept.assert();
+}
+
+#[test]
+fn terms_other_than_the_accepted_ones_are_shown() {
+    let google = Google::serving(toc_with_terms());
+    let other = TERMS_SHA256.replace('b', "c");
+    let output = google.bmac_seeded(
+        "accepted_other",
+        &format!("{SEED}accepted_terms={other}\n"),
+        &[],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(text(&output.stdout).contains(TERMS), "{output:?}");
     google.accept.assert();
 }

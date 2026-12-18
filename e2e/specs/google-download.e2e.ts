@@ -8,7 +8,14 @@ import { keychainStamp, keychainState, UNREADABLE } from "../keychain";
 const mockUrl = process.env.BMAC_E2E_MOCK_URL ?? "";
 const dataDir = process.env.BMAC_E2E_DATA_DIR ?? "";
 
-type MockState = { requests: string[]; foreign: string[]; accept_tos: number; newest: string; email: string };
+type MockState = {
+  requests: string[];
+  foreign: string[];
+  accept_tos: number;
+  newest: string;
+  older: string;
+  email: string;
+};
 
 async function mockState(): Promise<MockState> {
   const response = await fetch(`${mockUrl}/__mock/state`);
@@ -81,6 +88,26 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await browser.waitUntil(async () => /cop/i.test(String(await announcer.getProperty("textContent"))));
     console.log(`Copy path announced: ${String(await announcer.getProperty("textContent"))}`);
     expect(execFileSync("pbpaste").toString()).toBe(path.join(dataDir, "versions", newest));
+  });
+
+  // The mock's toc keeps sending the accepted terms, as Google's does; only other terms bring the screen back.
+  it("shows the terms again, sending nothing, when Google changes them", async () => {
+    const { older } = await mockState();
+    await fetch(`${mockUrl}/__mock/change-terms`, { method: "POST" });
+    const download = $(`button[aria-label="Download ${older}"]`);
+    await download.waitForEnabled({ timeout: 30_000 });
+    await download.click();
+
+    const dialog = $('[role="dialog"]');
+    await dialog.waitForDisplayed({ timeout: 30_000 });
+    await expect(dialog.$('[aria-label="Terms from Google"]')).toHaveText(
+      expect.stringContaining("Changed fake Google Play terms"),
+    );
+    expect((await mockState()).accept_tos).toBe(1);
+
+    await dialog.$("button=Accept").click();
+    await expect($("span=Google Play's terms accepted")).toBeDisplayed({ wait: 30_000 });
+    expect((await mockState()).accept_tos).toBe(2);
   });
 
   it("sent nothing to another host and added no Keychain item", async () => {

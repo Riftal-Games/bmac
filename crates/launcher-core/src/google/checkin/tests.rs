@@ -447,7 +447,7 @@ mod mock {
 
     #[test]
     fn a_fresh_check_in_drops_the_play_tokens_and_a_continued_one_keeps_them() {
-        let play_tokens = [Key::DeviceConfigToken, Key::TocCookie];
+        let play_tokens = [Key::DeviceConfigToken, Key::TocCookie, Key::AcceptedTerms];
         let mut google = Google::new();
         let store = signed_in(&mut google);
         let mock = google.checkin(200, fixture()).expect(2);

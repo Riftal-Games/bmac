@@ -277,9 +277,12 @@ mod mock {
     use mockito::Matcher;
 
     use super::*;
-    use crate::google::play::tests::mock::{Google, checked_in};
-    use crate::google::play::tests::{CONFIG_TOKEN, COOKIE_1, toc, toc_with_terms};
-    use crate::keychain::Key;
+    use crate::google::play::tests::mock::{CHANGED_TERMS, Google, checked_in};
+    use crate::google::play::tests::{
+        CONFIG_TOKEN, COOKIE_1, TERMS, TOS_TOKEN, toc, toc_with_terms, wrapper_with,
+    };
+    use crate::google::play::{Acceptance, TermsConsent};
+    use crate::keychain::{Key, MemoryStore};
 
     fn delivery_path() -> String {
         format!("delivery?doc={PACKAGE}&ot=1&vc={VERSION_CODE}&fdcf=1&fdcf=2")
@@ -380,5 +383,101 @@ mod mock {
         );
         delivery.assert();
         google.accept.assert();
+    }
+
+    /// A device that has run setup once: it holds the toc cookie, and every Play request sends it.
+    fn set_up() -> MemoryStore {
+        let store = checked_in();
+        store.set(Key::TocCookie, &Secret::new(COOKIE_1)).unwrap();
+        store
+    }
+
+    /// The real `toc` keeps sending the same terms and token after `acceptTos` succeeded (found at T-023).
+    #[test]
+    fn terms_google_repeats_after_their_acceptance_let_the_plan_proceed_with_one_accept_tos() {
+        let mut google = Google::expecting_service_tokens(2);
+        google
+            .play("GET", "userSettings", Some(COOKIE_1), None)
+            .create();
+        let tocs = google
+            .play("GET", "toc", Some(COOKIE_1), None)
+            .with_body(toc_with_terms(COOKIE_1))
+            .expect(2)
+            .create();
+        let accept = google
+            .accept_once()
+            .with_body(wrapper_with(22, &[]))
+            .create();
+        let delivery = google
+            .play("GET", &delivery_path(), Some(COOKIE_1), None)
+            .with_body(delivery_body(Some(1), Some(&offered_data())))
+            .expect(1)
+            .create();
+        let store = set_up();
+
+        let accepted = google.accept_shown(&store, TERMS, TermsConsent::from_user_action);
+        let plan = plan(&Http::new(), &google.endpoint(), &store, VERSION_CODE);
+
+        assert_eq!(accepted, Ok(Acceptance::Accepted));
+        assert_offered_plan(&plan.unwrap());
+        for mock in [
+            &tocs,
+            &accept,
+            &delivery,
+            &google.service_tokens,
+            &google.accept,
+        ] {
+            mock.assert();
+        }
+    }
+
+    #[test]
+    fn terms_google_changes_after_an_acceptance_stop_the_plan_again() {
+        let mut google = Google::expecting_service_tokens(2);
+        google
+            .play("GET", "userSettings", Some(COOKIE_1), None)
+            .create();
+        google
+            .play("GET", "toc", Some(COOKIE_1), None)
+            .with_body(toc_with_terms(COOKIE_1))
+            .expect(1)
+            .create();
+        let changed = google
+            .play("GET", "toc", Some(COOKIE_1), None)
+            .with_body(toc(&[
+                field(3, CHANGED_TERMS.as_bytes()),
+                field(7, TOS_TOKEN.as_bytes()),
+                field(22, COOKIE_1.as_bytes()),
+            ]))
+            .expect(1)
+            .create();
+        let accept = google
+            .accept_once()
+            .with_body(wrapper_with(22, &[]))
+            .create();
+        let delivery = google
+            .server
+            .mock("GET", Matcher::Regex("delivery".into()))
+            .expect(0)
+            .create();
+        let store = set_up();
+
+        let accepted = google.accept_shown(&store, TERMS, TermsConsent::from_user_action);
+        let plan = plan(&Http::new(), &google.endpoint(), &store, VERSION_CODE);
+
+        assert_eq!(accepted, Ok(Acceptance::Accepted));
+        assert_eq!(
+            plan.unwrap_err(),
+            DeliveryError::Setup(PlayError::TermsNotAccepted)
+        );
+        for mock in [
+            &changed,
+            &accept,
+            &delivery,
+            &google.service_tokens,
+            &google.accept,
+        ] {
+            mock.assert();
+        }
     }
 }

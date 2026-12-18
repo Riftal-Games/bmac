@@ -2,7 +2,8 @@
 //! `uploadDeviceConfig` and a second `toc` only when Google asks (ADR-006 decision 9). Setup reads whether Google
 //! asks for its terms to be accepted and never accepts them. Only [`accept_shown_terms`] sends `acceptTos` (R7):
 //! only for the terms the user was shown, and with a [`TermsConsent`], which only a user's explicit action creates
-//! (ADR-002, ADR-006).
+//! (ADR-002, ADR-006). Google's `toc` keeps sending the terms after they were accepted, so once `acceptTos`
+//! succeeds the store keeps a hash of them ([`Key::AcceptedTerms`]), and those exact terms count as accepted.
 //!
 //! [`PlayError`] never holds a token, id, e-mail or URL.
 
@@ -11,8 +12,10 @@ pub mod delivery;
 mod tests;
 
 use std::fmt;
+use std::fmt::Write as _;
 
 use prost::Message;
+use sha2::{Digest, Sha256};
 
 use crate::endpoints::Google;
 use crate::google::auth::{Account, AuthError, Client, Service};
@@ -34,7 +37,8 @@ const ENCODED_TARGETS: &str = "CAE=";
 /// Whether Google asks for the Google Play terms to be accepted, from the last `toc` answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TermsState {
-    /// Accepted already, or not asked for.
+    /// Accepted already, or not asked for. Terms whose hash the store holds as [`Key::AcceptedTerms`] count as
+    /// accepted, though Google still sends them.
     NotRequired,
     /// `content` is as Google sent it and may be HTML; the caller renders it safely.
     Required {
@@ -223,7 +227,8 @@ pub fn setup(
     Ok(terms(http, google, store)?.toc.terms)
 }
 
-/// Runs [`setup`] and keeps its last `toc`, the one whose token accepts its terms.
+/// Runs [`setup`] and keeps its last `toc`, the one whose token accepts its terms. Terms the user accepted already,
+/// byte for byte, are [`TermsState::NotRequired`].
 pub(crate) fn terms<'a>(
     http: &'a Http,
     google: &Google,
@@ -236,12 +241,32 @@ pub(crate) fn terms<'a>(
         session.upload_device_config()?;
         toc = session.toc()?;
     }
+    if let TermsState::Required { content, .. } = &toc.terms {
+        let accepted = store.get(Key::AcceptedTerms).map_err(PlayError::Store)?;
+        if accepted.is_some_and(|hash| hash.expose() == terms_hash(content)) {
+            toc.terms = TermsState::NotRequired;
+            toc.tos_token = None;
+        }
+    }
     Ok(Terms { session, toc })
+}
+
+/// The [`Key::AcceptedTerms`] value for `content`: SHA-256 of its raw bytes, in lowercase hex.
+fn terms_hash(content: &str) -> String {
+    Sha256::digest(content.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
 }
 
 /// Reads the terms with a fresh setup and accepts them only when they are byte for byte `shown`: the raw `content`
 /// of the [`TermsState`] the user was shown, not its printed form. `consent` is called only then, so a consent is
 /// made only for the terms the user saw. Other terms fail with [`PlayError::TermsChanged`] and send nothing.
+///
+/// Once Google confirms the acceptance, stores the hash of the accepted terms as [`Key::AcceptedTerms`]. Nothing
+/// else writes that item, so terms count as accepted only after a consent and a successful `acceptTos`.
 pub fn accept_shown_terms(
     http: &Http,
     google: &Google,
@@ -250,13 +275,20 @@ pub fn accept_shown_terms(
     consent: impl FnOnce() -> TermsConsent,
 ) -> Result<Acceptance, AcceptError> {
     let terms = terms(http, google, store)?;
-    match terms.state() {
-        TermsState::NotRequired => Ok(Acceptance::NothingToAccept),
+    let accepted = match terms.state() {
+        TermsState::NotRequired => return Ok(Acceptance::NothingToAccept),
         TermsState::Required { content, .. } if content != shown => {
-            Err(AcceptError(PlayError::TermsChanged))
+            return Err(AcceptError(PlayError::TermsChanged));
         }
-        TermsState::Required { .. } => accept_terms(terms, consent()),
+        TermsState::Required { content, .. } => terms_hash(content),
+    };
+    let acceptance = accept_terms(terms, consent())?;
+    if acceptance == Acceptance::Accepted {
+        store
+            .set(Key::AcceptedTerms, &Secret::new(accepted))
+            .map_err(PlayError::Store)?;
     }
+    Ok(acceptance)
 }
 
 /// Accepts the terms `terms` holds with their fresh token, always with marketing e-mails off. Sent once: a 401 is

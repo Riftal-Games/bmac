@@ -46,11 +46,14 @@ pub enum Key {
     DeviceConfigToken,
     /// `cookie` from Play's `toc`. Secret.
     TocCookie,
+    /// SHA-256, in lowercase hex, of the raw Play terms the user accepted. Not a secret; kept with the account's
+    /// other items so that sign-out and a fresh check-in drop it.
+    AcceptedTerms,
 }
 
 impl Key {
     /// Every item bmac stores; sign-out deletes exactly these.
-    pub const ALL: [Key; 9] = [
+    pub const ALL: [Key; 10] = [
         Key::AccountToken,
         Key::Email,
         Key::AndroidId,
@@ -60,11 +63,12 @@ impl Key {
         Key::Profile,
         Key::DeviceConfigToken,
         Key::TocCookie,
+        Key::AcceptedTerms,
     ];
 
-    /// What a check-in stores, and the Play tokens issued for its android id. All belong to the account the
-    /// check-in was made for.
-    pub const CHECKIN: [Key; 7] = [
+    /// What a check-in stores, the Play tokens issued for its android id, and the terms accepted for it. All belong
+    /// to the account the check-in was made for.
+    pub const CHECKIN: [Key; 8] = [
         Key::AndroidId,
         Key::SecurityToken,
         Key::CheckinConsistencyToken,
@@ -72,6 +76,7 @@ impl Key {
         Key::Profile,
         Key::DeviceConfigToken,
         Key::TocCookie,
+        Key::AcceptedTerms,
     ];
 
     pub fn name(self) -> &'static str {
@@ -85,6 +90,7 @@ impl Key {
             Key::Profile => "profile",
             Key::DeviceConfigToken => "device_config_token",
             Key::TocCookie => "toc_cookie",
+            Key::AcceptedTerms => "accepted_terms",
         }
     }
 }

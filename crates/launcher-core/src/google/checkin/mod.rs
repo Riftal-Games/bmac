@@ -89,8 +89,9 @@ pub fn check_in(http: &Http, google: &Google, store: &dyn TokenStore) -> Result<
         .auth;
     let previous = Previous::load(store).map_err(CheckinError::Store)?;
     if previous.is_none() {
-        // Play issued these for the android id a fresh check-in replaces; setup must ask for new ones.
-        for key in [Key::DeviceConfigToken, Key::TocCookie] {
+        // Play issued these for the android id a fresh check-in replaces, and the terms were accepted for it; setup
+        // must ask for new ones and the user accept again.
+        for key in [Key::DeviceConfigToken, Key::TocCookie, Key::AcceptedTerms] {
             store.delete(key).map_err(CheckinError::Store)?;
         }
     }

@@ -6,6 +6,8 @@ use prost::encoding::{WireType, encode_key, encode_varint};
 use super::*;
 
 pub const TERMS: &str = "<p>Fake Play terms for tests</p>";
+/// `shasum -a 256` of [`TERMS`], worked out apart from bmac's code.
+pub const TERMS_SHA256: &str = "b4b1c245204c0252959ae1cba867d48f30bd2c3b83c25048f6e431976ea24d41";
 pub const MARKETING: &str = "Fake marketing opt-in for tests";
 pub const TOS_TOKEN: &str = "fake-tos-token-for-tests";
 pub const COOKIE_1: &str = "fake-toc-cookie-1-for-tests";
@@ -287,6 +289,72 @@ fn consent_cannot_be_defaulted_copied_or_read_from_data() {
     assert_not_impl!(TermsConsent: Default, Clone, Copy, serde::de::DeserializeOwned);
 }
 
+#[test]
+fn the_terms_hash_is_the_lowercase_sha256_of_the_raw_content() {
+    assert_eq!(terms_hash(TERMS), TERMS_SHA256);
+    assert_ne!(terms_hash(&format!("{TERMS} ")), TERMS_SHA256);
+}
+
+/// The `.rs` files under `dir`, leaving out test files: `tests.rs` and `tests/` folders.
+fn sources(dir: &std::path::Path, found: &mut Vec<(std::path::PathBuf, String)>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() && name != "tests" {
+            sources(&path, found);
+        } else if name.ends_with(".rs") && name != "tests.rs" {
+            let text = std::fs::read_to_string(&path).unwrap();
+            found.push((path, text));
+        }
+    }
+}
+
+/// Only a successful `acceptTos` sent from `accept_shown_terms` may record an acceptance (ADR-002).
+#[test]
+fn only_accept_shown_terms_writes_the_accepted_terms() {
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    for dir in ["src", "../launcher-cli/src", "../../src-tauri/src"] {
+        sources(&core.join(dir), &mut found);
+    }
+    assert!(found.len() > 20, "only {} files read", found.len());
+    let mut users: Vec<_> = found
+        .iter()
+        .filter(|(_, text)| text.contains("Key::AcceptedTerms"))
+        .map(|(path, _)| {
+            path.strip_prefix(core)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    users.sort();
+    assert_eq!(
+        users,
+        [
+            "src/google/checkin/mod.rs",
+            "src/google/play/mod.rs",
+            "src/keychain/mod.rs"
+        ]
+    );
+    let writes: Vec<_> = found
+        .iter()
+        .flat_map(|(path, text)| {
+            text.match_indices("set(Key::AcceptedTerms")
+                .map(move |(at, _)| (path, at))
+        })
+        .collect();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    let source = include_str!("mod.rs");
+    let start = source.find("pub fn accept_shown_terms(").unwrap();
+    let end = start + source[start..].find("\n}\n").unwrap();
+    let body = &source[start..end];
+    let sent = body.find("accept_terms(terms, consent())").unwrap();
+    let checked = body.find("if acceptance == Acceptance::Accepted").unwrap();
+    let written = body.find("set(Key::AcceptedTerms").unwrap();
+    assert!(sent < checked && checked < written, "{body}");
+}
+
 // The tests below talk to a plain-http mock, which only debug builds allow.
 #[cfg(debug_assertions)]
 pub mod mock {
@@ -295,6 +363,8 @@ pub mod mock {
     use super::*;
     use crate::google::device::finsky_user_agent;
     use crate::keychain::MemoryStore;
+
+    pub const CHANGED_TERMS: &str = "<p>Changed fake Play terms for tests</p>";
 
     fn upload_answer() -> Vec<u8> {
         wrapper_with(28, &field(1, CONFIG_TOKEN.as_bytes()))
@@ -381,7 +451,7 @@ pub mod mock {
         }
 
         /// The one acceptTos request bmac may send: marketing e-mails off and the token of the toc just read.
-        fn accept_once(&mut self) -> mockito::Mock {
+        pub fn accept_once(&mut self) -> mockito::Mock {
             self.play("POST", "acceptTos", Some(COOKIE_1), None)
                 .match_header("content-type", "application/x-www-form-urlencoded")
                 .match_body(Matcher::Exact(format!("toscme=false&tost={TOS_TOKEN}")))
@@ -402,7 +472,7 @@ pub mod mock {
         }
 
         /// Accepts the terms only if they are `shown`, as both the app and `bmac google terms --accept` do.
-        fn accept_shown(
+        pub fn accept_shown(
             &self,
             store: &MemoryStore,
             shown: &str,
@@ -517,7 +587,7 @@ pub mod mock {
             .match_body(Matcher::Regex("&ACCESS_TOKEN=1&".into()))
             .with_body("Token=fake-account-token-b-for-tests\nEmail=other@example.test\n")
             .create();
-        let play_tokens = [Key::TocCookie, Key::DeviceConfigToken];
+        let play_tokens = [Key::TocCookie, Key::DeviceConfigToken, Key::AcceptedTerms];
         let store = checked_in();
         for key in play_tokens {
             store.set(key, &Secret::new(COOKIE_1)).unwrap();
@@ -761,5 +831,145 @@ pub mod mock {
 
         assert_eq!(accepted, Err(AcceptError(PlayError::NotCheckedIn)));
         google.accept.assert();
+    }
+
+    #[test]
+    fn accepted_terms_are_remembered_and_google_repeating_them_needs_no_second_accept() {
+        let mut google = Google::expecting_service_tokens(4);
+        google.play("GET", "userSettings", None, None).create();
+        google
+            .play("GET", "toc", None, None)
+            .with_body(toc_with_terms(COOKIE_1))
+            .expect(1)
+            .create();
+        google
+            .play("GET", "userSettings", Some(COOKIE_1), None)
+            .create();
+        let repeated = google
+            .play("GET", "toc", Some(COOKIE_1), None)
+            .with_body(toc_with_terms(COOKIE_1))
+            .expect(3)
+            .create();
+        let accept = google
+            .accept_once()
+            .with_body(wrapper_with(22, &[]))
+            .create();
+        let store = checked_in();
+
+        let accepted = google.accept_shown(&store, TERMS, TermsConsent::from_user_action);
+
+        assert_eq!(accepted, Ok(Acceptance::Accepted));
+        assert_eq!(
+            stored(&store, Key::AcceptedTerms).as_deref(),
+            Some(TERMS_SHA256)
+        );
+        assert_eq!(google.setup(&store), Ok(TermsState::NotRequired));
+        assert_eq!(ready(&Http::new(), &google.endpoint(), &store), Ok(()));
+        assert_eq!(
+            google.accept_shown(&store, TERMS, no_consent),
+            Ok(Acceptance::NothingToAccept)
+        );
+        for mock in [&repeated, &accept, &google.service_tokens, &google.accept] {
+            mock.assert();
+        }
+    }
+
+    #[test]
+    fn terms_other_than_the_accepted_ones_are_asked_for_again() {
+        let mut google = Google::new();
+        let changed = super::toc(&[
+            field(3, CHANGED_TERMS.as_bytes()),
+            field(7, TOS_TOKEN.as_bytes()),
+            field(22, COOKIE_1.as_bytes()),
+        ]);
+        google.serve_setup(changed);
+        let store = checked_in();
+        store
+            .set(Key::AcceptedTerms, &Secret::new(TERMS_SHA256))
+            .unwrap();
+
+        assert_eq!(
+            google.setup(&store),
+            Ok(TermsState::Required {
+                content: CHANGED_TERMS.into(),
+                marketing_checkbox_text: None,
+            })
+        );
+        google.accept.assert();
+    }
+
+    #[test]
+    fn a_stored_hash_of_other_terms_does_not_let_a_play_call_through() {
+        let mut google = Google::new();
+        google.serve_setup(toc_with_terms(COOKIE_1));
+        let store = checked_in();
+        store
+            .set(
+                Key::AcceptedTerms,
+                &Secret::new(TERMS_SHA256.to_uppercase()),
+            )
+            .unwrap();
+
+        let error = ready(&Http::new(), &google.endpoint(), &store);
+
+        assert_eq!(error, Err(PlayError::TermsNotAccepted));
+        google.accept.assert();
+    }
+
+    #[test]
+    fn nothing_is_remembered_unless_google_confirms_the_acceptance() {
+        let refused = |google: &mut Google| google.accept_once().with_status(401).create();
+        let unconfirmed = |google: &mut Google| {
+            google
+                .accept_once()
+                .with_body(wrapper_with(6, &[]))
+                .create()
+        };
+        for (answer, expected) in [
+            (
+                refused as fn(&mut Google) -> Mock,
+                AcceptError(PlayError::Http(HttpError::Status(401))),
+            ),
+            (
+                unconfirmed,
+                AcceptError(PlayError::Missing("terms acceptance")),
+            ),
+        ] {
+            let mut google = Google::new();
+            google.serve_setup(toc_with_terms(COOKIE_1));
+            let accept = answer(&mut google);
+            let store = checked_in();
+
+            let accepted = google.accept_shown(&store, TERMS, TermsConsent::from_user_action);
+
+            assert_eq!(accepted, Err(expected));
+            accept.assert();
+            assert_eq!(stored(&store, Key::AcceptedTerms), None);
+        }
+
+        let mut google = Google::new();
+        google.serve_setup(toc_with_terms(COOKIE_1));
+        let store = checked_in();
+        let changed = google.accept_shown(&store, CHANGED_TERMS, no_consent);
+        assert_eq!(changed, Err(AcceptError(PlayError::TermsChanged)));
+        assert_eq!(stored(&store, Key::AcceptedTerms), None);
+
+        let mut google = Google::new();
+        google.serve_setup(super::toc(&[field(22, COOKIE_1.as_bytes())]));
+        let store = checked_in();
+        let nothing = google.accept_shown(&store, TERMS, no_consent);
+        assert_eq!(nothing, Ok(Acceptance::NothingToAccept));
+        assert_eq!(stored(&store, Key::AcceptedTerms), None);
+        google.accept.assert();
+    }
+
+    #[test]
+    fn sign_out_forgets_the_accepted_terms() {
+        let store = checked_in();
+        store
+            .set(Key::AcceptedTerms, &Secret::new(TERMS_SHA256))
+            .unwrap();
+        crate::keychain::sign_out(&store).unwrap();
+        assert_eq!(stored(&store, Key::AcceptedTerms), None);
     }
 }

@@ -71,13 +71,14 @@ fn item_names_follow_adr_006() {
             "profile",
             "device_config_token",
             "toc_cookie",
+            "accepted_terms",
         ]
     );
 }
 
 #[test]
 fn play_tokens_belong_to_the_check_in_and_go_with_it() {
-    for key in [Key::DeviceConfigToken, Key::TocCookie] {
+    for key in [Key::DeviceConfigToken, Key::TocCookie, Key::AcceptedTerms] {
         assert!(Key::CHECKIN.contains(&key), "{}", key.name());
         assert!(Key::ALL.contains(&key), "{}", key.name());
     }
