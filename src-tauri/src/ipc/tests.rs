@@ -107,7 +107,7 @@ fn names_between<'a>(text: &'a str, start: &str, end: &str) -> Vec<&'a str> {
 #[test]
 fn every_command_checks_the_window_before_anything_else() {
     let commands = commands();
-    assert!(commands.len() >= 9, "{commands:?}");
+    assert!(commands.len() >= 10, "{commands:?}");
     for (name, first) in &commands {
         assert!(
             first.starts_with("ipc::main_only(window.label())"),

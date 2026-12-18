@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-versions-installed"
+description = "Enables the versions_installed command without any pre-configured scope."
+commands.allow = ["versions_installed"]
+
+[[permission]]
+identifier = "deny-versions-installed"
+description = "Denies the versions_installed command without any pre-configured scope."
+commands.deny = ["versions_installed"]

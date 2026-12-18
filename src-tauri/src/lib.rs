@@ -5,8 +5,12 @@ mod google;
 mod ipc;
 
 use launcher_core::compat::{self, Selection};
+use std::path::PathBuf;
+
 use launcher_core::endpoints::Endpoints;
 use launcher_core::http::Http;
+use launcher_core::installed::{self, InstalledVersion};
+use launcher_core::paths;
 use launcher_core::versiondb::{self, RemoteVersion};
 use tauri::WebviewWindow;
 
@@ -42,6 +46,23 @@ async fn versions_remote_from(
         .map(|versions| compat::select(versions, selection))
 }
 
+/// The same list as `bmac versions installed --json`: names only, newest first.
+#[tauri::command]
+async fn versions_installed(
+    window: WebviewWindow,
+) -> Result<Vec<InstalledVersion>, ipc::ErrorKind> {
+    ipc::main_only(window.label())?;
+    let data_dir = paths::data_dir().map_err(|_| ipc::ErrorKind::Disk)?;
+    versions_installed_from(data_dir).await
+}
+
+/// Takes the data folder as a value so tests can point it at a temp folder.
+async fn versions_installed_from(
+    data_dir: PathBuf,
+) -> Result<Vec<InstalledVersion>, ipc::ErrorKind> {
+    ipc::blocking(move || installed::list(&data_dir).map_err(|_| ipc::ErrorKind::Disk)).await
+}
+
 pub fn run() {
     let builder = tauri::Builder::default();
 
@@ -64,6 +85,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_version,
             versions_remote,
+            versions_installed,
             google::google_status,
             google::google_sign_in,
             google::google_sign_out,

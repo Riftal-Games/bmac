@@ -5,6 +5,7 @@ description = "Allows every bmac command. Granted to the main window only."
 permissions = [
   "allow-app-version",
   "allow-versions-remote",
+  "allow-versions-installed",
   "allow-google-status",
   "allow-google-sign-in",
   "allow-google-sign-out",

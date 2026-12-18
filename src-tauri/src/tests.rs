@@ -1,7 +1,14 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use launcher_core::apk::MANIFEST_ENTRY;
+use launcher_core::apk::extract::GAME_LIBRARY;
 use launcher_core::endpoints::Endpoints;
+use launcher_core::paths;
 use serde_json::json;
 
-use super::versions_remote_from;
+use super::{versions_installed_from, versions_remote_from};
 use crate::ipc::ErrorKind;
 
 // Hand-written list in the upstream format, in file order (oldest first). Not copied from the versiondb repo.
@@ -72,4 +79,57 @@ fn malformed_list_is_the_unusable_kind_without_its_contents() {
         tauri::async_runtime::block_on(versions_remote_from(endpoints_at(server.url()), true))
             .unwrap_err();
     assert_eq!(serde_json::to_value(error).unwrap(), json!("unusable"));
+}
+
+fn scratch(test: &str) -> PathBuf {
+    let dir = std::env::temp_dir()
+        .join(format!("bmac-app-installed-{}", std::process::id()))
+        .join(test);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A version folder as an extraction leaves it, with empty stand-ins for the two files the listing checks.
+fn install(data_dir: &Path, name: &str) {
+    let folder = paths::versions_dir(data_dir).join(name);
+    let library = folder.join(GAME_LIBRARY);
+    fs::create_dir_all(library.parent().unwrap()).unwrap();
+    fs::write(&library, b"").unwrap();
+    fs::write(folder.join(MANIFEST_ENTRY), b"").unwrap();
+}
+
+#[test]
+fn installed_versions_serialise_to_names_without_paths() {
+    let data = scratch("names");
+    install(&data, "1.21.9.0");
+    install(&data, "1.21.72.01");
+    let versions = tauri::async_runtime::block_on(versions_installed_from(data.clone())).unwrap();
+    let value = serde_json::to_value(&versions).unwrap();
+    assert_eq!(value, json!([{"name": "1.21.72.01"}, {"name": "1.21.9.0"}]));
+    let text = value.to_string();
+    assert!(!text.contains('/'), "a path reached the UI: {text}");
+}
+
+#[test]
+fn nothing_installed_is_an_empty_list() {
+    let data = scratch("empty");
+    let versions = tauri::async_runtime::block_on(versions_installed_from(data)).unwrap();
+    assert_eq!(serde_json::to_value(&versions).unwrap(), json!([]));
+}
+
+#[test]
+fn an_unreadable_versions_folder_is_the_disk_kind() {
+    let data = scratch("unreadable");
+    install(&data, "1.21.72.01");
+    let versions = paths::versions_dir(&data);
+    fs::set_permissions(&versions, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = tauri::async_runtime::block_on(versions_installed_from(data));
+    fs::set_permissions(&versions, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        serde_json::to_value(result.unwrap_err()).unwrap(),
+        json!("disk")
+    );
 }

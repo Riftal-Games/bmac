@@ -270,7 +270,7 @@ impl Throttle {
 }
 
 /// The name becomes a folder name: `^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$`, so never `.`, `..` or a path.
-fn plain_name(name: &str) -> bool {
+pub(crate) fn plain_name(name: &str) -> bool {
     name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name

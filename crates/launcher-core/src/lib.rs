@@ -7,6 +7,7 @@ pub mod endpoints;
 pub mod google;
 pub mod http;
 pub mod install;
+pub mod installed;
 pub mod keychain;
 pub mod paths;
 pub mod versiondb;

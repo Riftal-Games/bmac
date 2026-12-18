@@ -13,6 +13,7 @@ use launcher_core::google::play::{self, Acceptance, TermsConsent, TermsState};
 use launcher_core::google::{self as google_client, checkin};
 use launcher_core::http::Http;
 use launcher_core::install::{self, Event};
+use launcher_core::installed;
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
 use launcher_core::paths;
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
@@ -94,6 +95,13 @@ enum VersionsCommand {
         #[arg(long)]
         all: bool,
     },
+    /// List the game versions installed in bmac's versions folder, newest first, one name per line. Prints
+    /// nothing when none is installed.
+    Installed {
+        /// Print a JSON array of {"name"} objects instead of lines.
+        #[arg(long)]
+        json: bool,
+    },
     /// Ask Google Play whether the signed-in account may download a game version, named as in the version list.
     /// Prints "licensed: yes, 1 base + N splits, <total MB>", or "licensed: no, <why>" and exits non-zero. Never
     /// accepts Google Play's terms, and never prints a download URL, cookie or token.
@@ -129,6 +137,7 @@ fn main() -> ExitCode {
             };
             versions_remote(json, selection)
         }
+        Command::Versions(VersionsCommand::Installed { json }) => versions_installed(json),
         Command::Versions(VersionsCommand::Check { name }) => versions_check(&name),
         Command::Versions(VersionsCommand::Download { name }) => versions_download(&name),
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
@@ -300,6 +309,32 @@ fn versions_remote(json: bool, selection: Selection) -> ExitCode {
         }
     } else {
         versions.iter().map(version_line).collect()
+    };
+    write_stdout(&text)
+}
+
+fn versions_installed(json: bool) -> ExitCode {
+    let listed = || -> CliResult<_> { Ok(installed::list(&paths::data_dir()?)?) };
+    let versions = match listed() {
+        Ok(versions) => versions,
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let text = if json {
+        match serde_json::to_string(&versions) {
+            Ok(text) => text + "\n",
+            Err(error) => {
+                eprintln!("bmac: could not write JSON: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        versions
+            .iter()
+            .map(|version| format!("{}\n", version.name()))
+            .collect()
     };
     write_stdout(&text)
 }

@@ -3,6 +3,7 @@
 const COMMANDS: &[&str] = &[
     "app_version",
     "versions_remote",
+    "versions_installed",
     "google_status",
     "google_sign_in",
     "google_sign_out",
