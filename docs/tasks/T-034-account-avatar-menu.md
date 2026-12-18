@@ -3,7 +3,7 @@ id: T-034
 title: Move the Google account into an avatar menu in the sidebar's corner
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-032]
 e2e: true
 paths:

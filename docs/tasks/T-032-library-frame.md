@@ -3,7 +3,7 @@ id: T-032
 title: Lay out the developer screen as concept A's sidebar beside a main pane
 milestone: M3b
 area: ui
-status: in_progress
+status: done
 depends_on: []
 e2e: true
 paths:
@@ -22,17 +22,17 @@ For now the places are "Get the game" (today's screen, kept until the profile he
 Settings; the sidebar's bottom corner holds an empty account slot that T-034 fills.
 
 ## Acceptance
-- [ ] Tests: in developer mode a `nav` labelled "Library" holds a "Get the game" button (selected at start,
+- [x] Tests: in developer mode a `nav` labelled "Library" holds a "Get the game" button (selected at start,
       `aria-current="page"`) and, pinned to the bottom, a "Settings" button above the account slot; pressing Settings
       shows a main pane with the heading "Settings" and nothing else, and moves `aria-current`. With `devMode` false
       the Welcome screen shows and no sidebar renders.
-- [ ] tokens.css takes the mockups' palette and sizes (background, raised, surface, border, text, muted, accent
+- [x] tokens.css takes the mockups' palette and sizes (background, raised, surface, border, text, muted, accent
       `#4ADE80` and its ink, sidebar width 232 px, controls at least 44 px high); components use tokens only:
-      `git grep -nE "#[0-9A-Fa-f]{6}" ui/src -- '*.tsx'` prints nothing.
-- [ ] Sidebar buttons are reachable with Tab and show the focus ring; reduced motion is respected (MotionConfig).
-- [ ] `BMAC_WDIO_PORT=4465 scripts/gate.sh full` passes with the E2E specs unchanged (Get the game still drives the
+      `git grep -nE "#[0-9A-Fa-f]{6}" -- 'ui/src/*.tsx'` prints nothing.
+- [x] Sidebar buttons are reachable with Tab and show the focus ring; reduced motion is respected (MotionConfig).
+- [x] `BMAC_WDIO_PORT=4465 scripts/gate.sh full` passes with the E2E specs unchanged (Get the game still drives the
       download).
-- [ ] `scripts/gate.sh fast` passes.
+- [x] `scripts/gate.sh fast` passes.
 
 ## Out of scope
 - Profiles in the sidebar (T-038), the account menu (T-034), any Settings content. The window footer with the app
@@ -50,3 +50,12 @@ Settings; the sidebar's bottom corner holds an empty account slot that T-034 fil
 
 ## Log
 - 2026-12-18 Nasir: no window footer; the app version moves into the Settings pane. Main session added WindowFooter.tsx, useAppVersion.ts and the app-version E2E spec to paths.
+- 2026-12-18 ui-builder: 232 px sidebar (Get the game, Settings pinned low, empty account slot taking an `account`
+  prop) beside a main pane; Get the game stays mounted (hidden) under Settings so a download keeps its progress;
+  Settings shows "bmac <version>" with loading and Retry states; footer deleted; mockup palette in tokens; the
+  app-version spec opens Settings and returns to Get the game for the next spec file.
+- 2026-12-18 reviewer: PASS, no required fixes. Notes: release builds show no app version anywhere until Settings
+  ships outside developer builds; the focus-ring test checks a class only; unused palette tokens wait for T-034/T-038.
+  The acceptance grep above is corrected (the original was malformed). Out of scope's "footer stays" is superseded
+  by the Log entry.
+- 2026-12-18 merged as db0dcaa via task-finish (full gate with E2E PASS).
