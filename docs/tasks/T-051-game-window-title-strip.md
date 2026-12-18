@@ -1,0 +1,31 @@
+---
+id: T-051
+title: Show the profile name as the game window title and hide the engine's menu strip
+milestone: M1
+area: core
+status: todo
+depends_on: [T-050]
+e2e: false
+paths:
+  - (bmac-core repo) patches/**
+  - core.lock
+  - docs/upstream/patches.md
+  - docs/upstream/client-cli.md
+---
+
+## Goal
+The game window's title is a string bmac passes at launch (the profile's name), and the engine's in-window
+"File Mods View Video Help" strip is hidden unless a developer flag turns it on. Split from T-049; waits for T-050
+because both change bmac-core's patches.
+
+## Acceptance
+- [ ] A client flag (or environment variable) sets the window title; recorded in client-cli.md and patches.md.
+- [ ] The menu strip is hidden by default and shown with a developer flag; recorded the same way.
+- [ ] `core.lock` points at the new bmac-core commit; `scripts/fetch-core.sh` builds it (tail pasted).
+- [ ] Deskward screenshot of a running game with the title set and no strip (main session takes it).
+- [ ] `scripts/gate.sh fast` passes.
+
+## Context
+- T-049 (decided naming), ADR-001, docs/upstream/client-cli.md (game-window sets the title today).
+
+## Log

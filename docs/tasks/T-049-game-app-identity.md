@@ -1,27 +1,35 @@
 ---
 id: T-049
-title: Run the game under bmac's own app name and icon, without the engine's debug menu
+title: Start the game from a helper app bundle named bmac with bmac's icon
 milestone: M1
-area: core
-status: todo
+area: backend
+status: in_progress
 depends_on: [S-8]
 e2e: false
 paths:
-  - (to plan with M1's launch tasks: the helper bundle is built by the launch code; the menu change is a bmac-core patch)
+  - crates/launcher-core/src/gamebundle/**
+  - crates/launcher-core/src/lib.rs
+  - crates/launcher-cli/src/**
 ---
 
 ## Goal
-While the game runs, macOS shows bmac's chosen app name and icon in the menu bar, Dock and Cmd+Tab, and the game
-window has no engine debug strip. Nasir flagged both on 2026-12-18: the menu bar read "mcpelauncher-client" with
-only "Window", and the game window shows the engine's "File Mods View Video Help" strip.
+While the game runs, the menu bar, Dock and Cmd+Tab show "bmac" with bmac's icon instead of "mcpelauncher-client".
+Nasir flagged it on 2026-12-18 and again on 2026-12-19. The window title and the engine's in-window menu strip are
+bmac-core changes and are T-051.
 
-## Acceptance (draft, refine when M1 is planned)
-- [ ] The game starts from a helper app bundle named "bmac" (CFBundleName/CFBundleDisplayName) with bmac's icon;
-      the menu bar shows "bmac", with the standard app menu (Hide, Quit with Cmd+Q) and Window menu.
-- [ ] The game window's title is the profile's name (set at launch; a rename applies at the next launch).
-- [ ] The engine's in-window menu strip is hidden in release builds (bmac-core patch, recorded in core.lock);
-      developer builds may keep it behind a flag.
-- [ ] Screenshot of the menu bar and game window while running (Deskward).
+## Acceptance
+- [ ] `launcher-core` builds (or refreshes, when the client or icon changed) a helper bundle for a given engine
+      build, named "bmac" (CFBundleName, CFBundleDisplayName) with bmac's icon (src-tauri/icons/icon.icns), in
+      bmac's data folder, never in the repo. Unit tests cover the Info.plist and the refresh rule.
+- [ ] `bmac game-bundle --client <path>` (or a similar CLI command) builds it and prints the path of the executable
+      to start; DYLD_LIBRARY_PATH, XDG_* and the client's relative library paths (ANGLE, `../Frameworks/mvk-angle`)
+      still work when the client is started from inside the bundle, without /usr/bin/open (SIP strips DYLD_*).
+- [ ] With a scratch 1.26.71.1 run started through the bundle, a Deskward screenshot shows "bmac" in the menu bar,
+      the standard app menu (Hide, Quit with Cmd+Q) and bmac's icon in the Dock (main session takes it).
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- Wiring it into the app's Play button (M1 launch tasks), the window title and the menu strip (T-051).
 
 ## Decided
 - 2026-12-18 Nasir: the menu bar, Dock and Cmd+Tab show "bmac"; the game window's title shows the profile's name.

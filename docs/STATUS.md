@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: S-14 (7a1f624): 1.26.71.1 loads a survival world on a scratch build (four core fixes)
-In progress: T-050 (carry the four fixes, the linker fix and the pin move in bmac-core). M3b paused at T-040.
+In progress: T-050 (carry the four fixes, the linker fix and the pin move in bmac-core), T-049 (helper app bundle named bmac). Next: T-051. M3b paused at T-040.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
