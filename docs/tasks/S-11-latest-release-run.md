@@ -3,7 +3,7 @@ id: S-11
 title: Get 1.26.71.1 to the main menu on bmac-core (ADR-010 options C, then D)
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [S-10]
 e2e: false
 paths:
@@ -50,3 +50,9 @@ and record exactly what bmac-core and bmac must carry to do it.
 
 ## Log
 - 2026-12-18 Nasir (voice): the latest release is the top priority; do what it takes.
+- 2026-12-18 core-builder (Fable 5.2): 1.26.71.1 starts at `OpenGL ES 3.1` (ANGLE on Vulkan, MoltenVK) and shows its
+  start screen with the linker fix, the pin bump, the mod built from source (Play part off), Microsoft's PlayFab
+  1.9.5 and 1.26.0.2's libmaesdk. PairIP ran unmodified for libminecraftpe. "Play Minecraft" fails ("Something went
+  wrong"), most likely the mismatched libmaesdk. Route D not tried. Downloads: PlayFab 1.9.0/1.9.5/1.9.8 (MIT),
+  game 1.26.0.2 via bmac.
+- 2026-12-18 merged as 4bfba68 via task-finish (full gate PASS).
