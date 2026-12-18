@@ -4,6 +4,7 @@ pub mod apk;
 pub mod compat;
 pub mod download;
 pub mod endpoints;
+pub mod gamebundle;
 pub mod google;
 pub mod http;
 pub mod install;

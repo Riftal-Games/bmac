@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
 use launcher_core::endpoints::{Endpoints, Google};
+use launcher_core::gamebundle;
 use launcher_core::google::auth::Client;
 use launcher_core::google::play::delivery::{self, DeliveryError};
 use launcher_core::google::play::{self, Acceptance, TermsConsent, TermsState};
@@ -43,6 +44,15 @@ enum Command {
     /// (or "-" for none), tab-separated.
     #[command(subcommand)]
     Profiles(ProfilesCommand),
+    /// Build or refresh the helper app the game runs from, named bmac with bmac's icon, in bmac's data folder, and
+    /// print the path of the executable to start. Start that path directly, not through `open`, so DYLD_* and
+    /// XDG_* reach the client.
+    GameBundle {
+        /// The engine build's client binary (mcpelauncher-client). Its neighbouring folders, such as
+        /// ../Frameworks/mvk-angle, are found from its resolved path.
+        #[arg(long)]
+        client: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -172,6 +182,24 @@ fn main() -> ExitCode {
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
         Command::Google(command) => google(command),
         Command::Profiles(command) => profiles(command),
+        Command::GameBundle { client } => game_bundle(&client),
+    }
+}
+
+fn game_bundle(client: &Path) -> ExitCode {
+    let built = || -> CliResult<_> {
+        Ok(gamebundle::ensure(
+            &paths::data_dir()?,
+            client,
+            gamebundle::ICON,
+        )?)
+    };
+    match built() {
+        Ok(bundle) => write_stdout(&format!("{}\n", bundle.executable().display())),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -533,7 +561,18 @@ fn write_stdout(text: &str) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::planned_line;
+    use clap::Parser;
+
+    use super::{Cli, Command, planned_line};
+
+    #[test]
+    fn game_bundle_takes_the_client_path() {
+        let cli = Cli::try_parse_from(["bmac", "game-bundle", "--client", "bin/client"]).unwrap();
+        assert!(
+            matches!(cli.command, Command::GameBundle { client } if client.as_os_str() == "bin/client")
+        );
+        assert!(Cli::try_parse_from(["bmac", "game-bundle"]).is_err());
+    }
 
     #[test]
     fn the_planned_line_counts_files_and_megabytes() {
