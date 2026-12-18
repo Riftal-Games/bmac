@@ -41,4 +41,9 @@ back to the game. Today the game fails with "Llama (0x80070057)" because no `mcp
 - ADR-003 and docs/upstream/xbox-sign-in.md (protocol, sources), ADR-014, T-050 (engine build).
 
 ## Log
+- 2026-12-19 Live on 1.26.71.1 (windowed): "Sign in now" opened the window in front of the game, on Microsoft's
+  email page; Nasir signed in; the game showed the gamertag, Social, Realms and Marketplace, and joined CubeCraft.
+  The client finds the helper beside `mcpelauncher-client` first, then on `PATH`. Passkeys were not tried.
+- 2026-12-19 Review PASS; fixed before merge: the end-prefix matcher compares bytes (a multi-byte character at the
+  scheme boundary panicked), and the stdout line is capped at PIPE_BUF (512) so the write is atomic.
 - 2026-12-19 Nasir: go ahead; build the sign-in window now.
