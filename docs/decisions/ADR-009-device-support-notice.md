@@ -1,6 +1,6 @@
 # ADR-009: The "This device is no longer supported" notice
 
-Status: proposed
+Status: accepted, option C only (Nasir, 2026-12-18: support the latest releases; option A for 1.21 is not pursued; follow-up S-10)
 Date: 2026-12-18
 Spike: S-9 (docs/tasks/S-9-device-support-notice.md)
 
