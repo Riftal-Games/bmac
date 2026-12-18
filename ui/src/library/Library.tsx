@@ -5,13 +5,17 @@ import { PlayTermsDialog } from "../google/PlayTerms";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
 import { useGoogleTerms } from "../google/useGoogleTerms";
 import { GetTheGame } from "../versions/GetTheGame";
+import { useRemoteVersions } from "../versions/useRemoteVersions";
 import { DownloadIcon, SettingsIcon } from "./icons";
 import { ease, focusRing } from "./motion";
 import { ProfileList, type ProfilesView } from "./ProfileList";
-import { ProfilePane } from "./ProfilePane";
+import { ProfilePane, type VersionControl } from "./ProfilePane";
+import { versionFailure } from "./profileText";
 import { SettingsPane } from "./SettingsPane";
+import { useChooseVersion } from "./useChooseVersion";
 import { useInstalledVersions } from "./useInstalledVersions";
 import { useProfiles } from "./useProfiles";
+import { versionChoices } from "./versionChoices";
 
 type Place = "profile" | "get-the-game" | "settings";
 
@@ -81,6 +85,13 @@ export function Library() {
   const [profileId, setProfileId] = useState<string | null>(null);
   const profiles = useProfiles();
   const installed = useInstalledVersions();
+  // Loaded with the frame, so the picker's list survives switching places. It never asks for betas or versions that
+  // won't run on this Mac (Nasir, 2026-12-18).
+  const remote = useRemoteVersions();
+  const chooser = useChooseVersion(
+    profiles.state.status === "ready" ? profiles.state.value : null,
+    profiles.refetch,
+  );
   const account = useGoogleAccount();
   const terms = useGoogleTerms(hasAccount(account.state));
   const reviewButton = useRef<HTMLButtonElement>(null);
@@ -96,12 +107,25 @@ export function Library() {
         ? { status: "loading" }
         : {
             status: "ready",
-            profiles: profiles.state.value,
+            profiles: chooser.profiles ?? [],
             installed: installed.state.status === "ready" ? installed.state.value : null,
           };
   const profile =
     view.status === "ready" ? (view.profiles.find(({ id }) => id === profileId) ?? view.profiles[0] ?? null) : null;
   const selectedProfileId = place === "profile" ? (profile?.id ?? null) : null;
+
+  const installedNames = installed.state.status === "ready" ? installed.state.value : null;
+  const version: VersionControl = {
+    choices: versionChoices(installedNames, remote.state.status === "ready" ? remote.state.versions : null),
+    loading: remote.state.status === "loading",
+    listFailed: remote.state.status === "error",
+    onRetryList: remote.retry,
+    onChoose: (chosen) => {
+      if (profile) chooser.choose(profile.id, chosen);
+    },
+    saving: profile !== null && chooser.savingId === profile.id,
+    failure: profile !== null && chooser.failure?.id === profile.id ? versionFailure(chooser.failure.kind) : null,
+  };
 
   const retryProfiles = () => {
     profiles.retry();
@@ -155,7 +179,7 @@ export function Library() {
       <main className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
         {place === "profile" && (
           <Pane shown>
-            <ProfilePane view={view} profile={profile} />
+            <ProfilePane view={view} profile={profile} version={version} />
           </Pane>
         )}
         {/* Get the game stays mounted while hidden, so a running download keeps its progress on screen. */}

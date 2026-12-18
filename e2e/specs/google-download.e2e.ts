@@ -23,6 +23,7 @@ async function mockState(): Promise<MockState> {
 }
 
 const account = () => $('button[aria-label="Account"]');
+const versionTrigger = () => $('main [role="combobox"]');
 
 // Waits until the pane under `selector` has faded in and the sidebar's selection has stopped sliding, so a screenshot
 // shows the settled screen.
@@ -70,8 +71,40 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await first.click();
     await expect(first).toHaveAttribute("aria-current", "page");
     await expect($("main h1")).toHaveText("Default");
-    await expect($('[data-testid="profile-version"]')).toHaveText("No version");
+    await expect($('[data-testid="profile-version"]')).toHaveText("Choose a version");
     await settled('[data-testid="profile-version"]');
+  });
+
+  // Radix opens the list on pointerdown, as with the account menu. If a WebDriver click doesn't open it, Enter on the
+  // focused trigger must.
+  it("opens the version picker with the versions to download", async () => {
+    const { newest } = await mockState();
+    const list = $('[role="listbox"]');
+    await versionTrigger().click();
+    if (!(await list.isDisplayed())) {
+      await browser.execute(() => document.querySelector<HTMLElement>('main [role="combobox"]')?.focus());
+      await browser.keys("Enter");
+    }
+    await list.waitForDisplayed({ timeout: 5_000 });
+    // The remote list may still be loading when the picker opens.
+    await expect(list).toHaveText(expect.stringContaining(newest), { wait: 20_000 });
+    await expect(list).toHaveText(expect.stringContaining("Available"));
+    // The list fades in; waiting for it to settle keeps the screenshot from catching it half drawn.
+    await browser.waitUntil(() =>
+      browser.execute(() => {
+        const box = document.querySelector('[role="listbox"] > *');
+        return box !== null && getComputedStyle(box).opacity === "1";
+      }),
+    );
+  });
+
+  it("closes the version picker with Escape, back on the trigger", async () => {
+    await browser.keys("Escape");
+    await $('[role="listbox"]').waitForDisplayed({ reverse: true });
+    await expect(versionTrigger()).toBeFocused();
+    await expect(versionTrigger()).toHaveText("Choose a version");
+    // The chevron turns back as the list closes; the screenshot waits for it.
+    await browser.waitUntil(() => browser.execute(() => document.getAnimations().length === 0));
   });
 
   it("opens Get the game from the sidebar", async () => {

@@ -18,9 +18,9 @@ function Icon({ size = 18, children }: { size?: number; children: React.ReactNod
   );
 }
 
-export function DownloadIcon() {
+export function DownloadIcon({ size }: { size?: number }) {
   return (
-    <Icon>
+    <Icon size={size}>
       <path d="M12 4v11" />
       <path d="M7 11l5 5 5-5" />
       <path d="M5 20h14" />
@@ -55,6 +55,14 @@ export function SignOutIcon() {
       <path d="M14 4h5v16h-5" />
       <path d="M10 8l-4 4 4 4" />
       <path d="M6 12h9" />
+    </Icon>
+  );
+}
+
+export function CheckIcon() {
+  return (
+    <Icon size={16}>
+      <path d="M5 12.5l4.5 4.5L19 7" />
     </Icon>
   );
 }

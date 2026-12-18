@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Library } from "./Library";
 
 const invoke = vi.fn();
@@ -16,18 +16,40 @@ type Backend = {
   version?: () => Promise<string>;
   profiles?: () => Promise<unknown>;
   installed?: () => Promise<unknown>;
+  remote?: () => Promise<unknown>;
+  setVersion?: (id: string, version: string) => Promise<unknown>;
 };
 
+const remoteList = [
+  { name: "1.21.90.20", code: 5, beta: true, runs_on_this_mac: true },
+  { name: "1.21.80.03", code: 4, beta: false, runs_on_this_mac: true },
+  { name: "1.21.72.01", code: 3, beta: false, runs_on_this_mac: true },
+  { name: "1.21.60.10", code: 2, beta: false, runs_on_this_mac: true },
+  { name: "1.16.0.2", code: 1, beta: false, runs_on_this_mac: false },
+];
+
+// Profiles live in a store the commands share, so a list fetched after a change sees it, as with the real backend.
 function backend({
   version = async () => "1.2.3",
-  profiles: list = async () => profiles,
+  profiles: list,
   installed = async () => [{ name: "1.21.72.01" }],
+  remote = async () => remoteList,
+  setVersion,
 }: Backend = {}) {
-  invoke.mockImplementation(async (command: string) => {
+  let store = profiles.map((profile) => ({ ...profile }));
+  const save =
+    setVersion ??
+    (async (id: string, chosen: string) => {
+      store = store.map((profile) => (profile.id === id ? { ...profile, version: chosen } : profile));
+      return store.find((profile) => profile.id === id);
+    });
+  invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
     if (command === "app_version") return version();
     if (command === "google_status") return { state: "signed_out" };
-    if (command === "profiles_list") return list();
+    if (command === "profiles_list") return list ? list() : store;
+    if (command === "profiles_set_version") return save(String(args?.id), String(args?.version));
     if (command === "versions_installed") return installed();
+    if (command === "versions_remote") return remote();
     return [];
   });
 }
@@ -35,9 +57,22 @@ function backend({
 const nav = () => screen.getByRole("navigation", { name: "Library" });
 const group = () => within(nav()).getByRole("group", { name: "Profiles" });
 const place = (name: string) => within(nav()).getByRole("button", { name });
+const picker = () => within(screen.getByRole("main")).getByRole("combobox");
+const findPicker = () => within(screen.getByRole("main")).findByRole("combobox");
+const options = (name: string) =>
+  within(screen.getByRole("group", { name }))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
 const calls = (name: string) => invoke.mock.calls.filter(([command]) => command === name).length;
 
 describe("Library", () => {
+  beforeAll(() => {
+    // Radix Select captures the pointer and scrolls the highlighted option into view; jsdom has neither.
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+  });
+
   beforeEach(() => {
     invoke.mockReset();
   });
@@ -80,7 +115,7 @@ describe("Library", () => {
     const main = screen.getByRole("main");
 
     expect(await within(main).findByRole("heading", { level: 1, name: "Survival" })).toBeVisible();
-    expect(within(main).getByTestId("profile-version")).toHaveTextContent(/^1\.21\.72\.01$/);
+    expect(picker()).toHaveAccessibleName("Version 1.21.72.01");
     expect(within(main).queryByText("Not downloaded")).toBeNull();
     expect(within(main).queryAllByRole("button")).toEqual([]);
 
@@ -89,12 +124,93 @@ describe("Library", () => {
     expect(place("Creative builds")).toHaveAttribute("aria-current", "page");
     expect(place("Survival")).not.toHaveAttribute("aria-current");
     expect(within(main).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Creative builds"]);
-    expect(within(main).getByTestId("profile-version")).toHaveTextContent(/^1\.21\.80\.03Not downloaded$/);
+    expect(picker()).toHaveAccessibleName("Version 1.21.80.03");
+    expect(within(main).getByText("Not downloaded")).toBeVisible();
 
     await userEvent.click(place("Fresh"));
 
     expect(within(main).getByRole("heading", { level: 1, name: "Fresh" })).toBeVisible();
-    expect(within(main).getByTestId("profile-version")).toHaveTextContent(/^No version$/);
+    expect(picker()).toHaveAccessibleName("Choose a version");
+    expect(within(main).queryByText("Not downloaded")).toBeNull();
+  });
+
+  it("offers installed versions, then releases that run on this Mac and aren't installed", async () => {
+    backend({ installed: async () => [{ name: "1.21.72.01" }, { name: "1.20.81.01" }] });
+    render(<Library />);
+    await userEvent.click(await findPicker());
+
+    expect(options("Installed")).toEqual(["1.21.72.01", "1.20.81.01"]);
+    expect(options("Available")).toEqual(["1.21.80.03", "1.21.60.10"]);
+    expect(screen.queryByRole("option", { name: "1.21.90.20" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "1.16.0.2" })).toBeNull();
+    expect(invoke).toHaveBeenCalledWith("versions_remote", { all: false });
+    expect(invoke.mock.calls.some(([command, args]) => command === "versions_remote" && args?.all !== false)).toBe(
+      false,
+    );
+  });
+
+  it("sets the chosen version once, and shows it in the header and the sidebar", async () => {
+    backend();
+    render(<Library />);
+    await userEvent.click(await findPicker());
+    await userEvent.click(screen.getByRole("option", { name: "1.21.80.03" }));
+
+    await vi.waitFor(() => expect(picker()).toHaveAccessibleName("Version 1.21.80.03"));
+    expect(place("Survival")).toHaveAccessibleDescription("1.21.80.03 · Not downloaded");
+    await vi.waitFor(() => expect(calls("profiles_list")).toBe(2));
+    expect(picker()).toHaveAccessibleName("Version 1.21.80.03");
+    expect(place("Survival")).toHaveAccessibleDescription("1.21.80.03 · Not downloaded");
+    expect(invoke.mock.calls.filter(([command]) => command === "profiles_set_version")).toEqual([
+      ["profiles_set_version", { id: "p1", version: "1.21.80.03" }],
+    ]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the old version and says what to do when setting it fails", async () => {
+    backend({ setVersion: async () => Promise.reject("disk") });
+    render(<Library />);
+    await userEvent.click(await findPicker());
+    await userEvent.click(screen.getByRole("option", { name: "1.21.80.03" }));
+
+    const alert = await within(screen.getByRole("main")).findByRole("alert");
+    expect(alert).toHaveTextContent(/^Couldn't save the version\. Check your Mac's free space, then try again\.$/);
+    expect(picker()).toHaveAccessibleName("Version 1.21.72.01");
+    expect(place("Survival")).toHaveAccessibleDescription("1.21.72.01");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(calls("profiles_set_version")).toBe(1);
+
+    await userEvent.click(place("Creative builds"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("still offers installed versions when the list can't load, with one line and Retry", async () => {
+    let online = false;
+    backend({
+      remote: async () => (online ? remoteList : Promise.reject("offline")),
+      installed: async () => [{ name: "1.21.72.01" }, { name: "1.20.81.01" }],
+    });
+    render(<Library />);
+    const main = screen.getByRole("main");
+
+    const alert = await within(main).findByRole("alert");
+    expect(alert).toHaveTextContent(/^Couldn't load versionsRetry$/);
+
+    await userEvent.click(picker());
+    expect(options("Installed")).toEqual(["1.21.72.01", "1.20.81.01"]);
+    expect(screen.queryByText("Available")).toBeNull();
+    await userEvent.click(screen.getByRole("option", { name: "1.20.81.01" }));
+    await vi.waitFor(() => expect(picker()).toHaveAccessibleName("Version 1.20.81.01"));
+    expect(calls("profiles_set_version")).toBe(1);
+
+    online = true;
+    const before = calls("versions_remote");
+    await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+
+    await vi.waitFor(() => expect(within(main).queryByRole("alert")).toBeNull());
+    expect(picker()).toHaveFocus();
+    await userEvent.click(picker());
+    expect(options("Available")).toEqual(["1.21.80.03", "1.21.60.10"]);
+    expect(calls("versions_remote")).toBe(before + 1);
   });
 
   it("opens Get the game and Settings from the sidebar, and comes back to the same profile", async () => {

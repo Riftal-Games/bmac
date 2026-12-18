@@ -39,7 +39,7 @@ describe("App", () => {
     expect(within(nav).getByRole("button", { name: "Settings" })).not.toHaveAttribute("aria-current");
     const main = screen.getByRole("main");
     expect(within(main).getByRole("heading", { level: 1, name: "Default" })).toBeInTheDocument();
-    expect(within(main).getByTestId("profile-version")).toHaveTextContent("No version");
+    expect(within(main).getByTestId("profile-version")).toHaveTextContent("Choose a version");
     expect(await within(nav).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith("profiles_list");
     expect(invoke).toHaveBeenCalledWith("versions_installed");
