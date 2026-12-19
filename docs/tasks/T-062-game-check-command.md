@@ -3,7 +3,7 @@ id: T-062
 title: Expose the launch check as a Tauri command
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-059]
 e2e: false
 paths:
@@ -39,3 +39,10 @@ Stop or a greyed Play with a reason.
   which file it is, and `bmac launch --check` names it for developers.
 
 ## Log
+
+## Result
+Merged 470f1f5 (2026-12-19), full gate PASS. `game_check(profileId)` returns `{state}` (ready, no_version,
+not_installed, no_recipe, engine_missing, files_missing, files_wrong) or `{state: "playing", profileId}`; errors
+`unknown_profile`, `disk`, `internal`. Every LaunchError variant is matched without a wildcard and no path text is
+passed on. Tests run in a re-exec'd child with BMAC_GAME_CLIENT and BMAC_LAUNCH_HASHES removed; ready/playing use
+fake_game. An engine with its own graphics folder maps to engine_missing; debug-override errors map to internal.

@@ -3,7 +3,7 @@ id: T-063
 title: Expose starting and stopping the game as Tauri commands
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-061, T-062]
 e2e: false
 paths:

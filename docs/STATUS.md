@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-061 (b497c72): a stand-in game client for tests (fake_game)
-In progress: T-062 (game check command), T-067 (smoke launch in the full gate). M1 then runs T-063 to T-068.
+Last merged: T-062 (470f1f5): game_check Tauri command
+In progress: T-063 (game start/stop commands), T-067 (smoke launch; review fixes). M1 then runs T-064 to T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -21,8 +21,8 @@ Waiting on Nasir (S-1):
 | T-059 | Report whether a profile's game can start | backend | done |
 | T-060 | List 1.26.71.1 among the versions that run | backend | done |
 | T-061 | Stand-in game client for tests (debug builds) | backend | done |
-| T-062 | Tauri command: launch check | backend | in_progress |
-| T-063 | Tauri commands: start and stop the game | backend | todo |
+| T-062 | Tauri command: launch check | backend | done |
+| T-063 | Tauri commands: start and stop the game | backend | in_progress |
 | T-064 | Typed UI wrappers for the game commands | ui | todo |
 | T-065 | Play starts the profile's game, Stop while it runs | ui | todo |
 | T-066 | Running game's log behind Details | ui | todo |
