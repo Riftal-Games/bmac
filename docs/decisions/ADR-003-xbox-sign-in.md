@@ -210,7 +210,8 @@ sign-in commands today. This gives the cleanest IPC, but it is a core patch to c
   argv/stdout contract.
 - M4's sign-in tests can run against a fake helper with fixture URLs, and the client contract can be
   tested without Microsoft. A real sign-in stays manual (Nasir).
-- The 1024-byte, single-read stdout limit is a hard constraint on the helper's output.
+- The 1024-byte, single-read stdout limit is a hard constraint on upstream's client. bmac-core's client reads
+  stdout and stderr to end of file (T-053), and the helper allows 64 KiB; a real result exceeds 512 bytes (T-054).
 - Still to check:
   - XAL's file names in the data dir (decision 3).
   - Whether 1.26.x calls `BrowserLaunchActivity.showUrl` (needs a 1.26.x game on disk, S-1).
