@@ -4,7 +4,7 @@ title: Make Play start the profile's game, with Stop while it runs
 milestone: M1
 area: ui
 status: todo
-depends_on: [T-040, T-064]
+depends_on: [T-040, T-064, T-071]
 e2e: false
 paths:
   - ui/src/library/**

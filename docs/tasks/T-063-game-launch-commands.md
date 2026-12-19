@@ -45,3 +45,5 @@ are thin wrappers over launcher-core's launch, follow and stop.
 
 ## Log
 - 2026-12-19 Nasir: quitting bmac leaves a running game running.
+- 2026-12-19 T-056 review: a dropped `Game` is never reaped, so a game that exits after bmac drops the handle stays a
+  zombie until bmac exits. Keep the `Game` for the app's lifetime or reap it on a thread.

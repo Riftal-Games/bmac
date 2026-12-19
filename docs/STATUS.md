@@ -117,7 +117,8 @@ Decisions waiting on Nasir, by ADR:
   ship a bmac `mcpelauncher-webview` helper (A) or use the client's stdin/stdout mode (B).
 - ADR-005: launcher licence; distribution (source-only, signed launcher, full app); Apple Developer account; FMOD;
   JIT entitlements; plus the other questions listed in the ADR. New crates since ADR-006 to include in the licence
-  review: prost-derive (Apache-2.0), itertools and either (MIT OR Apache-2.0), all via T-011.
+  review: prost-derive (Apache-2.0), itertools and either (MIT OR Apache-2.0), all via T-011; signal-hook 0.4.6 and
+  signal-hook-registry 1.4.9 (MIT OR Apache-2.0) via T-056.
 
 Follow-ups logged: paths.rs has no release-only test that `BMAC_DATA_DIR` is ignored in release (T-025). bmac-core's .gitmodules uses relative URLs, so cloning the fork fails; fix in scripts/fetch-core.sh
 (rewrite submodule URLs to minecraft-linux after init, keeping the fork identical to upstream) as M1's first task;
