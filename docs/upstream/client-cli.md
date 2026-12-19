@@ -303,7 +303,8 @@ Not found in the repos read: the code that consumes `elg_lib` (it is not in [gw]
 
 bmac's recipe for 1.26.71.1 (crates/launcher-core/src/launch/recipe.rs) needs these files beyond the engine and the
 version folder. `bmac launch <id> --check`, `bmac launch` and `--dry-run` refuse a missing file or one whose sha256
-differs, naming its role and file name, never its path. Paths are under `<data dir>`.
+differs, naming its role and file name, never its path, and say to run `bmac launch-files fetch` (T-086). Paths
+are under `<data dir>`.
 
 | Role | Path | Checked by | Expected | Source of the value |
 |---|---|---|---|---|
@@ -313,7 +314,7 @@ differs, naming its role and file name, never its path. Paths are under `<data d
 | graphics | `launch-files/mvk-angle/MoltenVK_icd.json` | sha256 | `578ff08cd0d8734619357541771a5abc9c3470ca300030219a971a9e9dbbe466` | latest-release.md, "The MoltenVK set" |
 | compatibility mod | `launch-files/mods/libmcpelauncher-updates.so` | sha256 | `e86e24c3118686da3c41cb2bfc9994ddfdb3076252d97274dd189ec3c3b3420b` | compat-mod.md, "Release `bmac-1`" (1,002,672 bytes). S-11's build and any other are refused (T-082) |
 | PlayFab | `launch-files/mods/patches/libPlayFabMultiplayer.so` | sha256 | `09265e74a9bff1b1b832a7c7f8338edc8951864ba4aa04e4b3fb5ba70e3c55ab` | latest-release-run.md, "Downloads" (PlayFab 1.9.5) |
-| libmaesdk from 1.26.0.2 | `launch-files/substitutes/1.26.0.2/libmaesdk.so` | sha256 | `2f0c734b3596758303b5bc884c02cc85b659ac97a173470b4add83a757291c87` | latest-release-run.md, "Downloads" |
+| libmaesdk from 1.26.0.2 | `launch-files/substitutes/1.26.0.2/libmaesdk.so` | sha256 | `2f0c734b3596758303b5bc884c02cc85b659ac97a173470b4add83a757291c87` | latest-release-run.md, "Downloads"; fetched from version code 972600002 (latest-release.md, "What the public source does", step 5) |
 
 Every file is looked for before any is hashed, so a missing file is reported without reading the others. A hashed
 file's size is compared first (sizes from latest-release.md and ADR-015's table), so a file of another size is
@@ -326,7 +327,7 @@ Debug builds only: `BMAC_LAUNCH_HASHES` names a file of `shasum -a 256` lines (`
 folder>`) that replaces the expected hash of each file it names. The CLI tests point it at hashes of their fixture
 files. A line naming a file the recipe does not hash is refused.
 
-### Fetching them: `bmac launch-files fetch` (T-080, T-081, T-082)
+### Fetching them: `bmac launch-files fetch` (T-080, T-081, T-082, T-086)
 
 `bmac launch-files fetch` (crates/launcher-core/src/launch_files) downloads the launch files bmac can fetch from
 fixed release archives (ADR-015 decision 5, ADR-016). Its compiled sources table:
@@ -371,6 +372,34 @@ plain file placed at that path; an item with both `file` and `entries`, or a pla
 sit directly in it, and the item must list every file in it that the recipe checks by hash. A file listed twice in
 the table is refused. Its URLs' hosts become the allowed hosts, and their origins may be plain http. The CLI tests
 point it at a mock server, with `BMAC_LAUNCH_HASHES` at their fixture files' hashes.
+
+#### The substitute library from Google Play (T-086)
+
+After the archives, `bmac launch-files fetch` places each library a recipe takes from another version, today
+1.26.0.2's `libmaesdk.so` (ADR-015 decision 4), with the signed-in Google account:
+
+- A library in place with the recipe's size and sha256 is skipped without opening the account or sending a request.
+- Otherwise bmac asks Google Play for the delivery of the version code in the recipe (972600002 for 1.26.0.2), the
+  same `delivery` call a version download makes. While Google asks for terms it stops with the terms message and
+  sends no `acceptTos`; only `bmac google terms --accept` or the app's explicit step accepts them. A plan without
+  the `config.arm64_v8a` split is refused as an unusable plan.
+- From that split it reads only `lib/arm64-v8a/<library>`, by ranged requests carrying the plan's download cookie
+  (`apk::remote::extract_entry`, T-084): one byte for the split's size, its last 64 KiB, the entry's local header,
+  then the entry in 1 MiB reads. The base APK and the other splits are never requested, no version folder is made
+  and nothing goes to `downloads/`. As for a version download, the split's URL and its redirects may name any host,
+  over https.
+- A `launch-files/substitutes` or `launch-files/substitutes/<version>` folder that is a symbolic link is refused
+  before Google is asked or anything is written.
+- The entry is written to `launch-files/substitutes/<version>/.<library>.fetch`, checked against the recipe's size
+  and sha256, and only then renamed into place. A mismatch deletes the temp file and keeps whatever was in place.
+- Signed out, the archives' files are still fetched; then it prints `bmac: a Google sign-in is needed for the rest
+  of the launch files: libmaesdk from 1.26.0.2 (libmaesdk.so)` and exits 1, without asking Google anything.
+- A progress line `libmaesdk.so: <percent>% of <size> MB` follows the library's own bytes; with a hash replaced by
+  `BMAC_LAUNCH_HASHES`, whose lines carry no size, none is printed. No output or error holds a URL, the cookie or a
+  token.
+
+The source of a substitute is the recipe, not the sources table: `BMAC_LAUNCH_SOURCES` does not change it. Tests
+point `BMAC_GOOGLE_BASE_URL` at a mock Google and use the in-memory token store.
 
 ## bmac's launch (T-055)
 

@@ -21,7 +21,11 @@
 //! in the table's shape that replaces it; its URLs' hosts become the allowed hosts, and their origins may be plain
 //! http, for a mock server.
 //!
-//! Errors hold no URL: release asset redirects carry signed query strings.
+//! [`fetch_substitutes`] places the libraries a recipe takes from another game version, read out of Google Play's
+//! delivery of that version with the player's account ([`substitutes`]).
+//!
+//! Errors hold no URL: release asset redirects carry signed query strings, and Google Play's URLs and cookie are
+//! secrets.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -38,10 +42,16 @@ use ureq::http::Uri;
 use zip::result::ZipError;
 use zip::{ZipArchive, ZipReadOptions};
 
+use crate::apk::remote::RemoteZipError;
 use crate::download::{self, Digest, Download, DownloadError};
+use crate::google::play::delivery::DeliveryError;
 use crate::http::{self, Http, HttpError};
 use crate::install::{self, DOWNLOADS_DIR, PROGRESS_INTERVAL};
 use crate::launch::{self, HashedFile, LAUNCH_FILES_DIR, LaunchError, REQUIRED_LAUNCH_FILES, Role};
+
+mod substitutes;
+
+pub use substitutes::{NATIVE_SPLIT, fetch_substitutes};
 
 /// Debug builds only: the absolute path of a JSON file in the sources table's shape, which replaces [`builtin`].
 pub const SOURCES_ENV: &str = "BMAC_LAUNCH_SOURCES";
@@ -360,6 +370,7 @@ fn hex_digest(text: &str) -> Option<[u8; 32]> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event<'a> {
     /// Bytes of `archive` on disk so far, at most every [`PROGRESS_INTERVAL`], the last one with `done == size`.
+    /// For a substitute library, `archive` is the library's file name and the bytes are the library's own.
     Progress {
         archive: &'a str,
         done: u64,
@@ -449,13 +460,46 @@ fn part(target: &Path) -> PathBuf {
 /// The file is there, of the expected size when that is known, with the expected hash. Anything unreadable is not
 /// in place, so the fetch replaces it.
 fn in_place(launch_files: &Path, file: &HashedFile) -> bool {
-    let path = launch_files.join(file.file);
-    let Ok(meta) = fs::metadata(&path) else {
+    file_matches(&launch_files.join(file.file), &file.sha256, file.size)
+}
+
+/// `path` is a file of `size` bytes, when that is known, with the lowercase sha256 `sha256`. Anything unreadable
+/// does not match.
+fn file_matches(path: &Path, sha256: &str, size: Option<u64>) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
         return false;
     };
     meta.is_file()
-        && file.size.is_none_or(|size| meta.len() == size)
-        && launch::sha256_hex(&path).is_ok_and(|hex| hex == file.sha256)
+        && size.is_none_or(|size| meta.len() == size)
+        && launch::sha256_hex(path).is_ok_and(|hex| hex == sha256)
+}
+
+/// Turns byte counts of `name` into [`Event::Progress`], at most every [`PROGRESS_INTERVAL`] and once at `size`.
+/// With no known size there is nothing to give a share of, so nothing is sent.
+fn progress_events<'e>(
+    name: &'e str,
+    size: Option<u64>,
+    on_event: &'e mut dyn FnMut(Event<'_>),
+) -> impl FnMut(u64) + 'e {
+    let mut last = Instant::now();
+    let mut finished = false;
+    move |done: u64| {
+        let Some(size) = size else {
+            return;
+        };
+        let now = Instant::now();
+        let complete = done >= size;
+        if finished || !(complete || now.saturating_duration_since(last) >= PROGRESS_INTERVAL) {
+            return;
+        }
+        last = now;
+        finished = complete;
+        on_event(Event::Progress {
+            archive: name,
+            done,
+            size,
+        });
+    }
 }
 
 fn download_archive(
@@ -478,23 +522,7 @@ fn download_archive(
         http_origins: &http_origins,
         allowed_hosts: Some(&allowed_hosts),
     };
-    let (name, size) = (archive.name.as_str(), archive.size);
-    let mut last = Instant::now();
-    let mut finished = false;
-    let mut progress = |done: u64| {
-        let now = Instant::now();
-        let complete = done >= size;
-        if finished || !(complete || now.saturating_duration_since(last) >= PROGRESS_INTERVAL) {
-            return;
-        }
-        last = now;
-        finished = complete;
-        on_event(Event::Progress {
-            archive: name,
-            done,
-            size,
-        });
-    };
+    let mut progress = progress_events(&archive.name, Some(archive.size), on_event);
     let mut attempt = 1;
     loop {
         match download::download(http, &request, target, &mut progress, cancel) {
@@ -862,6 +890,29 @@ pub enum FetchError {
         path: PathBuf,
         source: io::Error,
     },
+    /// A substitute library is missing or not the expected build, and no Google account is stored to fetch it
+    /// with.
+    SignInNeeded {
+        role: Role,
+        file: &'static str,
+    },
+    /// Asking Google Play for a substitute library's version failed: it asks for its terms first, offers no
+    /// download, or gave a plan without the native split.
+    Plan {
+        role: Role,
+        file: &'static str,
+        error: DeliveryError,
+    },
+    /// A substitute library could not be read out of its version's native split.
+    Entry {
+        role: Role,
+        file: &'static str,
+        error: RemoteZipError,
+    },
+    /// A folder a substitute library goes in is a symbolic link.
+    LinkedFolder {
+        path: PathBuf,
+    },
 }
 
 impl From<LaunchError> for FetchError {
@@ -890,6 +941,21 @@ impl fmt::Display for FetchError {
             Self::Write { path, source } => {
                 write!(f, "could not write {}: {source}", path.display())
             }
+            Self::SignInNeeded { role, file } => write!(
+                f,
+                "a Google sign-in is needed for the rest of the launch files: {role} ({file})"
+            ),
+            Self::Plan { role, file, error } => {
+                write!(f, "could not fetch {role} ({file}): {error}")
+            }
+            Self::Entry { role, file, error } => {
+                write!(f, "could not fetch {role} ({file}): {error}")
+            }
+            Self::LinkedFolder { path } => write!(
+                f,
+                "{} is a symbolic link; bmac writes launch files only to a real folder",
+                path.display()
+            ),
         }
     }
 }
@@ -900,6 +966,8 @@ impl std::error::Error for FetchError {
             Self::Launch(error) => Some(error),
             Self::Download { error, .. } => Some(error),
             Self::Write { source, .. } => Some(source),
+            Self::Plan { error, .. } => Some(error),
+            Self::Entry { error, .. } => Some(error),
             _ => None,
         }
     }

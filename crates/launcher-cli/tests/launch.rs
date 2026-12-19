@@ -214,9 +214,10 @@ fn dry_run_prints_the_executable_arguments_and_environment_and_writes_nothing() 
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
 }
 
-const PLAYFAB_MISSING: &str = "a launch file is missing: PlayFab (libPlayFabMultiplayer.so); see docs/manual/M1-launch-files.md";
-const PLAYFAB_WRONG: &str = "a launch file is not the expected build: PlayFab (libPlayFabMultiplayer.so); see \
-     docs/manual/M1-launch-files.md";
+const PLAYFAB_MISSING: &str =
+    "a launch file is missing: PlayFab (libPlayFabMultiplayer.so); run \"bmac launch-files fetch\"";
+const PLAYFAB_WRONG: &str = "a launch file is not the expected build: PlayFab (libPlayFabMultiplayer.so); run \"bmac launch-files \
+     fetch\"";
 
 #[test]
 fn dry_run_refuses_a_missing_launch_file_by_role_and_writes_nothing() {
@@ -272,8 +273,8 @@ fn check_prints_the_playfab_reason_and_exits_non_zero_when_it_is_missing_or_anot
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "ready\n");
 }
 
-const SUBSTITUTE_MISSING: &str = "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); see \
-     docs/manual/M1-launch-files.md";
+const SUBSTITUTE_MISSING: &str = "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); run \"bmac launch-files \
+     fetch\"";
 
 #[test]
 fn check_and_dry_run_take_libmaesdk_from_launch_files_never_from_an_installed_1_26_0_2() {
@@ -312,12 +313,12 @@ fn check_without_the_fixture_hashes_holds_the_fixtures_to_the_real_builds() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "a launch file is not the expected build: graphics (libEGL.dylib); see docs/manual/M1-launch-files.md\n"
+        "a launch file is not the expected build: graphics (libEGL.dylib); run \"bmac launch-files fetch\"\n"
     );
 }
 
 const MOD_WRONG: &str = "a launch file is not the expected build: compatibility mod (libmcpelauncher-updates.so); \
-     see docs/manual/M1-launch-files.md";
+     run \"bmac launch-files fetch\"";
 
 #[test]
 fn check_names_the_compatibility_mod_when_it_is_not_the_release_build() {
@@ -388,6 +389,24 @@ fn launch_refuses_a_launch_file_of_another_build_before_starting() {
     assert!(!client_dir(&s).join("started").exists());
     assert!(!s.data.join("game-run").exists());
     assert!(!s.data.join("logs").exists());
+}
+
+#[test]
+fn launch_refuses_a_missing_substitute_and_names_the_fetch_command() {
+    let s = setup_with("missing-substitute", "touch started\n");
+    fs::remove_file(s.data.join(SUBSTITUTE)).unwrap();
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr, format!("bmac: {SUBSTITUTE_MISSING}\n"));
+    assert!(
+        stderr.contains("run \"bmac launch-files fetch\""),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("docs/manual"), "{stderr}");
+    assert!(!client_dir(&s).join("started").exists());
+    assert!(!s.data.join("game-run").exists());
 }
 
 #[test]

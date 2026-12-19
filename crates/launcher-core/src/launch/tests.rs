@@ -562,9 +562,7 @@ fn each_missing_launch_file_is_refused_by_role_never_by_path() {
         );
         assert_eq!(
             error.to_string(),
-            format!(
-                "a launch file is missing: {role} ({name}); see docs/manual/M1-launch-files.md"
-            )
+            format!("a launch file is missing: {role} ({name}); run \"bmac launch-files fetch\"")
         );
         fs::rename(path.with_extension("away"), &path).unwrap();
     }
@@ -577,7 +575,7 @@ fn a_missing_substitute_folder_is_refused_by_role() {
     fs::remove_dir_all(s.data.join("launch-files/substitutes/1.26.0.2")).unwrap();
     assert_eq!(
         refusal(&s),
-        "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); see docs/manual/M1-launch-files.md"
+        "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); run \"bmac launch-files fetch\""
     );
 }
 
@@ -604,7 +602,7 @@ fn an_installed_version_does_not_stand_in_for_its_substitute() {
     .unwrap();
     assert_eq!(
         refusal(&s),
-        "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); see docs/manual/M1-launch-files.md"
+        "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); run \"bmac launch-files fetch\""
     );
 }
 
@@ -625,7 +623,7 @@ fn each_hashed_file_of_another_build_is_refused_by_role_never_by_path() {
         assert_eq!(
             error.to_string(),
             format!(
-                "a launch file is not the expected build: {role} ({name}); see docs/manual/M1-launch-files.md"
+                "a launch file is not the expected build: {role} ({name}); run \"bmac launch-files fetch\""
             )
         );
         fs::write(&path, original).unwrap();
@@ -688,8 +686,8 @@ fn the_built_in_recipe_refuses_any_mod_but_the_release_build() {
         );
         assert_eq!(
             error.to_string(),
-            "a launch file is not the expected build: compatibility mod (libmcpelauncher-updates.so); see \
-             docs/manual/M1-launch-files.md",
+            "a launch file is not the expected build: compatibility mod (libmcpelauncher-updates.so); run \"bmac launch-files \
+             fetch\"",
             "{case}"
         );
     }

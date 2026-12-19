@@ -28,8 +28,8 @@
 //!
 //! For game 1.26.10 and later the client looks for `../Frameworks/mvk-angle` beside its resolved path and sets the
 //! graphics variables itself, so [`prepare`] links that folder to `<data dir>/launch-files/mvk-angle`, and the
-//! launch removes `ANGLE_DEFAULT_PLATFORM` and every `DYLD_*` variable from the client's environment. Where the launch files come from is open
-//! (ADR-015); docs/manual/M1-launch-files.md fills them on a developer's Mac.
+//! launch removes `ANGLE_DEFAULT_PLATFORM` and every `DYLD_*` variable from the client's environment. `bmac launch-files
+//! fetch` ([`crate::launch_files`]) places the launch files (ADR-015).
 //!
 //! A debug build with `$BMAC_GAME_CLIENT` set starts that program instead, a stand-in client such as
 //! `examples/fake_game.rs`, so tests can run a launch without the game. It gets the same arguments, environment,
@@ -60,7 +60,7 @@ pub use game::{Crash, Game, INCOMPATIBLE_EXIT, Outcome, STOP_GRACE};
 pub use log::{FOLLOW_POLL, GameLog, KEEP_LOGS, follow};
 pub(crate) use recipe::sha256_hex;
 pub use recipe::versions as recipe_versions;
-pub use recipe::{HashedFile, LAUNCH_HASHES_ENV, Role};
+pub use recipe::{HashedFile, LAUNCH_HASHES_ENV, Role, SubstituteFile};
 pub use running::{
     Claim, Playing, RUNNING_FILE, RunningGame, STOP_FILE, STOP_SLACK, claim, claim_waiting,
     running, stop_running,
@@ -467,6 +467,12 @@ pub fn hashed_launch_files() -> Result<Vec<HashedFile>, LaunchError> {
     Ok(recipe::hashed_launch_files(&recipe::for_this_build()?))
 }
 
+/// The libraries bmac's recipes take from another version, with `$BMAC_LAUNCH_HASHES` applied in a debug build,
+/// once per recipe naming each: what [`crate::launch_files`] reads out of Google Play's deliveries.
+pub fn substitute_files() -> Result<Vec<SubstituteFile>, LaunchError> {
+    Ok(recipe::substitute_files(&recipe::for_this_build()?))
+}
+
 /// The arguments, environment and folders every launch of `profile` on `version` gets, whichever program it starts.
 fn launch_for(
     data_dir: &Path,
@@ -787,7 +793,7 @@ pub enum LaunchError {
         role: Role,
         file: &'static str,
     },
-    /// A launch file whose hash is not the one its recipe expects, or for the compatibility mod, not an arm64 ELF.
+    /// A launch file whose size or hash is not the one its recipe expects.
     WrongBuild {
         role: Role,
         file: &'static str,
@@ -905,11 +911,11 @@ impl fmt::Display for LaunchError {
             ),
             Self::MissingFile { role, file } => write!(
                 f,
-                "a launch file is missing: {role} ({file}); see docs/manual/M1-launch-files.md"
+                "a launch file is missing: {role} ({file}); run \"bmac launch-files fetch\""
             ),
             Self::WrongBuild { role, file } => write!(
                 f,
-                "a launch file is not the expected build: {role} ({file}); see docs/manual/M1-launch-files.md"
+                "a launch file is not the expected build: {role} ({file}); run \"bmac launch-files fetch\""
             ),
             Self::UnreadableFile { role, file, source } => {
                 write!(f, "could not read a launch file: {role} ({file}): {source}")

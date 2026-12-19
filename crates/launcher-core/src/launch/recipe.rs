@@ -92,9 +92,11 @@ pub(super) enum Location {
     /// Under [`LAUNCH_FILES_DIR`].
     LaunchFiles(&'static str),
     /// Another version's library, kept under [`SUBSTITUTES_DIR`] as `<version>/<library>` and linked into the run
-    /// folder in place of the game's own.
+    /// folder in place of the game's own. [`crate::launch_files`] reads it out of Google Play's delivery of
+    /// `version_code`.
     Substitute {
         version: &'static str,
+        version_code: u64,
         library: &'static str,
     },
 }
@@ -111,7 +113,9 @@ impl LaunchFile {
     pub(super) fn relative(&self) -> PathBuf {
         match self.location {
             Location::LaunchFiles(file) => Path::new(LAUNCH_FILES_DIR).join(file),
-            Location::Substitute { version, library } => Path::new(LAUNCH_FILES_DIR)
+            Location::Substitute {
+                version, library, ..
+            } => Path::new(LAUNCH_FILES_DIR)
                 .join(SUBSTITUTES_DIR)
                 .join(version)
                 .join(library),
@@ -204,6 +208,9 @@ pub(super) fn builtin() -> Vec<Recipe> {
                 role: Role::Libmaesdk { from: "1.26.0.2" },
                 location: Location::Substitute {
                     version: "1.26.0.2",
+                    // docs/upstream/latest-release.md, "What the public source does", step 5: upstream's mod asks
+                    // Google Play for this version code's delivery to read the same library.
+                    version_code: 972_600_002,
                     library: "libmaesdk.so",
                 },
                 expect: sha(LIBMAESDK_1_26_0_2_SHA256, LIBMAESDK_1_26_0_2_SIZE),
@@ -290,6 +297,55 @@ pub(super) fn hashed_launch_files(recipes: &[Recipe]) -> Vec<HashedFile> {
             (Location::LaunchFiles(path), Expect::Sha256 { hex, size }) => Some(HashedFile {
                 role: file.role,
                 file: path,
+                sha256: hex.clone(),
+                size: *size,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A library a recipe takes from another version: what a fetch reads out of that version's Google Play delivery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubstituteFile {
+    pub role: Role,
+    /// The version it comes from, as the version list names it.
+    pub version: &'static str,
+    /// Google Play's version code for [`SubstituteFile::version`].
+    pub version_code: u64,
+    /// The library's file name, as in the game's `lib/<abi>/`.
+    pub library: &'static str,
+    /// Lowercase hex.
+    pub sha256: String,
+    /// `None` when `$BMAC_LAUNCH_HASHES` replaced the hash, as its lines carry no size.
+    pub size: Option<u64>,
+}
+
+impl SubstituteFile {
+    /// The path under [`LAUNCH_FILES_DIR`], `/`-separated.
+    pub fn file(&self) -> String {
+        format!("{SUBSTITUTES_DIR}/{}/{}", self.version, self.library)
+    }
+}
+
+/// Every substitute library `recipes` take, once per recipe naming it.
+pub(super) fn substitute_files(recipes: &[Recipe]) -> Vec<SubstituteFile> {
+    recipes
+        .iter()
+        .flat_map(|recipe| &recipe.files)
+        .filter_map(|file| match (&file.location, &file.expect) {
+            (
+                Location::Substitute {
+                    version,
+                    version_code,
+                    library,
+                },
+                Expect::Sha256 { hex, size },
+            ) => Some(SubstituteFile {
+                role: file.role,
+                version,
+                version_code: *version_code,
+                library,
                 sha256: hex.clone(),
                 size: *size,
             }),

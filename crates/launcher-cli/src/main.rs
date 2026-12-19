@@ -88,10 +88,14 @@ enum Command {
 
 #[derive(Subcommand)]
 enum LaunchFilesCommand {
-    /// Download the launch files bmac fetches from fixed release archives (PlayFab 1.9.5) into the data folder,
-    /// each archive checked by size and sha256 and each file by the hash its launch recipe expects. A file already
-    /// in place and matching is not fetched again, and an interrupted download resumes. Prints a progress line per
-    /// archive at most every 500 ms, then "ready". On failure prints the reason, never a URL, and exits 1.
+    /// Download the launch files into the data folder: first those from fixed release archives (PlayFab 1.9.5, the
+    /// graphics set, the compatibility mod), each archive checked by size and sha256, then the libraries a recipe
+    /// takes from another game version (1.26.0.2's libmaesdk.so), read out of that version's arm64 split on Google
+    /// Play with the signed-in account. Each file is checked by the hash its launch recipe expects. A file already
+    /// in place and matching is not fetched again, and an interrupted archive download resumes. Never accepts
+    /// Google Play's terms. Prints a progress line per file at most every 500 ms, then "ready". Signed out, it
+    /// fetches the archives' files, then prints that a Google sign-in is needed for the rest. On failure prints the
+    /// reason, never a URL, cookie or token, and exits 1.
     Fetch,
 }
 
@@ -252,12 +256,18 @@ fn launch_files_fetch() -> ExitCode {
     let mut fetched = || -> CliResult<()> {
         let data_dir = paths::data_dir()?;
         let sources = Sources::for_this_build()?;
-        Ok(launch_files::fetch(
-            &Http::new(),
+        let substitutes = launch::substitute_files()?;
+        let (http, cancel) = (Http::new(), AtomicBool::new(false));
+        launch_files::fetch(&http, &data_dir, &sources, &mut on_event, &cancel)?;
+        let store = open_store()?;
+        Ok(launch_files::fetch_substitutes(
+            &http,
+            &Google::from_env(),
+            &*store,
             &data_dir,
-            &sources,
+            &substitutes,
             &mut on_event,
-            &AtomicBool::new(false),
+            &cancel,
         )?)
     };
     match fetched() {
