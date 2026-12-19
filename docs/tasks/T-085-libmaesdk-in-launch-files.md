@@ -11,6 +11,7 @@ paths:
   - crates/launcher-cli/tests/launch.rs
   - docs/upstream/client-cli.md
   - docs/manual/M1-launch-files.md
+  - src-tauri/src/game/tests.rs
 ---
 
 ## Goal
@@ -42,3 +43,4 @@ so the launch needs no installed 1.26.0.2 and bmac never keeps a partial version
 - It is a game file: data folder only, never in the repo (hard rule 1).
 
 ## Log
+- 2026-12-19 Main session: paths widened to src-tauri/src/game/tests.rs (its fixture installs 1.26.0.2 for the substitute; test-only change). Main session copies the real libmaesdk.so to launch-files/substitutes/1.26.0.2/ (copy, not move).
