@@ -3,7 +3,7 @@ id: T-078
 title: Build the compatibility mod reproducibly and publish it as a Riftal-Games release
 milestone: M3b
 area: core
-status: in_progress
+status: done
 depends_on: [T-077]
 e2e: false
 paths:
@@ -44,3 +44,11 @@ sha256 as the release asset bmac will fetch.
 
 ## Log
 - 2026-12-19 From T-077: the PairIP bridge in src/main.cpp is compiled out only with -DMCPELAUNCHER_UPDATES_STANDALONE=ON (off by default), so the release build must set it; the .so is unstripped and carries build paths (two checkouts gave different hashes), so the build must be stripped and path-independent.
+
+## Result
+Merged (2026-12-19). Release github.com/Riftal-Games/mcpelauncher-updates/releases/tag/bmac-1 (tag on fb40a99):
+`libmcpelauncher-updates.so`, 1,002,672 bytes, sha256 e86e24c3118686da3c41cb2bfc9994ddfdb3076252d97274dd189ec3c3b3420b,
+plus SHA256SUMS, LICENSE and the NDK's NOTICE files. `scripts/build-bmac.sh` (NDK 27.1.12297006, -g0, prefix maps,
+strip-all, STANDALONE=ON) gave the same hash from two fresh clones and another NDK path. Smoke launch of p2 with the
+asset passed (mod and PlayFab preload loaded). Not done: a world load (carried to T-082's live check). Open for
+Nasir (ADR-005): which NDK notices the binary must carry.

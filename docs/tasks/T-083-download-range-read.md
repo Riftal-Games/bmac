@@ -3,7 +3,7 @@ id: T-083
 title: Read a byte range of a remote file under the download rules
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-079]
 e2e: false
 paths:

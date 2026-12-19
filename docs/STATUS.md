@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-079: downloads can be limited to allowed hosts
-In progress: T-078 (publish the mod), T-080 (fetch PlayFab by hash). M3b launch files: T-081 to T-094 next.
+Last merged: T-078: the mod released as Riftal-Games bmac-1, reproducible
+In progress: T-080 (fetch PlayFab by hash), T-083 (ranged reads). M3b launch files: T-081 to T-094 next.
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -39,12 +39,12 @@ Waiting on Nasir (S-1):
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | todo |
 | T-077 | Copy mcpelauncher-updates into Riftal-Games with a bmac branch for 1.26.71.1 | core | done |
-| T-078 | Build the compatibility mod reproducibly and publish it as a Riftal-Games release | core | in_progress |
+| T-078 | Build the compatibility mod reproducibly and publish it as a Riftal-Games release | core | done |
 | T-079 | Refuse download redirects to hosts outside a caller's list | backend | done |
 | T-080 | Fetch PlayFab 1.9.5 by hash with bmac launch-files fetch | backend | in_progress |
 | T-081 | Fetch the graphics set from upstream's mvk-angle.zip by hash | backend | todo |
 | T-082 | Fetch the compatibility mod from its Riftal-Games release and check it by hash | backend | todo |
-| T-083 | Read a byte range of a remote file under the download rules | backend | todo |
+| T-083 | Read a byte range of a remote file under the download rules | backend | in_progress |
 | T-084 | Extract one entry of a remote zip by ranged reads | backend | todo |
 | T-085 | Keep the libmaesdk substitute in the launch-files folder instead of a version folder | backend | todo |
 | T-086 | Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads | backend | todo |

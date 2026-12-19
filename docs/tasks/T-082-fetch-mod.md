@@ -40,3 +40,4 @@ Riftal-Games/mcpelauncher-updates, and the launch check accepts only that build.
 - The allowed hosts are GitHub's release hosts from ADR-016, the same as for the other two archives.
 
 ## Log
+- 2026-12-19 From T-078: the live check loads a world with the fetched mod (T-078 reached the menu only).
