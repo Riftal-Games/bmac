@@ -43,3 +43,4 @@ sha256 as the release asset bmac will fetch.
   first suspect.
 
 ## Log
+- 2026-12-19 From T-077: the PairIP bridge in src/main.cpp is compiled out only with -DMCPELAUNCHER_UPDATES_STANDALONE=ON (off by default), so the release build must set it; the .so is unstripped and carries build paths (two checkouts gave different hashes), so the build must be stripped and path-independent.

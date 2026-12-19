@@ -34,3 +34,4 @@ whether it is the first URL or a redirect.
 - The debug-only `http_origins` rule stays as it is: an allowed host does not allow plain http.
 
 ## Log
+- 2026-12-19 S-16: GitHub served both assets via release-assets.githubusercontent.com; also allow objects.githubusercontent.com (GitHub's other release-asset host). Nasir: proceed with PlayFab v1.9.5 (its tag has no licence file; show the repository's current MIT text in the notices).

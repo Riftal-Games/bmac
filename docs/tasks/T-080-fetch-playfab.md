@@ -58,3 +58,4 @@ recipe expects.
 
 ## Log
 - 2026-12-19 Nasir: agents may download the mvk-angle and PlayFab 1.9.5 zips from GitHub for this work; mod window only up to 1.26.71.1 (2607102); remove the vendored Google-Play-API and protobuf if only validation uses them; if the zip graphics files differ, switch to them after a world-load check. Launch-files row label stays "Other files" in profileText.ts (Nasir can change it).
+- 2026-12-19 S-16: GitHub served both assets via release-assets.githubusercontent.com; also allow objects.githubusercontent.com (GitHub's other release-asset host). Nasir: proceed with PlayFab v1.9.5 (its tag has no licence file; show the repository's current MIT text in the notices).

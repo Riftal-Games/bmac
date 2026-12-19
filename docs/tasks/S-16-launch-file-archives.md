@@ -3,7 +3,7 @@ id: S-16
 title: Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016)
 milestone: M3b
 area: docs
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -48,3 +48,10 @@ code.
 
 ## Log
 - 2026-12-19 Nasir: agents may download the mvk-angle and PlayFab 1.9.5 zips from GitHub for this work; mod window only up to 1.26.71.1 (2607102); remove the vendored Google-Play-API and protobuf if only validation uses them; if the zip graphics files differ, switch to them after a world-load check. Launch-files row label stays "Other files" in profileText.ts (Nasir can change it).
+
+## Result
+Merged 5efaf43 (2026-12-19), ADR-016. Both archives match ADR-015's hashes; the four graphics files in upstream's zip
+are byte for byte the set the recipe checks, so the recipe stays. GitHub serves both through one redirect to
+release-assets.githubusercontent.com, with ranges supported. PlayFab v1.9.5's tag has no licence file (MIT was added
+on main in 2026-08); Nasir: proceed, showing the repository's MIT text. Allowed hosts: github.com,
+release-assets.githubusercontent.com, objects.githubusercontent.com.
