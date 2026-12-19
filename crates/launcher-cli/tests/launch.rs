@@ -76,6 +76,8 @@ const ARM64_ELF: [u8; 20] = [
 
 const MOD: &str = "mods/libmcpelauncher-updates.so";
 const PLAYFAB: &str = "launch-files/mods/patches/libPlayFabMultiplayer.so";
+/// Where 1.26.71.1's recipe takes 1.26.0.2's `libmaesdk.so` from, under the data folder.
+const SUBSTITUTE: &str = "launch-files/substitutes/1.26.0.2/libmaesdk.so";
 
 /// The files 1.26.71.1's recipe checks by hash, under the data folder.
 const HASHED: [&str; 6] = [
@@ -84,7 +86,7 @@ const HASHED: [&str; 6] = [
     "launch-files/mvk-angle/libMoltenVK.dylib",
     "launch-files/mvk-angle/MoltenVK_icd.json",
     PLAYFAB,
-    "versions/1.26.0.2/lib/arm64-v8a/libmaesdk.so",
+    SUBSTITUTE,
 ];
 
 /// Writes `shasum -a 256` of each [`HASHED`] fixture file to `hashes`, as the manual's check lists them.
@@ -125,7 +127,6 @@ fn setup_with(test: &str, body: &str) -> Setup {
     let root = scratch.0.clone();
     let data = root.join("data");
     install(&data, "1.26.71.1");
-    install(&data, "1.26.0.2");
     fs::write(
         data.join(PROFILES_FILE),
         "{\"schema\":1,\"next_id\":3,\"profiles\":[\
@@ -143,6 +144,9 @@ fn setup_with(test: &str, body: &str) -> Setup {
         };
         fs::write(path, contents).unwrap();
     }
+    let substitute = data.join(SUBSTITUTE);
+    fs::create_dir_all(substitute.parent().unwrap()).unwrap();
+    fs::write(substitute, b"libmaesdk.so from 1.26.0.2").unwrap();
     let hashes = root.join("hashes.txt");
     write_hashes(&data, &hashes);
     let setup = Setup {
@@ -279,6 +283,36 @@ fn check_prints_the_playfab_reason_and_exits_non_zero_when_it_is_missing_or_anot
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "ready\n");
 }
 
+const SUBSTITUTE_MISSING: &str = "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); see \
+     docs/manual/M1-launch-files.md";
+
+#[test]
+fn check_and_dry_run_take_libmaesdk_from_launch_files_never_from_an_installed_1_26_0_2() {
+    let s = setup("substitute");
+    assert!(!paths::versions_dir(&s.data).join("1.26.0.2").exists());
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "ready\n");
+    let output = bmac(&s, &["launch", "p2", "--dry-run"]);
+    assert!(output.status.success(), "{output:?}");
+
+    fs::remove_file(s.data.join(SUBSTITUTE)).unwrap();
+    install(&s.data, "1.26.0.2");
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{SUBSTITUTE_MISSING}\n")
+    );
+    let output = bmac(&s, &["launch", "p2", "--dry-run"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("bmac: {SUBSTITUTE_MISSING}\n")
+    );
+}
+
 #[test]
 fn check_without_the_fixture_hashes_holds_the_fixtures_to_the_real_builds() {
     let s = setup("check-built-in");
@@ -368,6 +402,15 @@ fn launch_starts_the_client_through_the_bundle_and_returns_its_exit_code() {
     assert_eq!(
         fs::read_link(s.engine().join("build/Frameworks/mvk-angle")).unwrap(),
         s.data.join("launch-files/mvk-angle")
+    );
+    assert_eq!(
+        fs::read_link(
+            s.data
+                .join("game-run/1.26.71.1/lib/arm64-v8a")
+                .join("libmaesdk.so")
+        )
+        .unwrap(),
+        s.data.join(SUBSTITUTE)
     );
 }
 

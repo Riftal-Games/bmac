@@ -15,7 +15,7 @@ use launcher_core::gamebundle::{GameBundleError, SIGN_IN_HELPER};
 use launcher_core::installed::InstalledError;
 use launcher_core::launch::{
     self, ANGLE_LINK, BUILT_MARKER, CLIENT, LAUNCH_FILES_DIR, LaunchError, Playing,
-    REQUIRED_LAUNCH_FILES, Role,
+    REQUIRED_LAUNCH_FILES, Role, SUBSTITUTES_DIR,
 };
 use launcher_core::paths;
 use launcher_core::profiles::{self, PROFILES_FILE, ProfileError};
@@ -79,7 +79,6 @@ fn install(data_dir: &Path, name: &str) {
 fn data_folder(root: &Path) -> PathBuf {
     let data = root.join("data");
     install(&data, VERSION);
-    install(&data, SUBSTITUTE_FROM);
     let first = profiles::list(&data).unwrap();
     assert_eq!(first[0].version(), Some(VERSION));
     profiles::create(&data, "Survival", None).unwrap();
@@ -109,6 +108,13 @@ fn wrong_launch_files(data: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, b"not the expected build").unwrap();
     }
+    let substitute = data
+        .join(LAUNCH_FILES_DIR)
+        .join(SUBSTITUTES_DIR)
+        .join(SUBSTITUTE_FROM)
+        .join("libmaesdk.so");
+    fs::create_dir_all(substitute.parent().unwrap()).unwrap();
+    fs::write(substitute, b"not the expected build").unwrap();
 }
 
 /// Takes every permission from a file or folder until dropped, then gives its mode back, so a failed assertion

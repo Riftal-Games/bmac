@@ -313,7 +313,7 @@ differs, naming its role and file name, never its path. Paths are under `<data d
 | graphics | `launch-files/mvk-angle/MoltenVK_icd.json` | sha256 | `578ff08cd0d8734619357541771a5abc9c3470ca300030219a971a9e9dbbe466` | latest-release.md, "The MoltenVK set" |
 | compatibility mod | `launch-files/mods/libmcpelauncher-updates.so` | presence and ELF header | 64-bit, little-endian, `e_machine` 183 (arm64) | Built from source (ADR-015, section 2), so a rebuild has another hash |
 | PlayFab | `launch-files/mods/patches/libPlayFabMultiplayer.so` | sha256 | `09265e74a9bff1b1b832a7c7f8338edc8951864ba4aa04e4b3fb5ba70e3c55ab` | latest-release-run.md, "Downloads" (PlayFab 1.9.5) |
-| libmaesdk from 1.26.0.2 | `versions/1.26.0.2/lib/arm64-v8a/libmaesdk.so` | sha256 | `2f0c734b3596758303b5bc884c02cc85b659ac97a173470b4add83a757291c87` | latest-release-run.md, "Downloads" |
+| libmaesdk from 1.26.0.2 | `launch-files/substitutes/1.26.0.2/libmaesdk.so` | sha256 | `2f0c734b3596758303b5bc884c02cc85b659ac97a173470b4add83a757291c87` | latest-release-run.md, "Downloads" |
 
 Every file is looked for before any is hashed, so a missing file is reported without reading the others. A hashed
 file's size is compared first (sizes from latest-release.md and ADR-015's table), so a file of another size is
@@ -382,7 +382,10 @@ allowed hosts, and their origins may be plain http. The CLI tests point it at a 
   linker loading `launch-files/mods/patches/libPlayFabMultiplayer.so` right after the mod, and
   `[ModLoader] Loaded 1 mods`. No `mods` link in the profile's data folder is needed.
 - **Run folder.** The core's linker logs each library under its resolved path, so the libraries show as
-  `versions/1.26.71.1/...`, except `libmaesdk.so`, which shows as `versions/1.26.0.2/...`.
+  `versions/1.26.71.1/...`, except `libmaesdk.so`. The run folder links it to
+  `launch-files/substitutes/<version>/libmaesdk.so` (T-085), kept outside any version folder, which an incomplete
+  version would be deleted with, and outside `mods/`, which the mod loader reads. The 2026-12-19 run linked it from
+  `versions/1.26.0.2/` and logged it there; a run with the new path has not been recorded.
 - **Socket.** `file_handler` is created in `<data dir>/game-xdg/data/mcpelauncher/`, and
   `~/Library/Application Support/mcpelauncher` and `~/Library/Caches/mcpelauncher` were not created by the run.
 

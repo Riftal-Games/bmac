@@ -103,6 +103,11 @@ pub const REQUIRED_LAUNCH_FILES: [&str; 6] = [
     "mods/patches/libPlayFabMultiplayer.so",
 ];
 
+/// Under [`LAUNCH_FILES_DIR`]: a folder per game version, holding the libraries a recipe takes from that version in
+/// place of the game's own. Not in a version folder, which an incomplete version would be deleted with (ADR-015
+/// decision 4), and not under `mods/`, which the client's mod loader reads.
+pub const SUBSTITUTES_DIR: &str = "substitutes";
+
 /// The mod copies the libraries in this folder into the game folder for 1.26.0.x. The run folder holds links into
 /// the downloaded version, so a copy there would land in the version folder, which bmac never changes (S-15).
 pub const STRAY_PATCHES: &str = "mods/patches/v1.26.0.2";
@@ -455,8 +460,9 @@ fn plan_with(
     ))
 }
 
-/// The files under [`LAUNCH_FILES_DIR`] that bmac's recipes check by hash, with `$BMAC_LAUNCH_HASHES` applied in a
-/// debug build, once per recipe naming each: what [`crate::launch_files`] fetches must match these.
+/// The files under [`LAUNCH_FILES_DIR`], outside [`SUBSTITUTES_DIR`], that bmac's recipes check by hash, with
+/// `$BMAC_LAUNCH_HASHES` applied in a debug build, once per recipe naming each: what [`crate::launch_files`] fetches
+/// must match these.
 pub fn hashed_launch_files() -> Result<Vec<HashedFile>, LaunchError> {
     Ok(recipe::hashed_launch_files(&recipe::for_this_build()?))
 }

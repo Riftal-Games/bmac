@@ -65,6 +65,10 @@ const ARM64_ELF: [u8; 20] = [
 
 const MOD: &str = "mods/libmcpelauncher-updates.so";
 
+/// Where 1.26.71.1's recipe takes 1.26.0.2's `libmaesdk.so` from, under the data folder.
+const SUBSTITUTE: &str = "launch-files/substitutes/1.26.0.2/libmaesdk.so";
+const SUBSTITUTE_BYTES: &[u8] = b"libmaesdk.so from 1.26.0.2";
+
 fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -138,7 +142,9 @@ fn setup(test: &str) -> Setup {
         VERSION,
         &["libmaesdk.so", "libc++_shared.so", "libfmod.so"],
     );
-    install(&data, "1.26.0.2", &["libmaesdk.so"]);
+    let substitute = data.join(SUBSTITUTE);
+    fs::create_dir_all(substitute.parent().unwrap()).unwrap();
+    fs::write(substitute, SUBSTITUTE_BYTES).unwrap();
     write_profiles(&data, Some(VERSION));
     for file in REQUIRED_LAUNCH_FILES {
         let path = data.join(LAUNCH_FILES_DIR).join(file);
@@ -347,11 +353,11 @@ fn prepare_builds_the_run_folder_from_links_with_the_substitute_library() {
     }
     assert_eq!(
         fs::read_link(libs.join("libmaesdk.so")).unwrap(),
-        paths::versions_dir(&s.data).join("1.26.0.2/lib/arm64-v8a/libmaesdk.so")
+        s.data.join(SUBSTITUTE)
     );
     assert_eq!(
         fs::read(libs.join("libmaesdk.so")).unwrap(),
-        b"libmaesdk.so"
+        SUBSTITUTE_BYTES
     );
     let own = version.join("lib/arm64-v8a/libmaesdk.so");
     assert!(!fs::symlink_metadata(&own).unwrap().is_symlink());
@@ -550,11 +556,7 @@ const NEEDED: [(&str, &str, &str); 7] = [
         "PlayFab",
         "libPlayFabMultiplayer.so",
     ),
-    (
-        "versions/1.26.0.2/lib/arm64-v8a/libmaesdk.so",
-        "libmaesdk from 1.26.0.2",
-        "libmaesdk.so",
-    ),
+    (SUBSTITUTE, "libmaesdk from 1.26.0.2", "libmaesdk.so"),
 ];
 
 const PLAYFAB: &str = "launch-files/mods/patches/libPlayFabMultiplayer.so";
@@ -582,9 +584,36 @@ fn each_missing_launch_file_is_refused_by_role_never_by_path() {
 }
 
 #[test]
-fn a_missing_substitute_version_is_refused_by_role() {
+fn a_missing_substitute_folder_is_refused_by_role() {
     let s = setup("missing-substitute");
-    fs::remove_dir_all(paths::versions_dir(&s.data).join("1.26.0.2")).unwrap();
+    fs::remove_dir_all(s.data.join("launch-files/substitutes/1.26.0.2")).unwrap();
+    assert_eq!(
+        refusal(&s),
+        "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); see docs/manual/M1-launch-files.md"
+    );
+}
+
+#[test]
+fn the_substitute_needs_no_installed_version_it_comes_from() {
+    let s = setup("no-substitute-version");
+    assert!(!paths::versions_dir(&s.data).join("1.26.0.2").exists());
+    let launch = s.check(ID).unwrap();
+    assert_eq!(
+        launch.substitutes,
+        [("libmaesdk.so".to_owned(), s.data.join(SUBSTITUTE))]
+    );
+}
+
+#[test]
+fn an_installed_version_does_not_stand_in_for_its_substitute() {
+    let s = setup("substitute-in-version");
+    fs::remove_file(s.data.join(SUBSTITUTE)).unwrap();
+    install(&s.data, "1.26.0.2", &["libmaesdk.so"]);
+    fs::write(
+        paths::versions_dir(&s.data).join("1.26.0.2/lib/arm64-v8a/libmaesdk.so"),
+        SUBSTITUTE_BYTES,
+    )
+    .unwrap();
     assert_eq!(
         refusal(&s),
         "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); see docs/manual/M1-launch-files.md"

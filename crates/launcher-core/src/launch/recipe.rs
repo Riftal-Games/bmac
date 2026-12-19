@@ -12,8 +12,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::{ABI_DIR, LAUNCH_FILES_DIR, LaunchError};
-use crate::paths;
+use super::{LAUNCH_FILES_DIR, LaunchError, SUBSTITUTES_DIR};
 
 /// Debug builds only: a file of `<sha256>  <path under the data folder>` lines, as `shasum -a 256` prints them,
 /// that replaces the expected hash of each file it names. CLI tests point it at hashes of their fixture files.
@@ -64,7 +63,7 @@ pub enum Role {
     CompatibilityMod,
     /// Microsoft's PlayFab multiplayer library, which the mod preloads.
     PlayFab,
-    /// Another installed version's `libmaesdk.so`, which stands in for the game's own.
+    /// Another version's `libmaesdk.so`, which stands in for the game's own.
     Libmaesdk { from: &'static str },
 }
 
@@ -93,8 +92,8 @@ pub(super) enum Expect {
 pub(super) enum Location {
     /// Under [`LAUNCH_FILES_DIR`].
     LaunchFiles(&'static str),
-    /// A library in another installed version's `lib/arm64-v8a/`, linked into the run folder in place of the game's
-    /// own.
+    /// Another version's library, kept under [`SUBSTITUTES_DIR`] as `<version>/<library>` and linked into the run
+    /// folder in place of the game's own.
     Substitute {
         version: &'static str,
         library: &'static str,
@@ -113,9 +112,9 @@ impl LaunchFile {
     pub(super) fn relative(&self) -> PathBuf {
         match self.location {
             Location::LaunchFiles(file) => Path::new(LAUNCH_FILES_DIR).join(file),
-            Location::Substitute { version, library } => Path::new(paths::VERSIONS_DIR)
+            Location::Substitute { version, library } => Path::new(LAUNCH_FILES_DIR)
+                .join(SUBSTITUTES_DIR)
                 .join(version)
-                .join(ABI_DIR)
                 .join(library),
         }
     }
@@ -136,7 +135,7 @@ pub(super) struct Recipe {
 }
 
 impl Recipe {
-    /// The libraries the run folder links to another installed version's copy: (file name, path).
+    /// The libraries the run folder links to another version's copy: (file name, path).
     pub(super) fn substitutes(&self, data_dir: &Path) -> Vec<(String, PathBuf)> {
         self.files
             .iter()
@@ -271,7 +270,8 @@ pub(super) fn with_hashes(mut recipes: Vec<Recipe>, text: &str) -> Result<Vec<Re
     Ok(recipes)
 }
 
-/// A file under [`LAUNCH_FILES_DIR`] that a recipe checks by hash: what a fetch must place there.
+/// A file under [`LAUNCH_FILES_DIR`], outside [`SUBSTITUTES_DIR`], that a recipe checks by hash: what a fetch must
+/// place there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HashedFile {
     pub role: Role,
@@ -283,8 +283,8 @@ pub struct HashedFile {
     pub size: Option<u64>,
 }
 
-/// Every file under [`LAUNCH_FILES_DIR`] that `recipes` check by hash, once per recipe naming it. Recipes may
-/// disagree on a file's build; [`crate::launch_files`] refuses to fetch such a file.
+/// Every file under [`LAUNCH_FILES_DIR`], outside [`SUBSTITUTES_DIR`], that `recipes` check by hash, once per
+/// recipe naming it. Recipes may disagree on a file's build; [`crate::launch_files`] refuses to fetch such a file.
 pub(super) fn hashed_launch_files(recipes: &[Recipe]) -> Vec<HashedFile> {
     recipes
         .iter()
