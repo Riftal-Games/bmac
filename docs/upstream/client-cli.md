@@ -132,7 +132,7 @@ Bool values use `true`, `1` or `on` ([cli] `src/util.cpp:7-14`; [core] `src/mine
 | `MCPELAUNCHER_CAPTURE_DEBUG` | Presence: log agent frame-capture steps | [bcli] `src/agent_server.cpp:449` |
 | `MCPELAUNCHER_ALLOW_FORK` | Presence: allow `fork()` from game code on macOS (refused by default) | [bshim] `src/common.cpp:549-560` |
 
-The fork reads every upstream variable above the same way ([bcli] `src/window_callbacks.cpp:22-24`,
+The fork reads every upstream variable above the same way ([bcli] `src/window_callbacks.cpp:25-27`,
 `src/fake_audio.cpp:156`; [bcore] `src/minecraft_utils.cpp:629,670`, `src/fmod_utils.cpp:33-34`;
 [bgw] `src/window_glfw.cpp:190`).
 
@@ -146,12 +146,13 @@ The fork reads every upstream variable above the same way ([bcli] `src/window_ca
 
 ## Signals
 
-Measured on 1.26.71.1 with bmac-core `a4498cf` (T-071, 2026-12-19); line numbers are in the patched
-`mcpelauncher-client/src`.
+Measured on 1.26.71.1 with bmac-core `a4498cf` (T-071, 2026-12-19); the window close with `e4ea80c` (T-072,
+2026-12-19). Line numbers are in the patched `mcpelauncher-client/src`.
 
 | Signal | What the client does | Source |
 |---|---|---|
 | SIGTERM | Asks the game to quit and exits 0. The handler only records the signal (`quit_signal.cpp:9-16`); the looper sees it the next time the game polls for events and calls `JniSupport::requestExitGame`, the call behind the game's own `ANativeActivity_finish` (`fake_looper.cpp:128-133`, `jni/jni_support.cpp:466-477`). That runs the activity's pause, stop and destroy callbacks, the game logs `Application shutdown successfully`, its main function returns and the client ends with `_Exit(0)` (`main.cpp:731-738`) | [patches.md](patches.md) `48b9d7d`, `ad61496`, `5ad2096` |
+| Window close (not a signal): Cmd+Q, the close button, the menu's Quit, and File > Close in the in-window menu (`imgui_ui.cpp:651-652`, shown with `-mb`) | The same request as SIGTERM, made from the window's close callback: `WindowCallbacks::onClose` logs `Window close: asking the game to quit` and calls `JniSupport::requestExitGame` (`window_callbacks.cpp:84-98`). A thread started there ends the client with `_Exit(0)` 10 s later if it is still running | [patches.md](patches.md) `fc54b1d` |
 | SIGINT | Not handled by the client. Read from source, not measured: once audio has started, SDL's handler takes it and nothing reads SDL's event queue, so it is dropped. `bmac launch` turns its own SIGINT into SIGTERM for the game (T-056) | SDL `src/events/SDL_quit.c` |
 
 - **Timing.** From SIGTERM to `bmac launch` to the game process being gone: 0.7 s at the start screen and 0.7 s when
@@ -163,9 +164,17 @@ Measured on 1.26.71.1 with bmac-core `a4498cf` (T-071, 2026-12-19); line numbers
   (`main.cpp:142`), and SDL leaves a handler that is already set alone.
 - **A game that is not polling.** The request is acted on from the game's event poll. A game stuck outside it never
   sees the signal, and bmac's kill after the grace period (T-056) still applies.
-- **Cmd+Q and the window's close button are a different path.** GLFW's close callback reaches
-  `WindowCallbacks::onClose`, which is `_Exit(0)` at once (`window_callbacks.cpp:81-83`): exit status 0, but the
-  activity's callbacks do not run, so the game is not told to save.
+- **Window close.** Upstream's `onClose` is `_Exit(0)` at once: exit status 0, but the activity's callbacks do not
+  run, so the game is not told to save. In the fork, Cmd+Q sent to the game about a minute after `bmac launch`
+  (no world entered) gave `Window close: asking the game to quit`, then `Application shutdown successfully`; the
+  process was gone inside 2 s and `bmac launch` exited 0.
+- **Which thread.** GLFW delivers the close callback from `pollEvents`, which the looper calls from the game's
+  event poll (`fake_looper.cpp:171-173`), the same thread and call that act on SIGTERM. File > Close calls the
+  callback from the menu's drawing code instead. `requestExitGame` takes a lock and starts the thread that runs
+  the activity's callbacks, so either caller is safe and nothing of the game runs inside the window system's
+  event dispatch.
+- **The 10 s fallback.** It is not measured. It also ends a game whose save takes longer than 10 s; upstream gave
+  such a save no time at all. SIGTERM has no fallback in the client: bmac's kill covers it.
 
 ## The game folder (`-dg`)
 

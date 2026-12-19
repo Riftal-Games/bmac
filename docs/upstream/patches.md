@@ -25,6 +25,7 @@ default branch `ng`.
 | mcpelauncher-client | `5ad2096` | `src/jni/jni_support.cpp` | A second request to exit the game is ignored. The game answers the activity's stop callbacks by finishing its activity, which requests the exit again; when the first request did not come from the game, a second round of pause, stop and destroy callbacks reached an activity that was already destroyed (T-071) |
 | mcpelauncher-client | `48b9d7d` | `src/quit_signal.h`, `src/quit_signal.cpp`, `src/main.cpp`, `src/fake_looper.cpp`, `CMakeLists.txt` | SIGTERM quits the game. SDL's audio start-up takes SIGTERM for its event queue when no handler is set and nothing reads that queue, so the signal was dropped and bmac's Stop was always a kill. The client's own handler records the signal and the looper requests the exit between frames: the activity's pause, stop and destroy callbacks run and the client exits 0 (T-071; client-cli.md, "Signals") |
 | mcpelauncher-client | `ad61496` | `src/quit_signal.cpp` | The SIGTERM request is taken with an atomic exchange, so two looper threads polling at once cannot both ask the game to quit (T-071 review) |
+| mcpelauncher-client | `fc54b1d` | `src/window_callbacks.cpp` | Closing the game window saves the game. Cmd+Q, the close button and the menu's Quit reach `WindowCallbacks::onClose`, which was `_Exit(0)`: the activity's callbacks never ran, so the world was not saved. It requests the exit the way SIGTERM does, and the old `_Exit(0)` runs 10 s later as the fallback for a game that no longer turns its looper (T-072; client-cli.md, "Signals") |
 | mcpelauncher-core | `bc95ecb` | `src/minecraft_utils.cpp` | 1.26.71.1 renamed `rtc::` to `webrtc::`; the `getifaddrs`/`freeifaddrs` replacement goes by mangled name and was dropped without an error. ADR-013 |
 | libc-shim | `89cbdd5` | `src/pthreads.cpp` | macOS has no `pthread_condattr_setclock`: a `CLOCK_MONOTONIC` condition variable compared its deadline with the wall clock, so every bounded wait returned at once. Affects every game version on macOS. ADR-013 |
 
@@ -60,6 +61,8 @@ README note about where the repository comes from.
 | `7a465a5` | bmac-core (submodule pin) | `mcpelauncher-client` to `48b9d7d` | The two changes above that make SIGTERM quit the game (T-071) |
 | `6c15999` | bmac-core | `README.md` | Lists the SIGTERM quit among the client's changes (T-071) |
 | `a4498cf` | bmac-core (submodule pin) | `mcpelauncher-client` to `ad61496` | The atomic SIGTERM request above (T-071 review) |
+| `5a81fa9` | bmac-core (submodule pin) | `mcpelauncher-client` to `fc54b1d` | The saving window close above (T-072) |
+| `e4ea80c` | bmac-core | `README.md` | Lists the saving window close among the client's changes (T-072) |
 
 The rows from `1ae00fa` to `47d4314` that name `bmac-prepare.sh` or a file under `patches/` are the history of
 those changes as patch files; `65d4b9f` removes both.
