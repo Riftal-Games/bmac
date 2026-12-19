@@ -85,6 +85,13 @@ const findMainButton = (name: string) => within(main()).findByRole("button", { n
 const calls = (command: string) => invoke.mock.calls.filter(([called]) => called === command);
 const send = (message: object) => act(() => channels.at(-1)!.onmessage(message));
 
+/**
+ * Waits until the poll for a game this app didn't start is set (or cleared). A check's answer lands outside act, so
+ * the header can show Stop or Play before React runs the effect that starts or stops the poll; moving the fake clock
+ * in that gap misses the poll, or ticks one that is about to stop. Only the poll's setInterval is faked.
+ */
+const pollRunning = (running: boolean) => vi.waitFor(() => expect(vi.getTimerCount()).toBe(running ? 1 : 0));
+
 async function enabledPlay() {
   const play = await findMainButton("Play");
   await vi.waitFor(() => expect(play).not.toHaveAttribute("aria-disabled"));
@@ -269,6 +276,7 @@ describe("Play and Stop", () => {
 
     expect(await findMainButton("Stop")).not.toHaveAttribute("aria-disabled");
     expect(sidebarItem("Survival")).toHaveAccessibleDescription("1.21.72.01 · Playing");
+    await pollRunning(true);
     const checks = calls("game_check").length;
 
     act(() => vi.advanceTimersByTime(PLAYING_POLL_MS));
@@ -282,6 +290,7 @@ describe("Play and Stop", () => {
 
     await vi.waitFor(() => expect(mainButton("Play")).not.toHaveAttribute("aria-disabled"));
     expect(sidebarItem("Survival")).toHaveAccessibleDescription("1.21.72.01");
+    await pollRunning(false);
     const settled = calls("game_check").length;
     act(() => vi.advanceTimersByTime(PLAYING_POLL_MS * 3));
     expect(calls("game_check")).toHaveLength(settled);
@@ -424,6 +433,7 @@ describe("Play and Stop", () => {
     backend({ check: async () => ({ state: "playing", profileId: "p1" }) });
     const { unmount } = render(<Library />);
     await findMainButton("Stop");
+    await pollRunning(true);
     const checks = calls("game_check").length;
 
     unmount();
@@ -441,6 +451,7 @@ describe("Play and Stop", () => {
     });
     render(<Library />);
     await findMainButton("Stop");
+    await pollRunning(true);
     const checks = calls("game_check").length;
 
     act(() => vi.advanceTimersByTime(PLAYING_POLL_MS));
