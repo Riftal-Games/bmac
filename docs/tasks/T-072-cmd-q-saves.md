@@ -31,3 +31,6 @@ Quitting the game window the Mac way keeps the player's progress. Today GLFW's c
 - T-071 Result and its builder's finding (`src/window_callbacks.cpp:81-83`).
 
 ## Log
+- 2026-12-19 Main session, live on bmac-core 4ce3e33: in a Creative world, walked back, then Cmd+Q; the log shows
+  "Window close: asking the game to quit" then "Application shutdown successfully" 3 s later; `bmac launch` exit 0.
+  Relaunched: the player stood where the walk ended (screenshots matched).
