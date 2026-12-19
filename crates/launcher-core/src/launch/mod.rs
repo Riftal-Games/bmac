@@ -7,6 +7,10 @@
 //! that log, which [`Game::start`] starts and [`Game::stop`] stops. [`Game::wait_following`] hands each line of the
 //! log on as the game writes it.
 //!
+//! One game runs at a time across every bmac process ([`running`]): a launch takes a [`Claim`] before
+//! [`prepare`], and [`Claim::start`] starts the game and records it as [`Playing`]. [`stop_running`] stops it from
+//! any bmac process.
+//!
 //! The client is started through the helper bundle ([`gamebundle`]), so macOS shows it as "bmac". It gets:
 //!
 //! - `-dg`: a run folder, `<data dir>/game-run/<version>/`, rebuilt from links on each launch. The downloaded
@@ -25,6 +29,7 @@
 
 mod game;
 mod log;
+mod running;
 #[cfg(test)]
 mod tests;
 
@@ -40,6 +45,10 @@ use std::time::SystemTime;
 
 pub use game::{Crash, Game, INCOMPATIBLE_EXIT, Outcome, STOP_GRACE};
 pub use log::{FOLLOW_POLL, GameLog, KEEP_LOGS, follow};
+pub use running::{
+    Claim, Playing, RUNNING_FILE, RunningGame, STOP_FILE, STOP_SLACK, claim, claim_waiting,
+    running, stop_running,
+};
 
 use crate::gamebundle::{self, GameBundleError};
 use crate::installed::{self, InstalledError};
@@ -533,6 +542,25 @@ pub enum LaunchError {
     /// The logs folder, or a profile's folder in it, is a symbolic link.
     LinkedLogFolder(PathBuf),
     Bundle(GameBundleError),
+    /// A game runs, started by this or another bmac process; `profile` is its profile's id.
+    Playing {
+        profile: String,
+    },
+    /// The game's process could not be started.
+    Start(io::Error),
+    /// `ps` could not say whether the recorded game still runs, or a signal to it failed.
+    ProcessCheck(io::Error),
+    /// The game was killed and has still not ended.
+    StillRunning {
+        pid: u32,
+    },
+    /// The data folder, the running game's record or its lock is a symbolic link.
+    LinkedRunningRecord(PathBuf),
+    /// The running game's record, or a stop request, could not be read or parsed.
+    BadRunningRecord {
+        path: PathBuf,
+        reason: String,
+    },
     Write {
         path: PathBuf,
         source: io::Error,
@@ -623,6 +651,27 @@ impl fmt::Display for LaunchError {
                 path.display()
             ),
             Self::Bundle(error) => write!(f, "{error}"),
+            Self::Playing { profile } => write!(
+                f,
+                "a game is running for the profile {profile:?}; \"bmac stop\" stops it"
+            ),
+            Self::Start(error) => write!(f, "could not start the game: {error}"),
+            Self::ProcessCheck(error) => {
+                write!(f, "could not check the running game's process: {error}")
+            }
+            Self::StillRunning { pid } => {
+                write!(f, "the game (pid {pid}) was killed and has not ended")
+            }
+            Self::LinkedRunningRecord(path) => write!(
+                f,
+                "{} is a symbolic link; bmac keeps the running game's record only in its own folder",
+                path.display()
+            ),
+            Self::BadRunningRecord { path, reason } => write!(
+                f,
+                "could not read {}: {reason}; delete it once no game is running",
+                path.display()
+            ),
             Self::Write { path, source } => {
                 write!(f, "could not write {}: {source}", path.display())
             }
@@ -636,6 +685,7 @@ impl std::error::Error for LaunchError {
             Self::Profiles(error) => Some(error),
             Self::Versions(error) => Some(error),
             Self::Bundle(error) => Some(error),
+            Self::Start(error) | Self::ProcessCheck(error) => Some(error),
             Self::Write { source, .. } => Some(source),
             _ => None,
         }

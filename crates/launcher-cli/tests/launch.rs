@@ -583,3 +583,210 @@ fn a_reader_that_stops_early_does_not_end_the_game_or_bmac() {
     let text = fs::read_to_string(newest_log(&s)).unwrap();
     assert!(text.ends_with("after 199\n"), "{text}");
 }
+
+/// A stand-in client that is a binary, not a script: a script's process runs `/bin/sh`, and bmac takes a game for
+/// running only while its pid runs the helper bundle's executable. It runs `/bin/sh SCRIPT` with its arguments as a
+/// child, ignoring SIGTERM and SIGINT itself, and exits as that child did. Its child gets the game's signals, which
+/// go to the whole process group.
+const WRAPPER: &str = r#"
+#include <errno.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    signal(SIGTERM, SIG_IGN);
+    signal(SIGINT, SIG_IGN);
+    pid_t child = fork();
+    if (child < 0) return 120;
+    if (child == 0) {
+        signal(SIGTERM, SIG_DFL);
+        signal(SIGINT, SIG_DFL);
+        char **args = calloc(argc + 2, sizeof *args);
+        args[0] = "/bin/sh";
+        args[1] = SCRIPT;
+        for (int i = 1; i < argc; i++) args[i + 1] = argv[i];
+        execv("/bin/sh", args);
+        _exit(121);
+    }
+    int status;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno != EINTR) return 123;
+    }
+    if (WIFSIGNALED(status)) {
+        signal(WTERMSIG(status), SIG_DFL);
+        raise(WTERMSIG(status));
+    }
+    return WEXITSTATUS(status);
+}
+"#;
+
+/// [`setup_with`], its client compiled from [`WRAPPER`] around a script that runs `body`. `cc` is the linker Rust
+/// uses on macOS, so it is there wherever these tests build.
+fn setup_binary(test: &str, body: &str) -> Setup {
+    let s = setup_with(test, body);
+    let client = s.engine().join(CLIENT);
+    let script = client.with_file_name("stand-in.sh");
+    fs::rename(&client, &script).unwrap();
+    let mut cc = Command::new("cc")
+        .args(["-x", "c", "-o"])
+        .arg(&client)
+        .arg(format!("-DSCRIPT=\"{}\"", script.display()))
+        .arg("-")
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("run cc");
+    use std::io::Write as _;
+    cc.stdin
+        .take()
+        .unwrap()
+        .write_all(WRAPPER.as_bytes())
+        .unwrap();
+    assert!(cc.wait().unwrap().success(), "cc failed");
+    s
+}
+
+/// A client that exits 3 on SIGTERM, so a game ended by a signal from outside bmac reads as crashed, and only a
+/// stop through the bmac that started it reads as stopped.
+const STOPPED_BY_BMAC: &str = "trap 'echo TERM >> signals; touch done; exit 3' TERM\n\
+     echo $$ > pid\n\
+     while :; do sleep 0.05; done\n";
+
+fn record_path(setup: &Setup) -> PathBuf {
+    setup.data.join(launch::RUNNING_FILE)
+}
+
+/// Waits until the launch has written its record.
+fn wait_for_record(setup: &Setup) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !record_path(setup).exists() {
+        assert!(Instant::now() < deadline, "the launch wrote no record");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn bmac_stop_with_no_game_running_says_so_and_exits_0() {
+    let s = setup("stop-none");
+    let output = bmac(&s, &["stop"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "no game is running\n"
+    );
+}
+
+#[test]
+fn bmac_stop_stops_a_game_another_bmac_started_which_exits_as_stopped() {
+    let s = setup_binary("stop-other", STOPPED_BY_BMAC);
+    let mut game = launch_in_background(&s);
+    wait_for_record(&s);
+    let output = bmac(&s, &["stop"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "stopped\n");
+    assert!(!running(game.client), "the client is still running");
+    assert!(!record_path(&s).exists());
+    let (status, stderr) = finish(&mut game);
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert!(closing_lines(&stderr).is_empty(), "{stderr}");
+    assert_eq!(
+        fs::read_to_string(client_dir(&s).join("signals")).unwrap(),
+        "TERM\n"
+    );
+    assert_eq!(
+        String::from_utf8(bmac(&s, &["stop"]).stdout).unwrap(),
+        "no game is running\n"
+    );
+}
+
+#[test]
+fn a_second_launch_while_a_game_runs_is_refused_naming_the_profile() {
+    let s = setup_binary("second", STOPPED_BY_BMAC);
+    let mut game = launch_in_background(&s);
+    wait_for_record(&s);
+    let record = fs::read(record_path(&s)).unwrap();
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "bmac: a game is running for the profile \"p2\"; \"bmac stop\" stops it\n"
+    );
+    assert_eq!(fs::read_dir(s.data.join("logs/p2")).unwrap().count(), 1);
+    assert_eq!(fs::read(record_path(&s)).unwrap(), record);
+    assert!(running(game.client), "the first game ended");
+    assert!(bmac(&s, &["stop"]).status.success());
+    assert_eq!(finish(&mut game).0.code(), Some(0));
+}
+
+#[test]
+fn with_the_launching_bmac_gone_bmac_stop_stops_the_game_itself() {
+    let s = setup_binary("stop-orphan", STOPPED_BY_BMAC);
+    let mut game = launch_in_background(&s);
+    wait_for_record(&s);
+    kill(&["-KILL", &game.bmac.id().to_string()]);
+    game.bmac.wait().unwrap();
+    thread::sleep(Duration::from_millis(100));
+    assert!(running(game.client), "the game ended with bmac");
+    let output = bmac(&s, &["stop"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "stopped\n");
+    assert!(!running(game.client), "the client is still running");
+    assert!(!record_path(&s).exists());
+    assert_eq!(
+        fs::read_to_string(client_dir(&s).join("signals")).unwrap(),
+        "TERM\n"
+    );
+}
+
+/// `ps -o lstart` for `pid`, as bmac records it.
+fn start_time(pid: u32) -> String {
+    let output = Command::new("/bin/ps")
+        .args(["-p", &pid.to_string(), "-o", "lstart="])
+        .env_clear()
+        .envs([("LC_ALL", "C"), ("TZ", "UTC0")])
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn a_record_whose_pid_now_runs_another_program_is_never_signalled_and_does_not_block_a_launch() {
+    let s = setup_with("reused", "exit 0\n");
+    let mut other = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let _cleanup = KillOnDrop(other.id());
+    let me = std::process::id();
+    fs::write(
+        record_path(&s),
+        format!(
+            "{{\"schema\":1,\"pid\":{},\"started\":\"{}\",\"profile\":\"p2\",\"log\":\"/nowhere.log\",\
+             \"owner\":{me},\"owner_started\":\"{}\"}}",
+            other.id(),
+            start_time(other.id()),
+            start_time(me)
+        ),
+    )
+    .unwrap();
+    let output = bmac(&s, &["stop"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "no game is running\n"
+    );
+    assert!(!record_path(&s).exists());
+    thread::sleep(Duration::from_millis(100));
+    assert!(
+        other.try_wait().unwrap().is_none(),
+        "bmac signalled another program"
+    );
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(!record_path(&s).exists());
+    let _ = other.kill();
+    let _ = other.wait();
+}

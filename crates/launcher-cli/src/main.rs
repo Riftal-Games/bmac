@@ -19,7 +19,7 @@ use launcher_core::http::Http;
 use launcher_core::install::{self, Event};
 use launcher_core::installed;
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
-use launcher_core::launch::{self, Crash, Game, Launch, Outcome};
+use launcher_core::launch::{self, Crash, Launch, Outcome};
 use launcher_core::paths;
 use launcher_core::profiles::{self, Profile};
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
@@ -61,8 +61,9 @@ enum Command {
     /// Start a profile's game on the pinned engine, in a window titled with the profile's name, and wait for it
     /// to exit. Prints "log: <path>" first, then the game's output line by line as it arrives. The log file holds
     /// the same output; a profile keeps its newest 10. Prints the game's pid on stderr once it starts. Ctrl+C or
-    /// SIGTERM stops the game, killing it if it has not quit after 10 s. Exits 0 when the player quits or the game
-    /// is stopped; otherwise prints one "incompatible" or "crashed" line and exits non-zero.
+    /// SIGTERM stops the game, killing it if it has not quit after 10 s, as does "bmac stop" from another terminal.
+    /// Exits 0 when the player quits or the game is stopped; otherwise prints one "incompatible" or "crashed" line
+    /// and exits non-zero. Refuses while a game runs: bmac runs one game at a time.
     Launch {
         /// The profile's id, as "bmac profiles list" prints it.
         profile: String,
@@ -71,6 +72,9 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Stop the running game, whichever bmac process started it: SIGTERM, then SIGKILL if it has not quit after
+    /// 10 s. Prints "stopped" once it has ended, or "no game is running"; both exit 0.
+    Stop,
 }
 
 #[derive(Subcommand)]
@@ -202,6 +206,19 @@ fn main() -> ExitCode {
         Command::Profiles(command) => profiles(command),
         Command::GameBundle { client } => game_bundle(&client),
         Command::Launch { profile, dry_run } => launch_profile(&profile, dry_run),
+        Command::Stop => stop(),
+    }
+}
+
+fn stop() -> ExitCode {
+    let stopped = || -> CliResult<_> { Ok(launch::stop_running(&paths::data_dir()?)?) };
+    match stopped() {
+        Ok(Some(_)) => write_stdout("stopped\n"),
+        Ok(None) => write_stdout("no game is running\n"),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -230,6 +247,19 @@ fn launch_profile(profile: &str, dry_run: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
+    let claimed = paths::data_dir()
+        .map_err(|error| error.to_string())
+        .and_then(|data_dir| {
+            launch::claim_waiting(&data_dir, || eprintln!("bmac: waiting for another bmac"))
+                .map_err(|error| error.to_string())
+        });
+    let claim = match claimed {
+        Ok(claim) => claim,
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     if let Err(error) = launch::prepare(&planned) {
         eprintln!("bmac: {error}");
         return ExitCode::FAILURE;
@@ -246,10 +276,15 @@ fn launch_profile(profile: &str, dry_run: bool) -> ExitCode {
     };
     let mut echo = Echo::default();
     echo.line(&format!("log: {}", log.path().display()));
-    let started = planned
-        .command(&log)
-        .and_then(|command| Ok((log.reader()?, Game::start(command, launch::STOP_GRACE)?)))
-        .map_err(|error| format!("could not start the game: {error}"));
+    let started = log
+        .reader()
+        .map_err(|error| format!("could not start the game: {error}"))
+        .and_then(|reader| {
+            let game = claim
+                .start(&planned, &log)
+                .map_err(|error| error.to_string())?;
+            Ok((reader, game))
+        });
     let (reader, game) = match started {
         Ok(started) => started,
         Err(error) => {
@@ -721,6 +756,13 @@ mod tests {
             Command::Launch { dry_run: false, .. }
         ));
         assert!(Cli::try_parse_from(["bmac", "launch"]).is_err());
+    }
+
+    #[test]
+    fn stop_takes_no_arguments() {
+        let cli = Cli::try_parse_from(["bmac", "stop"]).unwrap();
+        assert!(matches!(cli.command, Command::Stop));
+        assert!(Cli::try_parse_from(["bmac", "stop", "p2"]).is_err());
     }
 
     #[test]
