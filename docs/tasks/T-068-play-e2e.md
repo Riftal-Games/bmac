@@ -36,3 +36,5 @@ again, all in the real app.
 - Radix opens menus and tooltips on pointer events. Use the keyboard where a click does not open them (T-048).
 
 ## Log
+- 2026-12-19 T-061: `fake_game` catches SIGTERM only after printing its first two lines (`Loaded Minecraft library`
+  and the GL line); wait for them before sending a stop, or it ends by the signal instead of exit 0.

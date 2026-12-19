@@ -41,3 +41,5 @@ With `BMAC_SMOKE_PROFILE` set to a profile id, `scripts/gate.sh full` starts tha
 - Use the built `target/debug/bmac`, signed like `just bmac` does, not `cargo run` per call.
 
 ## Log
+- 2026-12-19 T-061: `fake_game` catches SIGTERM only after printing its first two lines (`Loaded Minecraft library`
+  and the GL line); wait for them before sending a stop, or it ends by the signal instead of exit 0.
