@@ -48,3 +48,4 @@ plain files (`file`); the table gains release bmac-1's asset. The recipe checks 
 1,002,672 bytes; the arm64-ELF check is gone. Live fetch into a scratch folder placed the asset; a second run printed
 only `ready`. Still to fix (T-094): docs/manual/M1-launch-files.md still names S-11's mod, and the `WrongBuild` doc
 in launch/mod.rs still says "not an arm64 ELF" for the mod.
+- 2026-12-19 Main session live check: `bmac launch --check p2` named the mod while the S-11 copy was in place; `bmac launch-files fetch` replaced it with bmac-1 (e86e24c3…; old copy backed up outside the repo) and printed `ready`; `--check` then `ready`. `bmac launch p2` loaded the existing world: log line "Player Spawned", PlayFab 1.9.5 preloaded, ANGLE 2.1.44625. Stopped with `bmac stop`.
