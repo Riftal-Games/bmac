@@ -3,7 +3,7 @@ id: T-068
 title: Drive Play, the log and Stop end to end with the stand-in client
 milestone: M1
 area: infra
-status: in_progress
+status: done
 depends_on: [T-066]
 e2e: true
 paths:
@@ -39,3 +39,11 @@ again, all in the real app.
 - 2026-12-19 T-061: `fake_game` catches SIGTERM only after printing its first two lines (`Loaded Minecraft library`
   and the GL line); wait for them before sending a stop, or it ends by the signal instead of exit 0.
 - 2026-12-19 First full run: every Play/log/Stop/crash step passes, but Play stays greyed after picking a version in the header (race in T-065). Fixed in T-076; then drop the reload fallback here.
+
+## Result
+Merged d19d055 (2026-12-19), full gate PASS (play.e2e.ts 8 passing). wdio builds fake_game and a small compiled
+wrapper that runs it with FAKE_GAME_EXIT=1; the app's BMAC_GAME_CLIENT is a link the spec swaps atomically between
+them. The spec picks 1.26.71.1, presses Play, sees Stop and "· Playing", opens Details with the stand-in's lines,
+presses Stop, and checks no process of the run and no game-running.json remain; then the crash line and its Details;
+and that nothing went to another host. Found the version-save race fixed in T-076; strict after that (gate plus 3
+repeats). Untested: a crash by signal, a failed Stop, a second profile's "Minecraft is already running".

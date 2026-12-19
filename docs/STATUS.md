@@ -1,9 +1,9 @@
 # Status
-Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-076: Play is checked again once a chosen version is saved
-In progress: T-068 (Play end to end with the stand-in client), the last M1 task.
-Next: S-1, which waits on Nasir
-Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
+Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
+Last merged: T-068 (d19d055): Play, the log and Stop end to end with the stand-in client
+In progress: nothing
+Next: ADR-015's questions on delivering the launch files to players (Nasir), then the next milestone
+Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
 - bmac-core: decided 2026-12-17, the agent runs the fork (upstream mcpelauncher-manifest `ng` plus small patches).
@@ -33,7 +33,7 @@ Waiting on Nasir (S-1):
 | T-074 | One launch sequence shared by the CLI and the app | backend | done |
 | T-075 | Stop the claim-release tests flaking | backend | done |
 | T-076 | Check the game again once a chosen version is saved | ui | done |
-| T-068 | Play, log and Stop end to end with the stand-in client | infra | in_progress |
+| T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |
