@@ -3,7 +3,7 @@ id: T-065
 title: Make Play start the profile's game, with Stop while it runs
 milestone: M1
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-040, T-064, T-071]
 e2e: false
 paths:

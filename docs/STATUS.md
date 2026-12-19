@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: T-064: UI wrappers for game check, launch and stop
-In progress: T-064 (UI game wrappers), T-074 (shared launch sequence). M1 then runs T-065, T-066, T-068.
+In progress: T-065 (Play and Stop), T-074 (shared launch sequence; merging). M1 then runs T-066 and T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -24,7 +24,7 @@ Waiting on Nasir (S-1):
 | T-062 | Tauri command: launch check | backend | done |
 | T-063 | Tauri commands: start and stop the game | backend | done |
 | T-064 | Typed UI wrappers for the game commands | ui | done |
-| T-065 | Play starts the profile's game, Stop while it runs | ui | todo |
+| T-065 | Play starts the profile's game, Stop while it runs | ui | in_progress |
 | T-066 | Running game's log behind Details | ui | todo |
 | T-067 | Smoke launch in the full gate | infra | done |
 | T-071 | Make the game quit cleanly when bmac stops it | core | done |
