@@ -30,7 +30,15 @@ function backend({
   check = async (): Promise<unknown> => ({ state: "ready" }),
   launch = (): Promise<unknown> => new Promise(() => {}),
   stop = async (): Promise<unknown> => true,
-}: { check?: Check; launch?: () => Promise<unknown>; stop?: () => Promise<unknown> } = {}) {
+  list = () => profiles,
+  setVersion = (): Promise<unknown> => new Promise(() => {}),
+}: {
+  check?: Check;
+  launch?: () => Promise<unknown>;
+  stop?: () => Promise<unknown>;
+  list?: () => unknown[];
+  setVersion?: (id: string, version: string) => Promise<unknown>;
+} = {}) {
   invoke.mockImplementation((command: string, args?: Record<string, unknown>) => {
     switch (command) {
       case "app_version":
@@ -40,7 +48,9 @@ function backend({
       case "google_setup":
         return Promise.resolve({ state: "not_required" });
       case "profiles_list":
-        return Promise.resolve(profiles);
+        return Promise.resolve(list());
+      case "profiles_set_version":
+        return setVersion(String(args?.id), String(args?.version));
       case "versions_installed":
         return Promise.resolve([{ name: "1.21.80.03" }, { name: "1.21.72.01" }]);
       case "versions_remote":
@@ -79,6 +89,11 @@ async function enabledPlay() {
   const play = await findMainButton("Play");
   await vi.waitFor(() => expect(play).not.toHaveAttribute("aria-disabled"));
   return play;
+}
+
+async function chooseVersion(version: string) {
+  await userEvent.click(await within(main()).findByRole("combobox"));
+  await userEvent.click(await screen.findByRole("option", { name: version }));
 }
 
 async function startPlaying() {
@@ -450,5 +465,83 @@ describe("Play and Stop", () => {
 
     await vi.waitFor(() => expect(other).toHaveAccessibleDescription("This version can't be played yet"));
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  describe("after a version is chosen", () => {
+    const fresh = { id: "p3", name: "Fresh", version: null };
+
+    it("checks the game again once the save lands, and shows that answer", async () => {
+      let stored: string | null = null;
+      const save = deferred<unknown>();
+      backend({
+        list: () => [...profiles.slice(0, 2), { ...fresh, version: stored }],
+        // The backend reads the stored profile, so a check before the save lands finds no version.
+        check: async () => (stored === null ? { state: "no_version" } : { state: "ready" }),
+        setVersion: () => save.promise,
+      });
+      render(<Library />);
+      await userEvent.click(await within(nav()).findByRole("button", { name: "Fresh" }));
+      await chooseVersion("1.21.80.03");
+
+      const pending = await findMainButton("Play");
+      await vi.waitFor(() => expect(pending).toHaveAccessibleDescription("Playing isn't available yet"));
+      expect(calls("profiles_set_version")).toEqual([["profiles_set_version", { id: "p3", version: "1.21.80.03" }]]);
+
+      stored = "1.21.80.03";
+      await act(async () => save.resolve({ ...fresh, version: stored }));
+
+      await enabledPlay();
+      expect(mainButton("Play")).not.toHaveAccessibleDescription();
+    });
+
+    it("ignores an answer from a check that started before the save landed", async () => {
+      let stored: string | null = null;
+      const save = deferred<unknown>();
+      const early = deferred<unknown>();
+      backend({
+        list: () => [...profiles.slice(0, 2), { ...fresh, version: stored }],
+        check: async (id) => {
+          if (id !== "p3") return { state: "ready" };
+          if (stored === null && calls("profiles_set_version").length > 0) return early.promise;
+          return stored === null ? { state: "no_version" } : { state: "ready" };
+        },
+        setVersion: () => save.promise,
+      });
+      render(<Library />);
+      await userEvent.click(await within(nav()).findByRole("button", { name: "Fresh" }));
+      await chooseVersion("1.21.80.03");
+      stored = "1.21.80.03";
+      await act(async () => save.resolve({ ...fresh, version: stored }));
+      const play = await enabledPlay();
+
+      await act(async () => early.resolve({ state: "no_version" }));
+
+      expect(play).not.toHaveAttribute("aria-disabled");
+      expect(mainButton("Play")).not.toHaveAccessibleDescription();
+    });
+
+    it("does not keep a ready answer for the chosen version when the save fails", async () => {
+      let saving = false;
+      const save = deferred<unknown>();
+      backend({
+        // The chosen version is ready while its save runs; the stored one has lost its files.
+        check: async (id) => (id === "p1" && !saving ? { state: "files_missing" } : { state: "ready" }),
+        setVersion: () => {
+          saving = true;
+          return save.promise;
+        },
+      });
+      render(<Library />);
+      await vi.waitFor(() => expect(mainButton("Play")).toHaveAccessibleDescription("Playing isn't available yet"));
+      await chooseVersion("1.21.80.03");
+      await enabledPlay();
+
+      saving = false;
+      await act(async () => save.reject("disk"));
+
+      await vi.waitFor(() => expect(mainButton("Play")).toHaveAccessibleDescription("Playing isn't available yet"));
+      expect(mainButton("Play")).toHaveAttribute("aria-disabled", "true");
+      expect(within(main()).getByRole("combobox")).toHaveAccessibleName("Version 1.21.72.01");
+    });
   });
 });

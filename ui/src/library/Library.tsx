@@ -130,8 +130,14 @@ export function Library() {
   const selectedProfileId = place === "profile" ? (profile?.id ?? null) : null;
 
   const installedNames = installed.state.status === "ready" ? installed.state.value : null;
-  // A new version or a changed installed list can change whether the shown profile's game can start.
-  const game = useGameSession(profile?.id ?? null, `${profile?.version ?? ""}|${installedNames?.join(",") ?? ""}`);
+  const savingVersion = profile !== null && chooser.savingId === profile.id;
+  // A new version or a changed installed list can change whether the shown profile's game can start. A chosen version
+  // shows before its save lands, and the backend checks the stored profile, so the end of the save checks again and
+  // drops any answer from a check started before it.
+  const game = useGameSession(
+    profile?.id ?? null,
+    `${profile?.version ?? ""}|${installedNames?.join(",") ?? ""}|${savingVersion ? "saving" : ""}`,
+  );
   const version: VersionControl = {
     choices: versionChoices(installedNames, remote.state.status === "ready" ? remote.state.versions : null),
     loading: remote.state.status === "loading",
@@ -140,7 +146,7 @@ export function Library() {
     onChoose: (chosen) => {
       if (profile) chooser.choose(profile.id, chosen);
     },
-    saving: profile !== null && chooser.savingId === profile.id,
+    saving: savingVersion,
     failure: profile !== null && chooser.failure?.id === profile.id ? versionFailure(chooser.failure.kind) : null,
   };
 
