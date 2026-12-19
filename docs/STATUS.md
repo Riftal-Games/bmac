@@ -2,7 +2,7 @@
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-068 (d19d055): Play, the log and Stop end to end with the stand-in client
 In progress: nothing
-Next: plan the launch-files delivery tasks from ADR-015 (decided 2026-12-19)
+Next: M3b launch files for players (S-16, T-077 to T-094, from ADR-015); 5 questions for Nasir first
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -35,6 +35,26 @@ Waiting on Nasir (S-1):
 | T-075 | Stop the claim-release tests flaking | backend | done |
 | T-076 | Check the game again once a chosen version is saved | ui | done |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
+| S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | todo |
+| T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | todo |
+| T-077 | Copy mcpelauncher-updates into Riftal-Games with a bmac branch for 1.26.71.1 | core | todo |
+| T-078 | Build the compatibility mod reproducibly and publish it as a Riftal-Games release | core | todo |
+| T-079 | Refuse download redirects to hosts outside a caller's list | backend | todo |
+| T-080 | Fetch PlayFab 1.9.5 by hash with bmac launch-files fetch | backend | todo |
+| T-081 | Fetch the graphics set from upstream's mvk-angle.zip by hash | backend | todo |
+| T-082 | Fetch the compatibility mod from its Riftal-Games release and check it by hash | backend | todo |
+| T-083 | Read a byte range of a remote file under the download rules | backend | todo |
+| T-084 | Extract one entry of a remote zip by ranged reads | backend | todo |
+| T-085 | Keep the libmaesdk substitute in the launch-files folder instead of a version folder | backend | todo |
+| T-086 | Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads | backend | todo |
+| T-087 | Fetch a recipe version's launch files as part of its download | backend | todo |
+| T-088 | Send launch-file progress through the app's download command | backend | todo |
+| T-089 | Offer Download when an installed version's launch files are missing | ui | todo |
+| T-090 | Show the launch files as one row in the download's progress | ui | todo |
+| T-091 | Check a recipe's launch files with the stand-in client when asked | backend | todo |
+| T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | todo |
+| T-093 | Drive the launch files' download and Play end to end against the mock | infra | todo |
+| T-094 | Point the developer manual at bmac launch-files fetch | docs | todo |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |
@@ -143,7 +163,7 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 | T-037 | Add typed UI wrappers for the installed versions and the profile commands | ui | done |
 | T-038 | List the profiles in the sidebar and show the selected one's header | ui | done |
 | T-039 | Pick a profile's game version from Installed and Available groups | ui | done |
-| T-040 | Make the profile header's main action Download, Play or Sign in to play | ui | todo |
+| T-040 | Make the profile header's main action Download, Play or Sign in to play | ui | done |
 | T-041 | Start downloads only from the profile header, removing the Get the game screen | ui | todo |
 | T-042 | Show one overall download bar with the current file, keeping the file list behind Details | ui | todo |
 | T-043 | Stop sending the version folder's path to the UI when a download finishes | backend | todo |
