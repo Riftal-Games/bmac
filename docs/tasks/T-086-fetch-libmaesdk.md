@@ -3,7 +3,7 @@ id: T-086
 title: Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-081, T-084, T-085]
 e2e: false
 paths:
@@ -52,3 +52,13 @@ With the player's signed-in Google account, bmac fetches only `lib/arm64-v8a/lib
 
 ## Log
 - 2026-12-19 Main session: paths widened to launch/tests.rs and launcher-cli/tests/launch.rs (they assert the refusal text item 4 changes). Fix the `WrongBuild` doc ("not an arm64 ELF") here too.
+
+## Result
+Merged 55ec82a (2026-12-19), full gate PASS. `bmac launch-files fetch` places the public files, then asks Google Play
+for 972600002's delivery plan and reads only `lib/arm64-v8a/libmaesdk.so` from `config.arm64_v8a` by ranged reads,
+checks size and sha256 against the recipe, and renames it into `launch-files/substitutes/1.26.0.2/`. Signed out it
+places the public files and exits 1 naming the sign-in; terms are surfaced, never accepted; linked substitute
+folders are refused. Refusals now end with `run "bmac launch-files fetch"`. Live (main session, real account,
+scratch data folder with the public files copied in): progress "libmaesdk.so: 100% of 6.6 MB", `ready` in 10 s,
+sha256 2f0c734b…1c87 (matches); only the launch files were written. Follow-up: share the download user agent
+duplicated in substitutes.rs and install/mod.rs.

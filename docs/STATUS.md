@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-096 (UI test waits 5 s); live: 1.26.71.1 loaded a world on fetched launch files (T-082)
-In progress: T-086 (fetch libmaesdk by ranged reads). M3b launch files: T-087 to T-094 next (T-091 waits: same files as T-086).
+Last merged: T-086 (libmaesdk from 1.26.0.2's split by ranged reads; live run with the real account passed)
+In progress: T-087 (launch files with a recipe version's download), T-091 (stand-in checks launch files). M3b launch files: T-088 to T-094 next.
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -47,12 +47,12 @@ Waiting on Nasir (S-1):
 | T-083 | Read a byte range of a remote file under the download rules | backend | done |
 | T-084 | Extract one entry of a remote zip by ranged reads | backend | done |
 | T-085 | Keep the libmaesdk substitute in the launch-files folder instead of a version folder | backend | done |
-| T-086 | Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads | backend | in_progress |
-| T-087 | Fetch a recipe version's launch files as part of its download | backend | todo |
+| T-086 | Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads | backend | done |
+| T-087 | Fetch a recipe version's launch files as part of its download | backend | in_progress |
 | T-088 | Send launch-file progress through the app's download command | backend | todo |
 | T-089 | Offer Download when an installed version's launch files are missing | ui | todo |
 | T-090 | Show the launch files as one row in the download's progress | ui | todo |
-| T-091 | Check a recipe's launch files with the stand-in client when asked | backend | todo |
+| T-091 | Check a recipe's launch files with the stand-in client when asked | backend | in_progress |
 | T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | todo |
 | T-093 | Drive the launch files' download and Play end to end against the mock | infra | todo |
 | T-094 | Point the developer manual at bmac launch-files fetch | docs | todo |

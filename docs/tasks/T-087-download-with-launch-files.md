@@ -3,7 +3,7 @@ id: T-087
 title: Fetch a recipe version's launch files as part of its download
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-086]
 e2e: false
 paths:

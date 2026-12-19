@@ -3,7 +3,7 @@ id: T-091
 title: Check a recipe's launch files with the stand-in client when asked
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-085]
 e2e: false
 paths:
