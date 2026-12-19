@@ -54,3 +54,4 @@ incompatible lines; quit/stopped show nothing. The session lives in Library.tsx;
 Stop and polls `gameCheck` every 2 s (skipping a tick while one is in flight). Extra strings in profileText.ts:
 "Couldn't start the game. Try again.", "This profile no longer exists. Choose another profile.", "Couldn't stop the
 game. Try again." Not yet run in the real app (T-068).
+- 2026-12-19 Live check by the main session in the dev app: Survival (1.26.71.1) Play started the game (Minecraft menu, window "Survival"); the header showed Stop and the sidebar "1.26.71.1 · Playing"; Stop ended it and the action returned to Play.
