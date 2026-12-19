@@ -59,7 +59,8 @@ enum Command {
         client: PathBuf,
     },
     /// Start a profile's game on the pinned engine, in a window titled with the profile's name, and wait for it
-    /// to exit. The game's output goes to this terminal. Prints the game's pid on stderr once it starts. Ctrl+C or
+    /// to exit. Prints "log: <path>" first, then the game's output line by line as it arrives. The log file holds
+    /// the same output; a profile keeps its newest 10. Prints the game's pid on stderr once it starts. Ctrl+C or
     /// SIGTERM stops the game, killing it if it has not quit after 10 s. Exits 0 when the player quits or the game
     /// is stopped; otherwise prints one "incompatible" or "crashed" line and exits non-zero.
     Launch {
@@ -236,10 +237,21 @@ fn launch_profile(profile: &str, dry_run: bool) -> ExitCode {
     if stop.load(Ordering::SeqCst) {
         return ExitCode::SUCCESS;
     }
-    let started = Game::start(planned.command(), launch::STOP_GRACE)
+    let log = match launch::open_log(&planned) {
+        Ok(log) => log,
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut echo = Echo::default();
+    echo.line(&format!("log: {}", log.path().display()));
+    let started = planned
+        .command(&log)
+        .and_then(|command| Ok((log.reader()?, Game::start(command, launch::STOP_GRACE)?)))
         .map_err(|error| format!("could not start the game: {error}"));
-    let game = match started {
-        Ok(game) => game,
+    let (reader, game) = match started {
+        Ok(started) => started,
         Err(error) => {
             eprintln!("bmac: {error}");
             return ExitCode::FAILURE;
@@ -247,7 +259,7 @@ fn launch_profile(profile: &str, dry_run: bool) -> ExitCode {
     };
     eprintln!("bmac: game started, pid {}", game.pid());
     announce_stop(Arc::clone(&stop));
-    match game.wait(&stop) {
+    match game.wait_following(&stop, reader, |line| echo.line(line)) {
         Ok(Outcome::Quit | Outcome::Stopped) => ExitCode::SUCCESS,
         Ok(outcome) => {
             eprintln!("bmac: {outcome}");
@@ -262,6 +274,25 @@ fn launch_profile(profile: &str, dry_run: bool) -> ExitCode {
             eprintln!("bmac: could not wait for the game: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Copies the game's lines to stdout. Once stdout is closed, as when a reader such as `head` stops early, the rest
+/// is dropped; the game and the log go on.
+#[derive(Default)]
+struct Echo {
+    closed: bool,
+}
+
+impl Echo {
+    fn line(&mut self, line: &str) {
+        if self.closed {
+            return;
+        }
+        let mut stdout = io::stdout().lock();
+        self.closed = writeln!(stdout, "{line}")
+            .and_then(|()| stdout.flush())
+            .is_err();
     }
 }
 

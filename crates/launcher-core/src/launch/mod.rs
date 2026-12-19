@@ -2,8 +2,10 @@
 //!
 //! [`plan`] reads the profile, checks that the game version, its launch recipe, the engine build and the launch
 //! files are all there, and works out the executable, arguments, environment and working directory. It writes
-//! nothing, so `bmac launch --dry-run` can print it. [`prepare`] then lays out what the client needs on disk, and
-//! [`Launch::command`] is the process to start, which [`Game::start`] starts and [`Game::stop`] stops.
+//! nothing, so `bmac launch --dry-run` can print it. [`prepare`] then lays out what the client needs on disk,
+//! [`open_log`] creates the launch's log, and [`Launch::command`] is the process to start, its output opened onto
+//! that log, which [`Game::start`] starts and [`Game::stop`] stops. [`Game::wait_following`] hands each line of the
+//! log on as the game writes it.
 //!
 //! The client is started through the helper bundle ([`gamebundle`]), so macOS shows it as "bmac". It gets:
 //!
@@ -12,6 +14,7 @@
 //!   points elsewhere.
 //! - `-dd` and `-dc`: per-profile folders, as each profile has its own worlds (ADR-008). The data folder is also the
 //!   working directory, never a game folder, which the client would take as its data folder.
+//! - stdout and stderr opened onto `<data dir>/logs/<profile id>/<UTC stamp>.log` ([`GameLog`]).
 //! - `XDG_DATA_HOME` and `XDG_CACHE_HOME` under bmac's data folder. Without them the client puts its `file_handler`
 //!   socket in upstream's `~/Library/Application Support/mcpelauncher` even with `-dd` (ADR-001).
 //!
@@ -21,6 +24,7 @@
 //! (ADR-015); docs/manual/M1-launch-files.md fills them on a developer's Mac.
 
 mod game;
+mod log;
 #[cfg(test)]
 mod tests;
 
@@ -32,8 +36,10 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 pub use game::{Crash, Game, INCOMPATIBLE_EXIT, Outcome, STOP_GRACE};
+pub use log::{FOLLOW_POLL, GameLog, KEEP_LOGS, follow};
 
 use crate::gamebundle::{self, GameBundleError};
 use crate::installed::{self, InstalledError};
@@ -160,6 +166,7 @@ pub fn engine_dir() -> Result<PathBuf, LaunchError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     data_dir: PathBuf,
+    profile_id: String,
     client: PathBuf,
     executable: PathBuf,
     args: Vec<OsString>,
@@ -198,9 +205,11 @@ impl Launch {
         &self.working_dir
     }
 
-    /// The process to start once [`prepare`] has run. Its output goes where the launcher's goes.
-    pub fn command(&self) -> Command {
-        self.command_from(std::env::vars_os().map(|(name, _)| name))
+    /// The process to start once [`prepare`] has run, its stdout and stderr opened onto `log`.
+    pub fn command(&self, log: &GameLog) -> io::Result<Command> {
+        let mut command = self.command_from(std::env::vars_os().map(|(name, _)| name));
+        log.attach(&mut command)?;
+        Ok(command)
     }
 
     /// [`Launch::command`] for a launcher whose environment holds the variables `inherited`.
@@ -322,6 +331,7 @@ pub fn plan(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Laun
     let app = gamebundle::bundle_dir(data_dir);
     Ok(Launch {
         data_dir: data_dir.to_path_buf(),
+        profile_id: profile.id().to_owned(),
         executable: gamebundle::Part::Executable.path(&app),
         client,
         args,
@@ -366,6 +376,16 @@ pub fn prepare(launch: &Launch) -> Result<(), LaunchError> {
     let bundle = gamebundle::ensure(&launch.data_dir, &launch.client, gamebundle::ICON)?;
     debug_assert_eq!(bundle.executable(), launch.executable);
     Ok(())
+}
+
+/// Creates this launch's log, `<data dir>/logs/<profile id>/<UTC stamp>.log`, and deletes all but the profile's
+/// newest [`KEEP_LOGS`].
+pub fn open_log(launch: &Launch) -> Result<GameLog, LaunchError> {
+    GameLog::create(
+        &paths::logs_dir(&launch.data_dir),
+        &launch.profile_id,
+        SystemTime::now(),
+    )
 }
 
 fn write_error(path: &Path, source: io::Error) -> LaunchError {
@@ -510,6 +530,8 @@ pub enum LaunchError {
         bytes: usize,
     },
     AngleNotAFolder(PathBuf),
+    /// The logs folder, or a profile's folder in it, is a symbolic link.
+    LinkedLogFolder(PathBuf),
     Bundle(GameBundleError),
     Write {
         path: PathBuf,
@@ -593,6 +615,11 @@ impl fmt::Display for LaunchError {
             Self::AngleNotAFolder(path) => write!(
                 f,
                 "{} is not a folder or a link; the game looks for its graphics libraries there",
+                path.display()
+            ),
+            Self::LinkedLogFolder(path) => write!(
+                f,
+                "{} is a symbolic link; bmac keeps game logs only in a real folder",
                 path.display()
             ),
             Self::Bundle(error) => write!(f, "{error}"),

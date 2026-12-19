@@ -7,7 +7,7 @@
 mod tests;
 
 use std::fmt;
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -145,6 +145,29 @@ impl Game {
             }
             thread::sleep(POLL);
         }
+    }
+
+    /// [`Game::wait`], while [`follow`](super::follow) hands each line of `log` to `on_line`. Returns once the game
+    /// has ended and the log is read to its end. An error from the wait comes first; a failed read ends only the
+    /// follow, and is returned once the game has ended.
+    pub fn wait_following(
+        &self,
+        stop: &AtomicBool,
+        log: impl Read + Send,
+        on_line: impl FnMut(&str) + Send,
+    ) -> io::Result<Outcome> {
+        let exited = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let follower = scope.spawn(|| super::follow(log, &exited, on_line));
+            let outcome = self.wait(stop);
+            exited.store(true, Ordering::SeqCst);
+            let followed = follower
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            let outcome = outcome?;
+            followed?;
+            Ok(outcome)
+        })
     }
 
     /// Sends SIGTERM to the client and everything it started, kills them if the client has not exited after the

@@ -5,6 +5,7 @@
 #![cfg(debug_assertions)]
 
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -397,4 +398,188 @@ fn a_client_that_quits_ends_bmac_with_0_and_no_closing_line() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(closing_lines(&stderr).is_empty(), "{stderr}");
+}
+
+/// The path on the first line of bmac's stdout, which must read `log: <path>`.
+fn log_path(stdout: &str) -> PathBuf {
+    let first = stdout.lines().next().unwrap_or_default();
+    PathBuf::from(
+        first
+            .strip_prefix("log: ")
+            .unwrap_or_else(|| panic!("the first line is not the log's: {stdout}")),
+    )
+}
+
+#[test]
+fn launch_prints_the_log_path_first_then_the_games_lines_which_the_log_holds_too() {
+    let s = setup_with(
+        "log",
+        "echo one\necho two >&2\nprintf 'th\\377ree\\n'\nprintf 'last'\n",
+    );
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let path = log_path(&stdout);
+    assert_eq!(path.parent(), Some(s.data.join("logs/p2").as_path()));
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert!(
+        name.len() == "20261219T153012Z.log".len() && name.ends_with("Z.log"),
+        "{name}"
+    );
+    let game_lines: Vec<_> = stdout.lines().skip(1).collect();
+    assert_eq!(game_lines, ["one", "two", "th\u{FFFD}ree", "last"]);
+    let held = fs::read(&path).unwrap();
+    assert_eq!(held, b"one\ntwo\nth\xffree\nlast");
+}
+
+#[test]
+fn a_profile_keeps_its_newest_ten_logs() {
+    let s = setup_with("ten", "exit 0\n");
+    let dir = s.data.join("logs/p2");
+    fs::create_dir_all(&dir).unwrap();
+    for day in 10..22 {
+        fs::write(dir.join(format!("200001{day}T000000Z.log")), b"old").unwrap();
+    }
+    let output = bmac(&s, &["launch", "p2"]);
+    assert!(output.status.success(), "{output:?}");
+    let newest = log_path(&String::from_utf8(output.stdout).unwrap());
+    let mut names: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    names.sort();
+    let mut expected: Vec<_> = (13..22)
+        .map(|day| dir.join(format!("200001{day}T000000Z.log")))
+        .collect();
+    expected.push(newest);
+    assert_eq!(names, expected);
+}
+
+#[test]
+fn launch_refuses_a_logs_folder_it_cannot_write_and_starts_nothing() {
+    let s = setup_with("no-log", "touch started\n");
+    fs::write(s.data.join("logs"), b"").unwrap();
+    let output = bmac(&s, &["launch", "p2"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains(&format!(
+            "bmac: could not write {}",
+            s.data.join("logs").display()
+        )),
+        "{stderr}"
+    );
+    assert!(!client_dir(&s).join("started").exists());
+}
+
+/// Kills a client when the test ends, passed or failed.
+struct KillOnDrop(u32);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = Command::new("kill")
+            .args(["-KILL", &self.0.to_string()])
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// The newest log in the profile's folder.
+fn newest_log(setup: &Setup) -> PathBuf {
+    let mut logs: Vec<_> = fs::read_dir(setup.data.join("logs/p2"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    logs.sort();
+    logs.pop().expect("no log")
+}
+
+#[test]
+fn a_game_outlives_a_bmac_killed_while_its_output_pipe_is_closed_and_keeps_its_log() {
+    let s = setup_with(
+        "outlives",
+        "echo $$ > pid\ni=0\nwhile [ ! -e release ]; do echo \"tick $i\"; i=$((i+1)); sleep 0.02; done\n\
+         echo released\ntouch done\n",
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bmac"))
+        .args(["launch", "p2"])
+        .env(paths::DATA_DIR_ENV, &s.data)
+        .env(launch::CORE_CACHE_ENV, &s.cache)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .expect("run bmac");
+    let pid_file = client_dir(&s).join("pid");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let client: u32 = loop {
+        if let Some(pid) = fs::read_to_string(&pid_file)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+        {
+            break pid;
+        }
+        assert!(Instant::now() < deadline, "the client never started");
+        thread::sleep(Duration::from_millis(10));
+    };
+    let _cleanup = KillOnDrop(client);
+    drop(child.stdout.take());
+    kill(&["-KILL", &child.id().to_string()]);
+    child.wait().unwrap();
+    let log = newest_log(&s);
+    let size = || fs::metadata(&log).unwrap().len();
+    let at_kill = size();
+    thread::sleep(Duration::from_millis(300));
+    assert!(running(client), "the client died with bmac");
+    assert!(size() > at_kill, "the client stopped writing its log");
+    fs::write(client_dir(&s).join("release"), b"").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !client_dir(&s).join("done").exists() {
+        assert!(Instant::now() < deadline, "the client did not finish");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let text = fs::read_to_string(&log).unwrap();
+    assert!(text.starts_with("tick 0\n"), "{text}");
+    assert!(text.ends_with("released\n"), "{text}");
+}
+
+#[test]
+fn a_reader_that_stops_early_does_not_end_the_game_or_bmac() {
+    let s = setup_with(
+        "reader-gone",
+        "echo first\nwhile [ ! -e release ]; do sleep 0.02; done\n\
+         i=0\nwhile [ $i -lt 200 ]; do echo \"after $i\"; i=$((i+1)); done\ntouch done\nexit 0\n",
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bmac"))
+        .args(["launch", "p2"])
+        .env(paths::DATA_DIR_ENV, &s.data)
+        .env(launch::CORE_CACHE_ENV, &s.cache)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("run bmac");
+    let mut stdout = child.stdout.take().unwrap();
+    let mut seen = Vec::new();
+    let mut byte = [0u8; 1];
+    while !String::from_utf8_lossy(&seen).contains("first\n") {
+        assert_eq!(stdout.read(&mut byte).unwrap(), 1, "bmac's stdout ended");
+        seen.push(byte[0]);
+    }
+    drop(stdout);
+    fs::write(client_dir(&s).join("release"), b"").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("bmac did not exit");
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(0));
+    assert!(client_dir(&s).join("done").exists());
+    let text = fs::read_to_string(newest_log(&s)).unwrap();
+    assert!(text.ends_with("after 199\n"), "{text}");
 }

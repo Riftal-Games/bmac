@@ -17,6 +17,9 @@ pub const DEFAULT_DATA_DIR: &str = "Library/Application Support/bmac";
 /// The folder under the data folder that holds one folder per extracted game version.
 pub const VERSIONS_DIR: &str = "versions";
 
+/// The folder under the data folder that holds one folder of game logs per profile.
+pub const LOGS_DIR: &str = "logs";
+
 const ALLOW_OVERRIDE: bool = cfg!(debug_assertions);
 
 /// `$BMAC_DATA_DIR` when set in a debug build, else `~/Library/Application Support/bmac`.
@@ -56,6 +59,11 @@ fn data_dir_from(
 /// `<data dir>/versions`.
 pub fn versions_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(VERSIONS_DIR)
+}
+
+/// `<data dir>/logs`.
+pub fn logs_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join(LOGS_DIR)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

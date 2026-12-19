@@ -196,7 +196,8 @@ fn the_environment_moves_the_clients_folders_into_bmacs_and_sets_nothing_else() 
         ]
     );
     assert_eq!(launch.env_removed(), ["DYLD_*", "ANGLE_DEFAULT_PLATFORM"]);
-    let command = launch.command();
+    let log = open_log(&launch).unwrap();
+    let command = launch.command(&log).unwrap();
     let envs: Vec<_> = command.get_envs().collect();
     assert!(envs.contains(&(
         OsStr::new("XDG_DATA_HOME"),
@@ -522,4 +523,56 @@ fn a_socket_path_longer_than_macos_allows_is_refused() {
         "{error}"
     );
     assert!(error.to_string().contains("103"), "{error}");
+}
+
+#[test]
+fn each_launch_gets_its_own_log_under_the_profiles_folder_in_logs() {
+    let s = setup("log");
+    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let first = open_log(&launch).unwrap();
+    let second = open_log(&launch).unwrap();
+    let dir = s.data.join("logs").join(ID);
+    for log in [&first, &second] {
+        assert_eq!(log.path().parent(), Some(dir.as_path()));
+        let name = log.path().file_name().unwrap().to_str().unwrap();
+        assert!(name.ends_with(".log"), "{name}");
+        assert!(log.path().is_file());
+    }
+    assert_ne!(first.path(), second.path());
+    let command = launch.command(&first).unwrap();
+    assert_eq!(command.get_program(), launch.executable().as_os_str());
+    assert_eq!(command.get_current_dir(), Some(launch.working_dir()));
+}
+
+#[test]
+fn a_logs_folder_that_cannot_be_written_refuses_the_launch() {
+    let s = setup("log-refused");
+    fs::write(s.data.join("logs"), b"").unwrap();
+    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let error = open_log(&launch).unwrap_err().to_string();
+    assert!(
+        error.starts_with(&format!(
+            "could not write {}",
+            s.data.join("logs").display()
+        )),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_linked_logs_folder_refuses_the_launch_and_writes_nothing_through_it() {
+    let s = setup("log-linked");
+    let elsewhere = s.data.with_file_name("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, s.data.join("logs")).unwrap();
+    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let error = open_log(&launch).unwrap_err().to_string();
+    assert_eq!(
+        error,
+        format!(
+            "{} is a symbolic link; bmac keeps game logs only in a real folder",
+            s.data.join("logs").display()
+        )
+    );
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
 }
