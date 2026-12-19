@@ -3,7 +3,7 @@ id: T-061
 title: Let debug builds start a stand-in game client for tests
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-059]
 e2e: false
 paths:
@@ -45,3 +45,10 @@ variable.
 ## Log
 - 2026-12-19 Paths widened: launcher-core gets `signal-hook` as a dev-dependency (already in the workspace via
   T-056, MIT OR Apache-2.0) so `examples/fake_game.rs` can handle SIGTERM without unsafe code.
+
+## Result
+Merged b497c72 (2026-12-19), full gate PASS. Debug-only `BMAC_GAME_CLIENT` runs a compiled stand-in (scripts refused)
+with argv[0] set to the bundle executable, checking only profile, installed version and running game.
+`examples/fake_game.rs` prints the two startup lines, ticks, and exits 0 on SIGTERM; `FAKE_GAME_EXIT`,
+`FAKE_GAME_IGNORE_TERM`, `FAKE_GAME_SILENT`. Also fixed two flaky timing tests from T-056 and T-058. New errors for
+T-062 to map: `RelativeGameClient`, `GameClientNotExecutable`, `GameClientIsScript`.

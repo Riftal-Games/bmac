@@ -3,7 +3,7 @@ id: T-062
 title: Expose the launch check as a Tauri command
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-059]
 e2e: false
 paths:

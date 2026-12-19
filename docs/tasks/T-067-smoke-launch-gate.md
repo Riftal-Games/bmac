@@ -3,7 +3,7 @@ id: T-067
 title: Run the smoke launch in the full gate
 milestone: M1
 area: infra
-status: todo
+status: in_progress
 depends_on: [T-059, T-061]
 e2e: false
 paths:
