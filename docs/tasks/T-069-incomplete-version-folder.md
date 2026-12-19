@@ -10,6 +10,8 @@ paths:
   - crates/launcher-core/src/install/**
   - crates/launcher-core/src/installed/**
   - crates/launcher-core/src/apk/extract/**
+  - crates/launcher-core/tests/install.rs
+  - crates/launcher-cli/tests/versions_download.rs
 ---
 
 ## Goal
