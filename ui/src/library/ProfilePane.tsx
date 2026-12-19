@@ -1,8 +1,10 @@
 import { motion } from "motion/react";
 import { useId, useRef, type ReactNode, type Ref } from "react";
+import type { GameLog } from "../game/gameLog";
 import type { Profile } from "../ipc/profiles";
 import { DownloadProgress } from "../versions/Download";
 import type { DownloadState } from "../versions/useDownload";
+import { GameLogDetails } from "./GameLogDetails";
 import { MainActionButton } from "./MainAction";
 import { SIGN_IN_LINE, type MainAction, type Reason } from "./headerAction";
 import { ease, focusRing } from "./motion";
@@ -60,6 +62,10 @@ export type ActionControl = {
   onStop: () => void;
   /** How this profile's last game ended, or why starting or stopping it failed. */
   gameLine: string | null;
+  /** Whether {@link gameLine} says the game crashed, which puts Details on it. */
+  gameCrashed: boolean;
+  /** The log of this profile's game while it runs and after it ends, until the next Play; else null. */
+  log: GameLog | null;
   /** Changes each time this profile's launch is refused. */
   refusal: number | null;
 };
@@ -71,6 +77,17 @@ const lineTones = {
 };
 
 const lineButton = `flex h-(--control-height) shrink-0 items-center rounded-md border border-border px-4 text-sm font-medium text-text transition-colors duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface ${focusRing}`;
+
+/** A line's dot and sentence, in its tone. */
+function LineText({ tone, id, children }: { tone: Reason["tone"]; id?: string; children: string }) {
+  const colours = lineTones[tone];
+  return (
+    <span className={`flex items-center gap-2 text-sm ${colours.text}`}>
+      <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${colours.dot}`} />
+      <span id={id}>{children}</span>
+    </span>
+  );
+}
 
 function Line({
   children,
@@ -85,7 +102,6 @@ function Line({
   alert?: boolean;
   id?: string;
 }) {
-  const colours = lineTones[tone];
   return (
     <motion.div
       initial={{ opacity: 0, y: -4 }}
@@ -94,10 +110,9 @@ function Line({
       role={alert ? "alert" : undefined}
       className="flex min-h-(--control-height) items-center justify-end gap-3"
     >
-      <span className={`flex items-center gap-2 text-sm ${colours.text}`}>
-        <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${colours.dot}`} />
-        <span id={id}>{children}</span>
-      </span>
+      <LineText tone={tone} id={id}>
+        {children}
+      </LineText>
       {action}
     </motion.div>
   );
@@ -226,7 +241,28 @@ function Header({
           <DownloadProgress state={control.running} onCancel={control.onCancel} />
         </div>
       )}
-      {control.gameLine && <Line key={control.gameLine}>{control.gameLine}</Line>}
+      {control.gameLine && !(control.gameCrashed && control.log) && (
+        <Line key={control.gameLine}>{control.gameLine}</Line>
+      )}
+      {control.log && (
+        <GameLogDetails
+          log={control.log}
+          lead={
+            control.gameCrashed &&
+            control.gameLine && (
+              <motion.span
+                key={control.gameLine}
+                role="alert"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, ease }}
+              >
+                <LineText tone="danger">{control.gameLine}</LineText>
+              </motion.span>
+            )
+          }
+        />
+      )}
       {version.failure && <Line>{version.failure}</Line>}
       {version.listFailed && (
         <Line

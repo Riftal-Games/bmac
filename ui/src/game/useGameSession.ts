@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { gameCheck, gameLaunch, gameStop, type GameErrorKind, type GameState } from "../ipc/game";
 import { gameEndLines, launchFailure, STOP_FAILED } from "../library/profileText";
+import { GameLog } from "./gameLog";
 import type { GameCheck, GameSession } from "./gameView";
 
 /** How often a game this app didn't start is checked, so the header learns when it ends. */
 export const PLAYING_POLL_MS = 2_000;
 
-/** A line under one profile's header: how its game ended, or why starting or stopping it failed. */
-export type GameNotice = { profileId: string; line: string };
+/**
+ * A line under one profile's header: how its game ended, or why starting or stopping it failed. `crashed` marks the
+ * line for a crash, which leads to the log.
+ */
+export type GameNotice = { profileId: string; line: string; crashed: boolean };
 
 /** A launch the check refused; `id` tells one refusal from the next. */
 export type GameRefusal = { profileId: string; id: number };
@@ -33,7 +37,7 @@ function refusedState(kind: GameErrorKind): GameState | null {
  * The frame's one game: the shown profile's game check, starting and stopping a game, and following it until it
  * ends. It lives in the frame so that switching profiles or places never ends a game. The check runs again when
  * `profileId` or `checkKey` changes and after each game, and every {@link PLAYING_POLL_MS} while a game this app
- * didn't start runs.
+ * didn't start runs. It keeps the log of the game it started last until the next Play.
  */
 export function useGameSession(profileId: string | null, checkKey: string) {
   const [session, setSessionState] = useState<GameSession>({ status: "idle" });
@@ -41,6 +45,9 @@ export function useGameSession(profileId: string | null, checkKey: string) {
   const [notice, setNotice] = useState<GameNotice | null>(null);
   const [refusal, setRefusal] = useState<GameRefusal | null>(null);
   const [checks, setChecks] = useState(0);
+  const [log] = useState(() => new GameLog());
+  // Only the owner, so lines arriving redraw the open log and not the frame.
+  const logOwner = useSyncExternalStore(log.subscribe, log.owner);
   // A slow check is not asked again on top of itself by the poll.
   const checking = useRef(false);
   // Refs, not state: two clicks can land before React re-renders, and callbacks need the session as it is now.
@@ -105,18 +112,24 @@ export function useGameSession(profileId: string | null, checkKey: string) {
       if (current.current.status !== "idle") return;
       const mine = ++run.current;
       setNotice(null);
+      log.clear();
       setSession({ status: "starting", profileId: id });
       const started = () => {
-        if (run.current === mine && current.current.status === "starting") {
+        if (run.current !== mine) return;
+        log.begin(id, mine);
+        if (current.current.status === "starting") {
           setSession({ status: "playing", profileId: id, attached: true });
         }
       };
       gameLaunch(id, (event) => {
         if (run.current !== mine) return;
+        // A game that wrote or ended has run, whether or not `started` came first.
+        if (event.event !== "started") log.begin(id, mine);
         if (event.event === "started") started();
+        if (event.event === "log") log.append(event.lines);
         if (event.event === "exited") {
           const line = gameEndLines[event.outcome];
-          setNotice(line === null ? null : { profileId: id, line });
+          setNotice(line === null ? null : { profileId: id, line, crashed: event.outcome === "crashed" });
           end();
         }
       }).then(started, (kind: GameErrorKind) => {
@@ -125,11 +138,11 @@ export function useGameSession(profileId: string | null, checkKey: string) {
         if (state) {
           setCheck({ status: "ready", profileId: id, state });
           setRefusal({ profileId: id, id: mine });
-        } else setNotice({ profileId: id, line: launchFailure(kind) });
+        } else setNotice({ profileId: id, line: launchFailure(kind), crashed: false });
         end();
       });
     },
-    [end, setSession],
+    [end, log, setSession],
   );
 
   const stop = useCallback(() => {
@@ -145,10 +158,10 @@ export function useGameSession(profileId: string | null, checkKey: string) {
       () => {
         if (run.current !== mine) return;
         setSession(now);
-        setNotice({ profileId: now.profileId, line: STOP_FAILED });
+        setNotice({ profileId: now.profileId, line: STOP_FAILED, crashed: false });
       },
     );
   }, [end, setSession]);
 
-  return { session, check, notice, refusal, launch, stop };
+  return { session, check, notice, refusal, launch, stop, log, logOwner };
 }

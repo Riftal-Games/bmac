@@ -171,6 +171,8 @@ export function Library() {
     onPlayOff: (reason) => setPlayNotice({ reason, during: download.state }),
     onStop: game.stop,
     gameLine: profile !== null && game.notice?.profileId === profile.id ? game.notice.line : null,
+    gameCrashed: profile !== null && game.notice?.profileId === profile.id && game.notice.crashed,
+    log: profile !== null && game.logOwner === profile.id ? game.log : null,
     refusal: profile !== null && game.refusal?.profileId === profile.id ? game.refusal.id : null,
   };
   const announcement =

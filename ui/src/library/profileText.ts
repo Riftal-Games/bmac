@@ -112,3 +112,10 @@ export function launchFailure(kind: GameErrorKind): string {
 }
 
 export const STOP_FAILED = "Couldn't stop the game. Try again.";
+
+/** The disclosure that holds the game's log, and the crash line's step into it. */
+export const DETAILS = "Details";
+/** The open log's accessible name. */
+export const GAME_LOG = "Game log";
+/** The open log before the game has written anything. */
+export const LOG_EMPTY = "No lines yet";
