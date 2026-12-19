@@ -1,15 +1,14 @@
 import { motion, useReducedMotion } from "motion/react";
 import { Switch } from "radix-ui";
 import { useEffect, useId, useRef, type Ref } from "react";
-import { playFailures } from "../google/playText";
 import { quiet } from "../google/styles";
 import type { GoogleAccountState } from "../google/useGoogleAccount";
-import type { useGoogleTerms } from "../google/useGoogleTerms";
 import type { RemoteVersion } from "../ipc/versions";
 import { DownloadButton, DownloadPanel } from "./Download";
-import { downloadAnnouncement } from "./downloadText";
+import { downloadBlock, type Block, type Terms } from "./downloadBlock";
+import type { Refusal } from "./downloadText";
 import { rowDelay } from "./motion";
-import { useDownload, type DownloadState } from "./useDownload";
+import type { useDownload } from "./useDownload";
 import { useRemoteVersions, type RemoteVersionsState } from "./useRemoteVersions";
 
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -36,7 +35,11 @@ function Badge({ tone, children }: { tone: "accent" | "warning" | "danger"; chil
 }
 
 /** What the rows need to download: the one download, and why starting one is off, if it is. */
-type Downloads = ReturnType<typeof useDownload> & { blocked: string | null; reasonId: string };
+type Downloads = ReturnType<typeof useDownload> & {
+  blocked: string | null;
+  reasonId: string;
+  refusal: Refusal | null;
+};
 
 function VersionRow({
   version,
@@ -51,8 +54,10 @@ function VersionRow({
 }) {
   const series = version.name.split(".").slice(0, 2).join(".");
   const reduced = useReducedMotion() ?? false;
-  const { state, copied, start, cancel, copyPath, blocked, reasonId } = downloads;
+  const { state, copied, start, cancel, copyPath, blocked, reasonId, refusal } = downloads;
   const mine = state.status !== "idle" && state.name === version.name ? state : null;
+  // A refused download shows a panel only once the installed list says the version isn't there.
+  const hidePanel = mine?.status === "failed" && mine.kind === "already_installed" && refusal !== "unusable";
   // Once a version has downloaded or failed its panel offers the next step, so the row's own button goes.
   const offer = version.runsOnThisMac && (mine === null || mine.status === "cancelled");
   const item = useRef<HTMLLIElement>(null);
@@ -116,7 +121,7 @@ function VersionRow({
           )}
         </div>
       </div>
-      {mine && (
+      {mine && !hidePanel && (
         <DownloadPanel
           state={mine}
           copied={copied}
@@ -271,39 +276,6 @@ function ListBody({
   );
 }
 
-type Terms = ReturnType<typeof useGoogleTerms>;
-
-/** Why a new download can't start, and the step that unblocks it here, if there is one. */
-type Block = { text: string; action: "review" | "retry" | null };
-
-/** Why a new download can't start, or null when it can. Downloads never answer Google Play's terms themselves. */
-function downloadBlock(account: GoogleAccountState, terms: Terms, download: DownloadState): Block | null {
-  const only = (text: string): Block => ({ text, action: null });
-  if (download.status === "running") return only(`${download.name} is downloading. One version downloads at a time.`);
-  switch (account.status) {
-    case "loading":
-      return only("Checking your Google account…");
-    case "error":
-      return only("Couldn't check the Google account. Retry it in the sidebar.");
-    case "signed_out":
-      return only("Sign in to download.");
-    case "signing_in":
-      return only("Finish signing in to Google to download.");
-    case "signing_out":
-      return only("Signing out of Google.");
-    case "signed_in":
-      break;
-  }
-  if (terms.termsRequired) {
-    const action = terms.state.status === "required" ? "review" : null;
-    return { text: "Accept Google Play's terms to download", action };
-  }
-  if (terms.state.status === "check_failed") {
-    return { text: `Couldn't set up Google Play. ${playFailures[terms.state.kind]}`, action: "retry" };
-  }
-  return terms.ready ? null : only("Checking Google Play…");
-}
-
 function BlockLine({
   block,
   id,
@@ -357,36 +329,31 @@ function BlockLine({
 }
 
 /**
- * Developer-only: App shows it only in builds made with `__BMAC_DEV__` on. The frame owns the account and Play's
- * terms; `terms.ready` is what downloads wait for, false while Google's terms are required and unanswered.
+ * Developer-only: App shows it only in builds made with `__BMAC_DEV__` on. The frame owns the account, Play's terms
+ * and the one download, which the profile header shares; `terms.ready` is what downloads wait for, false while
+ * Google's terms are required and unanswered.
  */
 export function GetTheGame({
   account,
   terms,
+  download,
+  refusal = null,
   reviewRef,
   headingRef,
 }: {
   account: GoogleAccountState;
   terms: Terms;
+  download: ReturnType<typeof useDownload>;
+  /** How a download refused as already installed turned out, if the last one was. */
+  refusal?: Refusal | null;
   reviewRef?: Ref<HTMLButtonElement>;
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const { state, all, setAll, retry } = useRemoteVersions();
   const switchId = useId();
-  const download = useDownload();
   const block = downloadBlock(account, terms, download.state);
   const blocked = block?.text ?? null;
-
-  // Google now asks for terms the screen thought were settled. Reading them again (never accepting) reopens the
-  // terms screen, and the reason line offers Review terms.
-  const { retry: readTermsAgain } = terms;
-  useEffect(() => {
-    const ended = download.state;
-    if (ended.status === "failed" && (ended.kind === "terms_not_accepted" || ended.kind === "terms_changed")) {
-      readTermsAgain();
-    }
-  }, [download.state, readTermsAgain]);
-  const downloads: Downloads = { ...download, blocked, reasonId: `${switchId}-download-reason` };
+  const downloads: Downloads = { ...download, blocked, reasonId: `${switchId}-download-reason`, refusal };
   const count = state.status === "ready" ? state.versions.length : null;
   const offersDownload = state.status === "ready" && state.versions.some((version) => version.runsOnThisMac);
 
@@ -443,10 +410,6 @@ export function GetTheGame({
           <BlockLine block={block} id={downloads.reasonId} terms={terms} reviewRef={reviewRef} />
         )}
         <ListBody state={state} all={all} onShowAll={() => setAll(true)} onRetry={retry} downloads={downloads} />
-        {/* The list's one live region for downloads. Not a status role: the account corner's region is the frame's status. */}
-        <p aria-live="polite" aria-atomic="true" data-testid="download-announcer" className="sr-only">
-          {downloadAnnouncement(download.state, download.copied)}
-        </p>
       </div>
     </motion.section>
   );

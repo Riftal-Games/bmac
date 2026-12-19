@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
 import { useGoogleTerms } from "../google/useGoogleTerms";
 import { GetTheGame } from "./GetTheGame";
+import { useDownload } from "./useDownload";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -29,11 +30,12 @@ function answer(byAll: (all: boolean) => Promise<Wire[]>) {
   });
 }
 
-// The frame owns the account and Play's terms; this stands in for it.
+// The frame owns the account, Play's terms and the download; this stands in for it.
 function Screen() {
   const account = useGoogleAccount();
   const terms = useGoogleTerms(hasAccount(account.state));
-  return <GetTheGame account={account.state} terms={terms} />;
+  const download = useDownload();
+  return <GetTheGame account={account.state} terms={terms} download={download} />;
 }
 
 function rows() {

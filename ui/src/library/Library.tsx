@@ -4,16 +4,20 @@ import { AccountCorner } from "../google/AccountCorner";
 import { PlayTermsDialog } from "../google/PlayTerms";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
 import { useGoogleTerms } from "../google/useGoogleTerms";
+import { downloadAnnouncement } from "../versions/downloadText";
 import { GetTheGame } from "../versions/GetTheGame";
+import type { DownloadState } from "../versions/useDownload";
 import { useRemoteVersions } from "../versions/useRemoteVersions";
+import { mainAction, PLAY_OFF } from "./headerAction";
 import { DownloadIcon, SettingsIcon } from "./icons";
 import { ease, focusRing } from "./motion";
 import { ProfileList, type ProfilesView } from "./ProfileList";
-import { ProfilePane, type VersionControl } from "./ProfilePane";
+import { ProfilePane, type ActionControl, type VersionControl } from "./ProfilePane";
 import { versionFailure } from "./profileText";
 import { SettingsPane } from "./SettingsPane";
 import { useChooseVersion } from "./useChooseVersion";
 import { useInstalledVersions } from "./useInstalledVersions";
+import { useLibraryDownload } from "./useLibraryDownload";
 import { useProfiles } from "./useProfiles";
 import { versionChoices } from "./versionChoices";
 
@@ -76,8 +80,8 @@ function Pane({ shown, children }: { shown: boolean; children: ReactNode }) {
 
 /**
  * Concept A's frame (ADR-008): a sidebar with the profiles and places beside a main pane that shows the selected one.
- * Settings and the account sit in the sidebar's bottom corner. The frame owns the Google account and Play's terms,
- * so the corner, the terms dialog and Get the game share one of each.
+ * Settings and the account sit in the sidebar's bottom corner. The frame owns the Google account, Play's terms and the
+ * one download, so the corner, the terms dialog, the profile header and Get the game share one of each.
  */
 export function Library() {
   const [place, setPlace] = useState<Place>("profile");
@@ -94,7 +98,14 @@ export function Library() {
   );
   const account = useGoogleAccount();
   const terms = useGoogleTerms(hasAccount(account.state));
+  const download = useLibraryDownload(terms.retry, installed);
+  // Said once per press of the greyed Play, until the download moves on and has something to say.
+  const [playNotice, setPlayNotice] = useState<{ during: DownloadState } | null>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
+  const headerReview = useRef<HTMLButtonElement>(null);
+  // Set when the header's Review terms opens the terms, so focus lands on the main action once they are accepted.
+  const reviewedFromHeader = useRef(false);
+  const main = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const nav = useRef<HTMLElement>(null);
 
@@ -109,6 +120,7 @@ export function Library() {
             status: "ready",
             profiles: chooser.profiles ?? [],
             installed: installed.state.status === "ready" ? installed.state.value : null,
+            downloading: download.state.status === "running" ? download.state.name : null,
           };
   const profile =
     view.status === "ready" ? (view.profiles.find(({ id }) => id === profileId) ?? view.profiles[0] ?? null) : null;
@@ -127,6 +139,34 @@ export function Library() {
     failure: profile !== null && chooser.failure?.id === profile.id ? versionFailure(chooser.failure.kind) : null,
   };
 
+  const running = download.state.status === "running" ? download.state : null;
+  const control: ActionControl = {
+    action: mainAction({
+      account: account.state,
+      terms,
+      download: download.state,
+      version: profile?.version ?? null,
+      installed: installedNames,
+      refusal: download.refusal,
+    }),
+    running: running && profile !== null && running.name === profile.version ? running : null,
+    onSignIn: account.signIn,
+    onDownload: () => {
+      if (profile?.version) download.start(profile.version);
+    },
+    onCancel: download.cancel,
+    onReview: () => {
+      reviewedFromHeader.current = true;
+      terms.review();
+    },
+    onRetrySetup: terms.retry,
+    onPlayOff: () => setPlayNotice({ during: download.state }),
+  };
+  const announcement =
+    playNotice !== null && playNotice.during === download.state
+      ? PLAY_OFF
+      : downloadAnnouncement(download.state, download.copied, download.refusal);
+
   const retryProfiles = () => {
     profiles.retry();
     if (installed.state.status === "error") installed.retry();
@@ -136,7 +176,11 @@ export function Library() {
   // going into the hidden Get the game pane, where it would fall to the body.
   const afterTerms = () => {
     if (place === "get-the-game") (reviewButton.current ?? heading.current)?.focus();
+    else if (place === "profile" && headerReview.current) headerReview.current.focus();
+    else if (place === "profile" && reviewedFromHeader.current)
+      main.current?.querySelector<HTMLElement>("[data-main-action]")?.focus();
     else nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+    reviewedFromHeader.current = false;
   };
 
   return (
@@ -176,24 +220,37 @@ export function Library() {
           <AccountCorner account={account} terms={terms.state} />
         </div>
       </nav>
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+      <main ref={main} className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
         {place === "profile" && (
           <Pane shown>
-            <ProfilePane view={view} profile={profile} version={version} />
+            <ProfilePane view={view} profile={profile} version={version} control={control} reviewRef={headerReview} />
           </Pane>
         )}
-        {/* Get the game stays mounted while hidden, so a running download keeps its progress on screen. */}
+        {/* Get the game stays mounted while hidden, so going back to it shows its list without fetching it again. */}
         <Pane shown={place === "get-the-game"}>
-          <GetTheGame account={account.state} terms={terms} reviewRef={reviewButton} headingRef={heading} />
+          <GetTheGame
+            account={account.state}
+            terms={terms}
+            download={download}
+            refusal={download.refusal}
+            reviewRef={reviewButton}
+            headingRef={heading}
+          />
         </Pane>
         {place === "settings" && (
           <Pane shown>
             <SettingsPane />
           </Pane>
         )}
+        {/* The frame's one live region for downloads, wherever they started. Not a status role: the account corner's
+            region is the frame's status. */}
+        <p aria-live="polite" aria-atomic="true" data-testid="download-announcer" className="sr-only">
+          {announcement}
+        </p>
       </main>
       {/* On Get the game, focus goes back to what now stands for the terms: Review terms after Not now, else the
-          pane's heading. Elsewhere it goes back to the selected sidebar item. */}
+          pane's heading. On a profile it goes to the header's Review terms if it shows one. Elsewhere it goes back to
+          the selected sidebar item. */}
       <PlayTermsDialog terms={terms} onClosed={afterTerms} />
     </div>
   );

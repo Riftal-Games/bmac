@@ -1,4 +1,5 @@
 import type { DownloadErrorKind } from "../ipc/versions";
+import { VERSION_UNUSABLE } from "../library/profileText";
 import type { DownloadState } from "./useDownload";
 
 const tryAgain = "Something unexpected went wrong. Retry the download.";
@@ -73,8 +74,14 @@ export const downloadFailures: Record<DownloadErrorKind, { title: string; body: 
 
 export type CopyResult = "copied" | "failed" | null;
 
-/** What the list's live region says: a start, an end or a copy, never a progress tick. */
-export function downloadAnnouncement(state: DownloadState, copied: CopyResult): string {
+/**
+ * How a download refused as already installed turned out: `pending` until the installed list answers, `installed`
+ * when it holds the version, `unusable` when it doesn't.
+ */
+export type Refusal = "pending" | "installed" | "unusable";
+
+/** What the frame's live region says: a start, an end or a copy, never a progress tick. */
+export function downloadAnnouncement(state: DownloadState, copied: CopyResult, refusal: Refusal | null = null): string {
   switch (state.status) {
     case "idle":
       return "";
@@ -85,7 +92,8 @@ export function downloadAnnouncement(state: DownloadState, copied: CopyResult): 
       if (copied === "failed") return "Couldn't copy the path. Select it and copy it by hand.";
       return `${state.name} is downloaded.`;
     case "failed":
-      if (state.kind === "already_installed") return `${state.name} is already downloaded.`;
+      // A version that turns out installed becomes Play, which needs no words.
+      if (state.kind === "already_installed") return refusal === "unusable" ? VERSION_UNUSABLE : "";
       return `${state.name} didn't download. ${downloadFailures[state.kind].title}.`;
     case "cancelled":
       return `The download of ${state.name} was cancelled.`;

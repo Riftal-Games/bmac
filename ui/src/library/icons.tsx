@@ -66,3 +66,11 @@ export function CheckIcon() {
     </Icon>
   );
 }
+
+export function PlayIcon() {
+  return (
+    <Icon>
+      <path d="M7 4.5v15l12-7.5z" fill="currentColor" />
+    </Icon>
+  );
+}

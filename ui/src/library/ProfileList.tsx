@@ -8,16 +8,18 @@ import { notDownloaded, versionLine } from "./profileText";
 export type ProfilesView =
   | { status: "loading" }
   | { status: "error" }
-  | { status: "ready"; profiles: Profile[]; installed: readonly string[] | null };
+  | { status: "ready"; profiles: Profile[]; installed: readonly string[] | null; downloading: string | null };
 
 function ProfileButton({
   profile,
   installed,
+  downloading,
   selected,
   onSelect,
 }: {
   profile: Profile;
   installed: readonly string[] | null;
+  downloading: string | null;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -56,7 +58,7 @@ function ProfileButton({
           {profile.name}
         </span>
         <span id={`${id}-line`} className="truncate text-xs text-text-muted">
-          {versionLine(profile.version, installed)}
+          {versionLine(profile.version, installed, downloading)}
         </span>
       </span>
     </motion.button>
@@ -157,6 +159,7 @@ export function ProfileList({
             <ProfileButton
               profile={profile}
               installed={view.installed}
+              downloading={view.downloading}
               selected={profile.id === selectedId}
               onSelect={() => onSelect(profile.id)}
             />

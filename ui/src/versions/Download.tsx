@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { Spinner } from "../google/Spinner";
 import { danger, enter, primary, quiet } from "../google/styles";
+import { VERSION_UNUSABLE } from "../library/profileText";
 import { downloadFailures, downloadsFolder, formatBytes, type CopyResult } from "./downloadText";
 import type { DownloadState, FileProgress } from "./useDownload";
 
@@ -122,7 +123,7 @@ function Outcome({
   tone: "accent" | "warning" | "danger" | "muted";
   icon: string;
   title: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const marks = {
     accent: "bg-accent/15 text-accent",
@@ -154,12 +155,10 @@ function Ending({ state, copied, retry, onCopy }: { state: Ended; copied: CopyRe
       </Outcome>
     );
   }
+  // Shown only once the installed list says the version isn't there; one that is needs no panel.
   if (state.status === "failed" && state.kind === "already_installed") {
-    const note = downloadFailures.already_installed;
     return (
-      <Outcome tone="muted" icon="✓" title={note.title}>
-        <span className="text-text-muted">{note.body}</span>
-      </Outcome>
+      <Outcome tone="danger" icon="!" title={VERSION_UNUSABLE} />
     );
   }
   if (state.status === "failed") {
@@ -217,6 +216,17 @@ function Ending({ state, copied, retry, onCopy }: { state: Ended; copied: CopyRe
   );
 }
 
+const panel = "rounded-md border border-border bg-bg/60 px-4 py-3 outline-none";
+
+/** A running download's progress with Cancel, for a place that shows no ending. */
+export function DownloadProgress({ state, onCancel }: { state: Running; onCancel: () => void }) {
+  return (
+    <motion.div {...enter} data-panel tabIndex={-1} className={panel}>
+      <Progress state={state} onCancel={onCancel} />
+    </motion.div>
+  );
+}
+
 /** The download panel under a version's row: progress while it runs, then how it ended. */
 export function DownloadPanel({
   state,
@@ -236,7 +246,7 @@ export function DownloadPanel({
       {...enter}
       data-panel
       tabIndex={-1}
-      className="rounded-md border border-border bg-bg/60 px-4 py-3 outline-none"
+      className={panel}
     >
       {state.status === "running" ? (
         <Progress state={state} onCancel={onCancel} />

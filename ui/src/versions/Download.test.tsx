@@ -304,13 +304,16 @@ describe("Downloading a game version", () => {
     },
   );
 
-  it("notes a version that is already downloaded, without offering Retry", async () => {
+  it("says the refused version can't be used once the installed list lacks it, without offering Retry", async () => {
     backend();
     await startDownload();
     send({ event: "failed", kind: "already_installed" });
 
-    expect(within(row("1.21.72.01")).getByText("This version is already downloaded")).toBeInTheDocument();
+    const line = "This version can't be used. Choose another version.";
+    expect(await within(row("1.21.72.01")).findByText(line)).toBeInTheDocument();
+    expect(announcer()).toHaveTextContent(line);
     expect(within(row("1.21.72.01")).queryByRole("button", { name: "Retry download" })).toBeNull();
+    expect(within(row("1.21.72.01")).queryByText(/already downloaded/)).toBeNull();
   });
 
   it("ends as an internal failure when the backend returns without a last event", async () => {

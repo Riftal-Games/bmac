@@ -1,6 +1,10 @@
 import { motion } from "motion/react";
-import { useRef, type ReactNode } from "react";
+import { useId, useRef, type ReactNode, type Ref } from "react";
 import type { Profile } from "../ipc/profiles";
+import { DownloadProgress } from "../versions/Download";
+import type { DownloadState } from "../versions/useDownload";
+import { MainActionButton } from "./MainAction";
+import { SIGN_IN_LINE, type MainAction, type Reason } from "./headerAction";
 import { ease, focusRing } from "./motion";
 import { NOT_DOWNLOADED, notDownloaded, VERSIONS_FAILED } from "./profileText";
 import type { ProfilesView } from "./ProfileList";
@@ -41,35 +45,119 @@ export type VersionControl = {
   failure: string | null;
 };
 
-function Line({ children, action }: { children: string; action?: ReactNode }) {
+/** What the header's main action needs: what it is, and the steps it and its reason take. */
+export type ActionControl = {
+  action: MainAction;
+  /** This profile's version's download, while it runs. */
+  running: Extract<DownloadState, { status: "running" }> | null;
+  onSignIn: () => void;
+  onDownload: () => void;
+  onCancel: () => void;
+  onReview: () => void;
+  onRetrySetup: () => void;
+  onPlayOff: () => void;
+};
+
+const lineTones = {
+  muted: { text: "text-text-muted", dot: "bg-text-faint" },
+  warning: { text: "text-warning", dot: "bg-warning" },
+  danger: { text: "text-danger", dot: "bg-danger shadow-[var(--glow-danger)]" },
+};
+
+const lineButton = `flex h-(--control-height) shrink-0 items-center rounded-md border border-border px-4 text-sm font-medium text-text transition-colors duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface ${focusRing}`;
+
+function Line({
+  children,
+  action,
+  tone = "danger",
+  alert = true,
+  id,
+}: {
+  children: string;
+  action?: ReactNode;
+  tone?: Reason["tone"];
+  alert?: boolean;
+  id?: string;
+}) {
+  const colours = lineTones[tone];
   return (
     <motion.div
       initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease }}
-      role="alert"
+      role={alert ? "alert" : undefined}
       className="flex min-h-(--control-height) items-center justify-end gap-3"
     >
-      <span className="flex items-center gap-2 text-sm text-danger">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger shadow-[var(--glow-danger)]" />
-        {children}
+      <span className={`flex items-center gap-2 text-sm ${colours.text}`}>
+        <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${colours.dot}`} />
+        <span id={id}>{children}</span>
       </span>
       {action}
     </motion.div>
   );
 }
 
+function ReasonLine({
+  reason,
+  id,
+  control,
+  reviewRef,
+}: {
+  reason: Reason;
+  id: string;
+  control: ActionControl;
+  reviewRef?: Ref<HTMLButtonElement>;
+}) {
+  const step =
+    reason.action === "review" ? (
+      <motion.button
+        ref={reviewRef}
+        type="button"
+        onClick={control.onReview}
+        whileTap={{ scale: 0.97 }}
+        className={lineButton}
+      >
+        Review terms
+      </motion.button>
+    ) : reason.action === "retry" ? (
+      <motion.button type="button" onClick={control.onRetrySetup} whileTap={{ scale: 0.97 }} className={lineButton}>
+        Retry
+      </motion.button>
+    ) : undefined;
+  return (
+    <Line key={reason.text} tone={reason.tone} alert={reason.alert} id={id} action={step}>
+      {reason.text}
+    </Line>
+  );
+}
+
+const SIGN_IN_REASON: Reason = {
+  text: SIGN_IN_LINE,
+  tone: "muted",
+  beside: true,
+  action: null,
+  alert: false,
+};
+
 function Header({
   profile,
   installed,
   version,
+  control,
+  reviewRef,
 }: {
   profile: Profile;
   installed: readonly string[] | null;
   version: VersionControl;
+  control: ActionControl;
+  reviewRef?: Ref<HTMLButtonElement>;
 }) {
-  const missing = notDownloaded(profile.version, installed);
+  const missing = notDownloaded(profile.version, installed) && control.running === null;
   const trigger = useRef<HTMLButtonElement>(null);
+  const reasonId = useId();
+  const { action } = control;
+  const reason =
+    action.kind === "sign_in" ? SIGN_IN_REASON : action.kind === "download" ? action.reason : null;
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -82,6 +170,18 @@ function Header({
           {profile.name}
         </h1>
         <span className="flex-1" />
+        {reason?.beside && (
+          <motion.span
+            key={reason.text}
+            id={reasonId}
+            initial={{ opacity: 0, x: 4 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.2, ease }}
+            className="max-w-44 shrink text-right text-[13px] leading-snug text-text-muted"
+          >
+            {reason.text}
+          </motion.span>
+        )}
         {missing && (
           <motion.span
             initial={{ opacity: 0, scale: 0.9 }}
@@ -103,7 +203,20 @@ function Header({
             triggerRef={trigger}
           />
         </div>
+        <MainActionButton
+          action={action}
+          describedBy={reason ? reasonId : undefined}
+          onSignIn={control.onSignIn}
+          onDownload={control.onDownload}
+          onPlayOff={control.onPlayOff}
+        />
       </header>
+      {reason && !reason.beside && <ReasonLine reason={reason} id={reasonId} control={control} reviewRef={reviewRef} />}
+      {control.running && (
+        <div className="ml-auto w-full max-w-md">
+          <DownloadProgress state={control.running} onCancel={control.onCancel} />
+        </div>
+      )}
       {version.failure && <Line>{version.failure}</Line>}
       {version.listFailed && (
         <Line
@@ -116,7 +229,7 @@ function Header({
                 version.onRetryList();
               }}
               whileTap={{ scale: 0.97 }}
-              className={`flex h-(--control-height) shrink-0 items-center rounded-md border border-border px-4 text-sm font-medium text-text transition-colors duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface ${focusRing}`}
+              className={lineButton}
             >
               Retry
             </motion.button>
@@ -129,19 +242,23 @@ function Header({
   );
 }
 
-/** The selected profile's header: its name, and a picker that sets its game version. */
+/** The selected profile's header: its name, a picker that sets its game version, and the main action. */
 export function ProfilePane({
   view,
   profile,
   version,
+  control,
+  reviewRef,
 }: {
   view: ProfilesView;
   profile: Profile | null;
   version: VersionControl;
+  control: ActionControl;
+  reviewRef?: Ref<HTMLButtonElement>;
 }) {
   const ready = view.status === "ready" && profile !== null;
   return (
-    <div className="relative flex flex-1 flex-col gap-5 p-8">
+    <div data-testid="profile-pane" className="relative flex flex-1 flex-col gap-5 p-8">
       <Backdrop dim={!ready} />
       <div className="relative flex flex-col">
         {view.status === "loading" && (
@@ -152,7 +269,7 @@ export function ProfilePane({
         {view.status === "error" && <Outline pulse={false} />}
         {view.status === "ready" &&
           (profile ? (
-            <Header key={profile.id} profile={profile} installed={view.installed} version={version} />
+            <Header key={profile.id} profile={profile} installed={view.installed} version={version} control={control} reviewRef={reviewRef} />
           ) : (
             <Outline pulse={false} />
           ))}
