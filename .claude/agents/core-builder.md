@@ -13,7 +13,7 @@ Scope: the bmac-core repo (its own clone and its own branches), plus scripts/fet
 3. Implement the Goal.
    - Keep patches to upstream small and separate, one concern per commit, so rebasing on upstream stays cheap.
    - Record every patch in docs/upstream/patches.md: commit, files, and the reason.
-   - Never add game files (APK, .so, assets) to either repo. Game files are read from BMAC_GAME_DIR only.
+   - Never add game files (APK, .so, assets) to either repo. Game files stay in the bmac data folder on the user's machine; launch files are described in docs/manual/M1-launch-files.md.
    - The core is GPL-3.0. Never copy its source into the launcher repo.
 4. Run each Acceptance command. Run scripts/gate.sh fast in the launcher worktree. Fix until green.
 5. Evidence is a real launch: the smoke-launch log tail and a screenshot path.
