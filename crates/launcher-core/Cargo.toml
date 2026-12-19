@@ -32,6 +32,8 @@ zip.workspace = true
 [dev-dependencies]
 mockito.workspace = true
 apk-info-axml.workspace = true
+# SIGTERM in examples/fake_game.rs, the stand-in client, which exits 0 on it or ignores it.
+signal-hook.workspace = true
 # The gate runs `cargo test --workspace` without features; this turns `fixtures` on for this crate's tests.
 launcher-core = { workspace = true, features = ["fixtures"] }
 

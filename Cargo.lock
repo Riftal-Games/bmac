@@ -2223,6 +2223,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.11.3",
+ "signal-hook",
  "ureq",
  "zip",
 ]

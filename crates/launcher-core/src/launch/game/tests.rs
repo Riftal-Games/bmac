@@ -278,7 +278,10 @@ fn dropping_the_handle_leaves_the_client_running() {
 fn a_stop_kills_what_the_client_left_behind_when_it_quit() {
     let s = scratch("left-behind");
     let child_pid = s.0.join("child-pid");
-    let game = start(
+    // A stop that reached the kill path would take the whole grace period; one this long keeps a loaded machine's
+    // slow trap from looking like that.
+    let grace = Duration::from_secs(5);
+    let client = stand_in(
         &s.0,
         &format!(
             "trap '' TERM\nsleep 30 &\necho $! > {}\ntrap 'exit 0' TERM\n\
@@ -286,6 +289,7 @@ fn a_stop_kills_what_the_client_left_behind_when_it_quit() {
             child_pid.display()
         ),
     );
+    let game = Game::start(client, grace).unwrap();
     wait_for(&child_pid);
     let child: u32 = loop {
         if let Ok(pid) = fs::read_to_string(&child_pid).unwrap().trim().parse() {
@@ -295,7 +299,7 @@ fn a_stop_kills_what_the_client_left_behind_when_it_quit() {
     };
     let begun = Instant::now();
     assert_eq!(game.stop().unwrap(), Outcome::Stopped);
-    assert!(begun.elapsed() < GRACE, "{:?}", begun.elapsed());
+    assert!(begun.elapsed() < grace, "{:?}", begun.elapsed());
     let deadline = Instant::now() + Duration::from_secs(2);
     while running(child) {
         if Instant::now() > deadline {

@@ -552,7 +552,15 @@ fn a_claim_that_must_wait_says_so_once_then_takes_the_lock() {
     drop(held);
     assert!(claimer.join().unwrap().is_ok());
 
-    let mut said = false;
-    claim_waiting(&s.0, || said = true).unwrap();
-    assert!(!said, "a free lock was reported as held");
+    // Another test thread's fork holds a copy of the lock's descriptor until its exec closes it, so a free lock
+    // can read as held for that moment; it must read as free once such a window has passed.
+    let free = (0..50).any(|_| {
+        let mut said = false;
+        claim_waiting(&s.0, || said = true).unwrap();
+        if said {
+            thread::sleep(Duration::from_millis(20));
+        }
+        !said
+    });
+    assert!(free, "a free lock was reported as held");
 }

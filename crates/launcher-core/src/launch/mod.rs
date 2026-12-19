@@ -27,6 +27,13 @@
 //! graphics variables itself, so [`prepare`] links that folder to `<data dir>/launch-files/mvk-angle`, and the
 //! launch removes `ANGLE_DEFAULT_PLATFORM` and every `DYLD_*` variable from the client's environment. Where the launch files come from is open
 //! (ADR-015); docs/manual/M1-launch-files.md fills them on a developer's Mac.
+//!
+//! A debug build with `$BMAC_GAME_CLIENT` set starts that program instead, a stand-in client such as
+//! `examples/fake_game.rs`, so tests can run a launch without the game. It gets the same arguments, environment,
+//! log and running-game record; [`plan`] then asks only for an installed version, and [`prepare`] leaves the engine
+//! and the helper bundle alone. Its argv[0] is the helper bundle's executable, which the running-game record checks.
+//! The stand-in must be a compiled program: for a `#!` script the kernel puts the interpreter's path in argv[0], so
+//! its game would never read as running.
 
 mod game;
 mod log;
@@ -38,8 +45,9 @@ mod tests;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,6 +69,10 @@ use crate::profiles::{self, PROFILES_FILE, ProfileError};
 
 /// Debug builds only: replaces the engine cache folder, as `scripts/fetch-core.sh` honours it.
 pub const CORE_CACHE_ENV: &str = "BMAC_CORE_CACHE";
+
+/// Debug builds only: the absolute path of a compiled program, not a script, a launch starts in place of the
+/// engine's client.
+pub const GAME_CLIENT_ENV: &str = "BMAC_GAME_CLIENT";
 
 /// The engine cache's location under the home folder; `scripts/fetch-core.sh` builds into it.
 pub const DEFAULT_CORE_CACHE: &str = "Library/Caches/bmac/core";
@@ -160,12 +172,44 @@ pub fn engine_dir() -> Result<PathBuf, LaunchError> {
     Ok(core_cache_dir()?.join(core_commit()))
 }
 
+/// `$BMAC_GAME_CLIENT` when set in a debug build: the program a launch starts in place of the engine's client.
+pub fn stand_in() -> Result<Option<PathBuf>, LaunchError> {
+    stand_in_from(std::env::var_os(GAME_CLIENT_ENV), ALLOW_OVERRIDE)
+}
+
+fn stand_in_from(
+    value: Option<OsString>,
+    allow_override: bool,
+) -> Result<Option<PathBuf>, LaunchError> {
+    let Some(value) = value.filter(|value| allow_override && !value.is_empty()) else {
+        return Ok(None);
+    };
+    let client = PathBuf::from(value);
+    if !client.is_absolute() {
+        return Err(LaunchError::RelativeGameClient);
+    }
+    Ok(Some(client))
+}
+
+/// The program a launch starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Program {
+    /// The engine's client, through the helper bundle, and the graphics link [`prepare`] puts beside it.
+    Engine {
+        client: PathBuf,
+        angle_link: PathBuf,
+        angle_target: PathBuf,
+    },
+    /// Debug builds only: `$BMAC_GAME_CLIENT`, started directly.
+    StandIn(PathBuf),
+}
+
 /// Everything a launch needs, worked out by [`plan`] without writing anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     data_dir: PathBuf,
     profile_id: String,
-    client: PathBuf,
+    program: Program,
     executable: PathBuf,
     args: Vec<OsString>,
     env: Vec<(&'static str, PathBuf)>,
@@ -174,14 +218,16 @@ pub struct Launch {
     version_folder: PathBuf,
     run_folder: PathBuf,
     substitutes: Vec<(String, PathBuf)>,
-    angle_link: PathBuf,
-    angle_target: PathBuf,
 }
 
 impl Launch {
-    /// The helper bundle's executable, which links to the engine's client.
+    /// The program the launch starts: the helper bundle's executable, which links to the engine's client, or a
+    /// debug build's stand-in.
     pub fn executable(&self) -> &Path {
-        &self.executable
+        match &self.program {
+            Program::Engine { .. } => &self.executable,
+            Program::StandIn(client) => client,
+        }
     }
 
     pub fn args(&self) -> &[OsString] {
@@ -212,8 +258,11 @@ impl Launch {
 
     /// [`Launch::command`] for a launcher whose environment holds the variables `inherited`.
     fn command_from(&self, inherited: impl IntoIterator<Item = OsString>) -> Command {
-        let mut command = Command::new(&self.executable);
-        command.args(&self.args).current_dir(&self.working_dir);
+        let mut command = Command::new(self.executable());
+        command
+            .arg0(&self.executable)
+            .args(&self.args)
+            .current_dir(&self.working_dir);
         for name in inherited {
             if name.as_encoded_bytes().starts_with(DYLD_PREFIX.as_bytes()) {
                 command.env_remove(name);
@@ -231,35 +280,88 @@ impl Launch {
 /// if so, or the one reason it cannot. A running game, whichever profile it is for, comes first, so a check never
 /// reads the launch files while a game runs. Starts nothing; it may remove a stale running-game record.
 pub fn check(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Launch, LaunchError> {
-    check_with(data_dir, engine_dir, profile_id, &recipe::for_this_build()?)
+    refuse_while_playing(data_dir)?;
+    plan_for(data_dir, engine_dir, profile_id, stand_in()?)
 }
 
+#[cfg(test)]
 fn check_with(
     data_dir: &Path,
     engine_dir: &Path,
     profile_id: &str,
     recipes: &[recipe::Recipe],
 ) -> Result<Launch, LaunchError> {
-    if let Some(game) = running(data_dir)? {
-        return Err(LaunchError::Playing {
-            profile: game.profile().to_owned(),
-        });
-    }
+    refuse_while_playing(data_dir)?;
     plan_with(data_dir, engine_dir, profile_id, recipes)
+}
+
+/// [`check`] with the stand-in passed in, `None` being the engine's client.
+#[cfg(test)]
+fn check_for(
+    data_dir: &Path,
+    engine_dir: &Path,
+    profile_id: &str,
+    stand_in: Option<PathBuf>,
+) -> Result<Launch, LaunchError> {
+    refuse_while_playing(data_dir)?;
+    plan_for(data_dir, engine_dir, profile_id, stand_in)
+}
+
+fn refuse_while_playing(data_dir: &Path) -> Result<(), LaunchError> {
+    match running(data_dir)? {
+        Some(game) => Err(LaunchError::Playing {
+            profile: game.profile().to_owned(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Works out how to start the profile `profile_id` on the engine build in `engine_dir`, refusing with what is
 /// missing or not the expected build. Reads only; a data folder without a profiles file is not given one.
 pub fn plan(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Launch, LaunchError> {
-    plan_with(data_dir, engine_dir, profile_id, &recipe::for_this_build()?)
+    plan_for(data_dir, engine_dir, profile_id, stand_in()?)
 }
 
-fn plan_with(
+/// [`plan`] with the stand-in passed in, `None` being the engine's client.
+fn plan_for(
     data_dir: &Path,
     engine_dir: &Path,
     profile_id: &str,
-    recipes: &[recipe::Recipe],
+    stand_in: Option<PathBuf>,
 ) -> Result<Launch, LaunchError> {
+    match stand_in {
+        Some(client) => plan_stand_in(data_dir, profile_id, client),
+        None => plan_with(data_dir, engine_dir, profile_id, &recipe::for_this_build()?),
+    }
+}
+
+/// A launch of `client` in place of the engine's: the version must be installed, and nothing else is looked at.
+fn plan_stand_in(
+    data_dir: &Path,
+    profile_id: &str,
+    client: PathBuf,
+) -> Result<Launch, LaunchError> {
+    if !is_executable_file(&client) {
+        return Err(LaunchError::GameClientNotExecutable);
+    }
+    if is_script(&client)? {
+        return Err(LaunchError::GameClientIsScript);
+    }
+    let (profile, version) = installed_profile(data_dir, profile_id)?;
+    Ok(launch_for(
+        data_dir,
+        &profile,
+        &version,
+        Program::StandIn(client),
+        Vec::new(),
+    ))
+}
+
+/// The profile `profile_id` and its game version, which must be installed.
+fn installed_profile(
+    data_dir: &Path,
+    profile_id: &str,
+) -> Result<(profiles::Profile, String), LaunchError> {
     let unknown = || LaunchError::UnknownProfile {
         id: profile_id.to_owned(),
     };
@@ -280,6 +382,16 @@ fn plan_with(
     if !installed.iter().any(|v| v.name() == version) {
         return Err(LaunchError::NotInstalled { version });
     }
+    Ok((profile, version))
+}
+
+fn plan_with(
+    data_dir: &Path,
+    engine_dir: &Path,
+    profile_id: &str,
+    recipes: &[recipe::Recipe],
+) -> Result<Launch, LaunchError> {
+    let (profile, version) = installed_profile(data_dir, profile_id)?;
     let recipe = recipes
         .iter()
         .find(|recipe| recipe.version == version)
@@ -318,7 +430,6 @@ fn plan_with(
         return Err(LaunchError::StrayPatches);
     }
 
-    let xdg_data = data_dir.join(XDG_DATA);
     let socket = socket_path(data_dir);
     if socket.as_os_str().len() > SOCKET_PATH_MAX {
         return Err(LaunchError::SocketPathTooLong {
@@ -326,7 +437,31 @@ fn plan_with(
         });
     }
 
-    let run_folder = data_dir.join(RUN_DIR).join(&version);
+    let program = Program::Engine {
+        client,
+        angle_link,
+        angle_target: launch_files.join("mvk-angle"),
+    };
+    Ok(launch_for(
+        data_dir,
+        &profile,
+        &version,
+        program,
+        substitutes,
+    ))
+}
+
+/// The arguments, environment and folders every launch of `profile` on `version` gets, whichever program it starts.
+fn launch_for(
+    data_dir: &Path,
+    profile: &profiles::Profile,
+    version: &str,
+    program: Program,
+    substitutes: Vec<(String, PathBuf)>,
+) -> Launch {
+    let launch_files = data_dir.join(LAUNCH_FILES_DIR);
+    let xdg_data = data_dir.join(XDG_DATA);
+    let run_folder = data_dir.join(RUN_DIR).join(version);
     let profile_data = data_dir.join(PROFILE_DATA_DIR).join(profile.id());
     let game_cache = data_dir.join(GAME_CACHE_DIR).join(profile.id());
     let xdg_cache = data_dir.join(XDG_CACHE);
@@ -345,11 +480,11 @@ fn plan_with(
     arg("-m", mods.as_os_str());
 
     let app = gamebundle::bundle_dir(data_dir);
-    Ok(Launch {
+    Launch {
         data_dir: data_dir.to_path_buf(),
         profile_id: profile.id().to_owned(),
         executable: gamebundle::Part::Executable.path(&app),
-        client,
+        program,
         args,
         env: vec![
             ("XDG_DATA_HOME", xdg_data.clone()),
@@ -357,12 +492,10 @@ fn plan_with(
         ],
         working_dir: profile_data.clone(),
         folders: vec![profile_data, game_cache, xdg_data, xdg_cache],
-        version_folder: paths::versions_dir(data_dir).join(&version),
+        version_folder: paths::versions_dir(data_dir).join(version),
         run_folder,
         substitutes,
-        angle_link,
-        angle_target: launch_files.join("mvk-angle"),
-    })
+    }
 }
 
 /// Where the client creates its `file_handler` socket under the launch's `XDG_DATA_HOME`.
@@ -372,6 +505,15 @@ pub fn socket_path(data_dir: &Path) -> PathBuf {
 
 fn is_real_folder(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+/// Whether `path` starts with `#!`, which makes the kernel run it through an interpreter.
+fn is_script(path: &Path) -> Result<bool, LaunchError> {
+    let mut start = Vec::with_capacity(2);
+    fs::File::open(path)
+        .and_then(|file| file.take(2).read_to_end(&mut start))
+        .map_err(|_| LaunchError::GameClientNotExecutable)?;
+    Ok(start == b"#!")
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -386,14 +528,22 @@ fn engine_commit_name(engine_dir: &Path) -> String {
 }
 
 /// Lays out what the client needs: the profile's folders, the run folder, the graphics link beside the engine and
-/// the helper bundle.
+/// the helper bundle. A stand-in gets the folders and the run folder only.
 pub fn prepare(launch: &Launch) -> Result<(), LaunchError> {
     for folder in &launch.folders {
         fs::create_dir_all(folder).map_err(|source| write_error(folder, source))?;
     }
     build_run_folder(launch)?;
-    link_angle(&launch.angle_link, &launch.angle_target)?;
-    let bundle = gamebundle::ensure(&launch.data_dir, &launch.client, gamebundle::ICON)?;
+    let Program::Engine {
+        client,
+        angle_link,
+        angle_target,
+    } = &launch.program
+    else {
+        return Ok(());
+    };
+    link_angle(angle_link, angle_target)?;
+    let bundle = gamebundle::ensure(&launch.data_dir, client, gamebundle::ICON)?;
     debug_assert_eq!(bundle.executable(), launch.executable);
     Ok(())
 }
@@ -519,6 +669,12 @@ fn link_angle(link: &Path, target: &Path) -> Result<(), LaunchError> {
 #[derive(Debug)]
 pub enum LaunchError {
     RelativeCoreCache,
+    /// `$BMAC_GAME_CLIENT` is not an absolute path (debug builds only).
+    RelativeGameClient,
+    /// `$BMAC_GAME_CLIENT` does not name an executable file (debug builds only).
+    GameClientNotExecutable,
+    /// `$BMAC_GAME_CLIENT` names a `#!` script, whose argv[0] the kernel replaces (debug builds only).
+    GameClientIsScript,
     NoHome,
     UnknownProfile {
         id: String,
@@ -617,6 +773,15 @@ impl fmt::Display for LaunchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::RelativeCoreCache => write!(f, "{CORE_CACHE_ENV} must be an absolute path"),
+            Self::RelativeGameClient => write!(f, "{GAME_CLIENT_ENV} must be an absolute path"),
+            Self::GameClientNotExecutable => {
+                write!(f, "{GAME_CLIENT_ENV} does not name an executable file")
+            }
+            Self::GameClientIsScript => write!(
+                f,
+                "{GAME_CLIENT_ENV} names a script; it must be a compiled program, as the kernel replaces a \
+                 script's argv[0], which bmac checks to tell whether the game runs"
+            ),
             Self::NoHome => {
                 f.write_str("HOME is not an absolute path, so bmac cannot find the engine")
             }

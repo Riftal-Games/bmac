@@ -23,6 +23,8 @@ struct Setup {
     data: PathBuf,
     cache: PathBuf,
     hashes: PathBuf,
+    /// `$BMAC_GAME_CLIENT` for every bmac the test runs.
+    stand_in: Option<PathBuf>,
     _scratch: Scratch,
 }
 
@@ -147,6 +149,7 @@ fn setup_with(test: &str, body: &str) -> Setup {
         data,
         cache: root.join("core"),
         hashes,
+        stand_in: None,
         _scratch: scratch,
     };
     let client = setup.engine().join(CLIENT);
@@ -167,6 +170,9 @@ fn bmac_command(setup: &Setup, args: &[&str]) -> Command {
         .env(paths::DATA_DIR_ENV, &setup.data)
         .env(launch::CORE_CACHE_ENV, &setup.cache)
         .env(launch::LAUNCH_HASHES_ENV, &setup.hashes);
+    if let Some(client) = &setup.stand_in {
+        command.env(launch::GAME_CLIENT_ENV, client);
+    }
     command
 }
 
@@ -931,4 +937,303 @@ fn a_record_whose_pid_now_runs_another_program_is_never_signalled_and_does_not_b
     assert!(!record_path(&s).exists());
     let _ = other.kill();
     let _ = other.wait();
+}
+
+/// The helper bundle bmac builds for the engine's client, which a stand-in launch never builds.
+fn bundle(setup: &Setup) -> PathBuf {
+    launcher_core::gamebundle::bundle_dir(&setup.data)
+}
+
+#[test]
+fn with_a_stand_in_check_is_ready_and_launch_runs_it_without_the_engine_or_launch_files() {
+    let mut s = setup_binary(
+        "stand-in",
+        "for a in \"$@\"; do echo \"arg $a\"; done\n\
+         echo \"XDG_DATA_HOME=$XDG_DATA_HOME\"\n\
+         echo \"cwd $(pwd -P)\"\n",
+    );
+    let engine = s.engine();
+    fs::remove_file(engine.join(BUILT_MARKER)).unwrap();
+    fs::remove_file(
+        engine
+            .join(CLIENT)
+            .with_file_name(launcher_core::gamebundle::SIGN_IN_HELPER),
+    )
+    .unwrap();
+    fs::remove_dir_all(s.data.join(LAUNCH_FILES_DIR)).unwrap();
+    let refused = bmac(&s, &["launch", "p2", "--check"]);
+    assert!(!refused.status.success(), "{refused:?}");
+
+    s.stand_in = Some(engine.join(CLIENT));
+    let check = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(check.status.code(), Some(0), "{check:?}");
+    assert_eq!(String::from_utf8(check.stdout).unwrap(), "ready\n");
+
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let d = s.data.display();
+    let log = log_path(&stdout);
+    let lines: Vec<&str> = stdout.lines().skip(1).collect();
+    let mut expected = vec![
+        "arg -dg".to_owned(),
+        format!("arg {d}/game-run/1.26.71.1"),
+        "arg -dd".to_owned(),
+        format!("arg {d}/profile-data/p2"),
+        "arg -dc".to_owned(),
+        format!("arg {d}/game-cache/p2"),
+    ];
+    expected.extend(
+        ["-wt", "Survival", "-ww", "1280", "-wh", "720", "-m"].map(|arg| format!("arg {arg}")),
+    );
+    expected.push(format!("arg {d}/launch-files/mods"));
+    expected.push(format!("XDG_DATA_HOME={d}/game-xdg/data"));
+    expected.push(format!("cwd {d}/profile-data/p2"));
+    assert_eq!(lines, expected);
+    assert_eq!(
+        fs::read_to_string(log).unwrap(),
+        stdout.split_once('\n').unwrap().1
+    );
+    assert!(fs::symlink_metadata(engine.join("build/Frameworks/mvk-angle")).is_err());
+    assert!(fs::symlink_metadata(bundle(&s)).is_err());
+    assert!(!record_path(&s).exists());
+}
+
+#[test]
+fn a_stand_in_script_is_refused_naming_why() {
+    let mut s = setup("stand-in-script");
+    s.stand_in = Some(s.engine().join(CLIENT));
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.starts_with("BMAC_GAME_CLIENT names a script; it must be a compiled program"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn bmac_stop_stops_a_stand_in_another_bmac_started_without_the_engine_or_launch_files() {
+    let mut s = setup_binary("stand-in-stop", STOPPED_BY_BMAC);
+    fs::remove_file(s.engine().join(BUILT_MARKER)).unwrap();
+    fs::remove_dir_all(s.data.join(LAUNCH_FILES_DIR)).unwrap();
+    s.stand_in = Some(s.engine().join(CLIENT));
+    let mut game = launch_in_background(&s);
+    wait_for_record(&s);
+    let check = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(
+        String::from_utf8(check.stdout).unwrap(),
+        "a game is running for the profile \"p2\"; \"bmac stop\" stops it\n"
+    );
+    let output = bmac(&s, &["stop"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "stopped\n");
+    assert!(!running(game.client), "the stand-in is still running");
+    assert!(!record_path(&s).exists());
+    let (status, stderr) = finish(&mut game);
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert!(fs::symlink_metadata(bundle(&s)).is_err());
+}
+
+/// launcher-core's `examples/fake_game.rs`, built once for the whole test binary. Cargo prints the built
+/// executable's path, wherever its build folder is.
+fn fake_game() -> &'static Path {
+    static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    BUILT.get_or_init(|| {
+        let output = Command::new(env!("CARGO"))
+            .args([
+                "build",
+                "-p",
+                "launcher-core",
+                "--example",
+                "fake_game",
+                "--message-format=json",
+            ])
+            .stderr(Stdio::inherit())
+            .output()
+            .expect("run cargo");
+        assert!(output.status.success(), "cargo could not build fake_game");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find(|message| {
+                message["reason"] == "compiler-artifact" && message["target"]["name"] == "fake_game"
+            })
+            .and_then(|message| message["executable"].as_str().map(PathBuf::from))
+            .expect("cargo named no fake_game executable")
+    })
+}
+
+const FAKE_LINES: &str = "Loaded Minecraft library\n[GL] Version: OpenGL ES 3.1 (stand-in)\n";
+
+/// A data folder with `p2` on an installed 1.26.71.1, and `fake_game` as the stand-in. No engine and no launch
+/// files: a stand-in launch never looks at them.
+fn setup_fake_game(test: &str) -> Setup {
+    let mut s = setup(test);
+    fs::remove_dir_all(&s.cache).unwrap();
+    fs::remove_dir_all(s.data.join(LAUNCH_FILES_DIR)).unwrap();
+    s.stand_in = Some(fake_game().to_path_buf());
+    s
+}
+
+/// `bmac launch p2` in a process group of its own with `env` added, its stdout and stderr in files, once fake_game
+/// has printed its first lines. Until then it may not yet watch for SIGTERM, which would end it by the signal.
+fn launch_fake_game(setup: &Setup, env: &[(&str, &str)]) -> (Child, PathBuf, PathBuf) {
+    let stdout = setup.data.with_file_name("bmac-stdout");
+    let stderr = setup.data.with_file_name("bmac-stderr");
+    let bmac = bmac_command(setup, &["launch", "p2"])
+        .envs(env.iter().copied())
+        .stdout(fs::File::create(&stdout).unwrap())
+        .stderr(fs::File::create(&stderr).unwrap())
+        .process_group(0)
+        .spawn()
+        .expect("run bmac");
+    wait_for_record(setup);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !fs::read_to_string(&stdout).unwrap().ends_with(FAKE_LINES) {
+        assert!(
+            Instant::now() < deadline,
+            "fake_game printed no first lines"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    (bmac, stdout, stderr)
+}
+
+/// Waits for `bmac` to exit, killing it and the game after `limit`.
+fn exit_within(bmac: &mut Child, game: u32, limit: Duration) -> ExitStatus {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = bmac.try_wait().unwrap() {
+            return status;
+        }
+        if Instant::now() > deadline {
+            let _ = bmac.kill();
+            let _ = Command::new("kill")
+                .args(["-KILL", &game.to_string()])
+                .status();
+            panic!("bmac did not exit within {limit:?}");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn recorded_pid(setup: &Setup) -> u32 {
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(record_path(setup)).unwrap()).unwrap();
+    u32::try_from(record["pid"].as_u64().unwrap()).unwrap()
+}
+
+#[test]
+fn bmac_launch_runs_fake_game_which_logs_ticks_and_bmac_stop_ends_with_exit_0() {
+    let s = setup_fake_game("fake-game");
+    let (mut launched, stdout, stderr) = launch_fake_game(&s, &[]);
+    let game = recorded_pid(&s);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !fs::read_to_string(&stdout).unwrap().contains("\ntick 1\n") {
+        assert!(Instant::now() < deadline, "fake_game printed no tick");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let output = bmac(&s, &["stop"]);
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "stopped\n");
+    let status = exit_within(&mut launched, game, Duration::from_secs(5));
+    let stderr = fs::read_to_string(stderr).unwrap();
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert!(closing_lines(&stderr).is_empty(), "{stderr}");
+    assert!(!running(game), "fake_game is still running");
+    assert!(!record_path(&s).exists());
+
+    let stdout = fs::read_to_string(stdout).unwrap();
+    let log = fs::read_to_string(log_path(&stdout)).unwrap();
+    assert!(log.starts_with(&format!("{FAKE_LINES}tick 1\n")), "{log}");
+    assert_eq!(stdout.split_once('\n').unwrap().1, log);
+    assert!(fs::symlink_metadata(bundle(&s)).is_err());
+}
+
+#[test]
+fn fake_game_exit_ends_bmac_with_that_code_after_its_first_lines() {
+    let s = setup_fake_game("fake-game-exit");
+    let output = bmac_command(&s, &["launch", "p2"])
+        .env("FAKE_GAME_EXIT", "5")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(5), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(stdout.split_once('\n').unwrap().1, FAKE_LINES);
+    assert_eq!(
+        closing_lines(&String::from_utf8(output.stderr).unwrap()),
+        ["bmac: crashed: the game exited with code 5"]
+    );
+}
+
+#[test]
+fn a_silent_fake_game_leaves_an_empty_log() {
+    let s = setup_fake_game("fake-game-silent");
+    let output = bmac_command(&s, &["launch", "p2"])
+        .envs([("FAKE_GAME_SILENT", "1"), ("FAKE_GAME_EXIT", "0")])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+    assert_eq!(fs::read_to_string(log_path(&stdout)).unwrap(), "");
+}
+
+/// Takes the stop's whole grace period, [`launch::STOP_GRACE`], before the kill.
+#[test]
+fn a_fake_game_that_ignores_sigterm_is_killed_after_the_grace_period() {
+    let s = setup_fake_game("fake-game-ignore");
+    let (mut bmac, _, stderr) = launch_fake_game(&s, &[("FAKE_GAME_IGNORE_TERM", "1")]);
+    let game = recorded_pid(&s);
+    let begun = Instant::now();
+    kill(&["-TERM", &bmac.id().to_string()]);
+    let status = exit_within(
+        &mut bmac,
+        game,
+        launch::STOP_GRACE + Duration::from_secs(10),
+    );
+    let stderr = fs::read_to_string(stderr).unwrap();
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert!(
+        begun.elapsed() >= launch::STOP_GRACE,
+        "{:?}",
+        begun.elapsed()
+    );
+    assert!(!running(game), "fake_game outlived the kill");
+    assert!(!record_path(&s).exists());
+}
+
+#[test]
+fn fake_game_exits_0_on_sigterm_after_its_first_lines() {
+    let mut game = Command::new(fake_game())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("run fake_game");
+    let mut stdout = game.stdout.take().unwrap();
+    let mut read = Vec::new();
+    let mut buffer = [0u8; 256];
+    while !read.ends_with(FAKE_LINES.as_bytes()) {
+        let count = stdout.read(&mut buffer).unwrap();
+        assert!(
+            count > 0,
+            "fake_game closed its output after {:?}",
+            String::from_utf8_lossy(&read)
+        );
+        read.extend_from_slice(&buffer[..count]);
+    }
+    assert_eq!(read, FAKE_LINES.as_bytes());
+    kill(&["-TERM", &game.id().to_string()]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = game.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = game.kill();
+            panic!("fake_game did not exit on SIGTERM");
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status.code(), Some(0), "{status:?}");
 }
