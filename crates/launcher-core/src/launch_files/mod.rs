@@ -1,14 +1,16 @@
-//! Fetches the launch files bmac can download from a fixed release archive (ADR-015 decision 5, ADR-016).
+//! Fetches the launch files bmac can download from a fixed release asset (ADR-015 decision 5, ADR-016).
 //!
-//! [`builtin`] is the compiled sources table: per archive its URL, size and sha256, and the entries it yields, each
-//! mapped to a file under [`LAUNCH_FILES_DIR`] that a launch recipe checks by hash. The recipe stays the one place
-//! an expected file hash lives ([`launch::hashed_launch_files`]); the table holds only archive hashes.
+//! [`builtin`] is the compiled sources table: per asset its URL, size and sha256, and either the zip entries it
+//! yields or, for a plain file, the one file it is, each mapped to a file under [`LAUNCH_FILES_DIR`] that a launch
+//! recipe checks by hash. The recipe stays the one place an expected file hash lives
+//! ([`launch::hashed_launch_files`]); the table holds only the assets' own hashes.
 //!
 //! [`fetch`] skips an archive whose files are all in place and matching, without a request. Otherwise it downloads
 //! the archive to `<data dir>/downloads/.launch-files/<name>` through [`download::download`], so an interrupted
 //! fetch resumes from its `.part`, checks the archive's size and sha256, extracts each needed entry to a temp
-//! sibling of its target, checks it against the recipe and renames it into place, then deletes the archive. The
-//! leading dot keeps the folder clear of version names, which start with a letter or digit.
+//! sibling of its target, checks it against the recipe and renames it into place, then deletes the archive. A plain
+//! file is copied to a temp sibling of its target the same way, as if it were the archive's one entry. The leading
+//! dot keeps the folder clear of version names, which start with a letter or digit.
 //!
 //! An archive with a [`Archive::folder`] yields a whole folder, the graphics set from upstream's `mvk-angle.zip`:
 //! all its entries are written into a temp sibling of the folder, and only once every one checks is the temp folder
@@ -72,7 +74,8 @@ const UNKNOWN_SIZE_CAP: u64 = 256 * 1024 * 1024;
 
 const ALLOW_OVERRIDE: bool = cfg!(debug_assertions);
 
-/// One archive of the sources table.
+/// One download of the sources table: a zip archive with [`Archive::entries`], or a plain file with
+/// [`Archive::file`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Archive {
@@ -87,7 +90,12 @@ pub struct Archive {
     /// checks by hash in the folder is among them, so the replacement drops none.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Empty for a plain file.
+    #[serde(default)]
     pub entries: Vec<Entry>,
+    /// For a plain file, not a zip: where it goes under [`LAUNCH_FILES_DIR`], a file a recipe checks by hash.
+    #[serde(default)]
+    pub file: Option<String>,
 }
 
 /// One entry an archive yields.
@@ -129,6 +137,7 @@ pub fn builtin() -> Vec<Archive> {
                 entry: "bin/arm64-v8a/libPlayFabMultiplayer.so".to_owned(),
                 file: "mods/patches/libPlayFabMultiplayer.so".to_owned(),
             }],
+            file: None,
         },
         Archive {
             name: "mvk-angle.zip".to_owned(),
@@ -147,6 +156,20 @@ pub fn builtin() -> Vec<Archive> {
                     file: file.to_owned(),
                 })
                 .collect(),
+            file: None,
+        },
+        Archive {
+            name: "libmcpelauncher-updates-bmac-1.so".to_owned(),
+            // docs/upstream/compat-mod.md, "Release `bmac-1`": bmac's build of the compatibility mod (ADR-015
+            // decisions 2 and 5), never upstream's prebuilt release.
+            url: "https://github.com/Riftal-Games/mcpelauncher-updates/releases/download/bmac-1/\
+                  libmcpelauncher-updates.so"
+                .to_owned(),
+            size: 1_002_672,
+            sha256: "e86e24c3118686da3c41cb2bfc9994ddfdb3076252d97274dd189ec3c3b3420b".to_owned(),
+            folder: None,
+            entries: Vec::new(),
+            file: Some("mods/libmcpelauncher-updates.so".to_owned()),
         },
     ]
 }
@@ -226,9 +249,10 @@ fn overridden(archives: Vec<Archive>, expected: &[HashedFile]) -> Result<Sources
     checked(archives, expected, hosts, origins)
 }
 
-/// Refuses a table with a name that is not a plain file name, a malformed hash, an archive with no entries, an
-/// entry mapped to a file no recipe checks by hash, or that two recipes expect different builds of, a file placed
-/// twice, or a folder that is not a plain name or that its archive would not fill (see [`Archive::folder`]).
+/// Refuses a table with a name that is not a plain file name, a malformed hash, a zip with no entries, a plain file
+/// with entries or a folder, a file no recipe checks by hash, or that two recipes expect different builds of, a
+/// file placed twice, or a folder that is not a plain name or that its archive would not fill (see
+/// [`Archive::folder`]).
 fn checked(
     archives: Vec<Archive>,
     expected: &[HashedFile],
@@ -252,22 +276,32 @@ fn checked(
         if hex_digest(&archive.sha256).is_none() {
             return Err(bad(format!("{name:?} has no lowercase sha256")));
         }
-        if archive.entries.is_empty() {
-            return Err(bad(format!("{name:?} has no entries")));
-        }
-        let mut files = Vec::with_capacity(archive.entries.len());
-        for entry in &archive.entries {
-            let mut named = expected.iter().filter(|file| file.file == entry.file);
+        let targets: Vec<&String> = match &archive.file {
+            None if archive.entries.is_empty() => {
+                return Err(bad(format!("{name:?} has no entries")));
+            }
+            None => archive.entries.iter().map(|entry| &entry.file).collect(),
+            Some(_) if !archive.entries.is_empty() => {
+                return Err(bad(format!("{name:?} is a plain file and has entries")));
+            }
+            Some(_) if archive.folder.is_some() => {
+                return Err(bad(format!("{name:?} is a plain file and fills a folder")));
+            }
+            Some(file) => vec![file],
+        };
+        let mut files = Vec::with_capacity(targets.len());
+        for target in targets {
+            let mut named = expected.iter().filter(|file| file.file == *target);
             let file = named
                 .next()
-                .ok_or_else(|| bad(format!("no recipe checks {} by hash", entry.file)))?;
+                .ok_or_else(|| bad(format!("no recipe checks {target} by hash")))?;
             if named.any(|other| other.sha256 != file.sha256 || other.size != file.size) {
                 return Err(FetchError::ConflictingRecipes { file: file.file });
             }
-            if placed.contains(&entry.file) {
-                return Err(bad(format!("{} is placed twice", entry.file)));
+            if placed.contains(target) {
+                return Err(bad(format!("{target} is placed twice")));
             }
-            placed.push(entry.file.clone());
+            placed.push(target.clone());
             files.push(file.clone());
         }
         if let Some(folder) = &archive.folder {
@@ -359,11 +393,9 @@ fn fetch_archive(
     cancel: &AtomicBool,
 ) -> Result<(), FetchError> {
     let launch_files = data_dir.join(LAUNCH_FILES_DIR);
-    let all: Vec<(&Entry, &HashedFile)> = archive.entries.iter().zip(files).collect();
-    let needed: Vec<(&Entry, &HashedFile)> = all
+    let needed: Vec<&HashedFile> = files
         .iter()
-        .copied()
-        .filter(|(_, file)| !in_place(&launch_files, file))
+        .filter(|file| !in_place(&launch_files, file))
         .collect();
     if needed.is_empty() {
         if let Some(folder) = &archive.folder {
@@ -387,9 +419,18 @@ fn fetch_archive(
         })?;
     }
     download_archive(http, sources, archive, &target, on_event, cancel)?;
-    let placed = match &archive.folder {
-        Some(folder) => extract_folder(&target, &launch_files, folder, &all),
-        None => extract(&target, &launch_files, &needed),
+    let entries = archive.entries.iter().zip(files);
+    let placed = match (&archive.file, &archive.folder) {
+        (Some(_), _) => needed
+            .iter()
+            .try_for_each(|file| place_plain(&target, &launch_files, file)),
+        (None, Some(folder)) => {
+            extract_folder(&target, &launch_files, folder, &entries.collect::<Vec<_>>())
+        }
+        (None, None) => {
+            let needed: Vec<_> = entries.filter(|(_, file)| needed.contains(file)).collect();
+            extract(&target, &launch_files, &needed)
+        }
     };
     let removed = fs::remove_file(&target);
     placed?;
@@ -599,6 +640,29 @@ fn place(
     file: &HashedFile,
     launch_files: &Path,
 ) -> Result<(), Placed> {
+    place_with(file, launch_files, |temp| {
+        write_entry(zip, entry, file, temp)
+    })
+}
+
+/// Places the checked plain file `downloaded` as `file`. The download stays where it is, for the caller to delete.
+fn place_plain(
+    downloaded: &Path,
+    launch_files: &Path,
+    file: &HashedFile,
+) -> Result<(), FetchError> {
+    let unreadable = |error| archive_error(downloaded, ArchiveProblem::Read(ZipError::Io(error)));
+    let reader = File::open(downloaded).map_err(unreadable)?;
+    place_with(file, launch_files, |temp| write_file(reader, file, temp))
+        .map_err(|error| error.into_fetch(downloaded))
+}
+
+/// Has `write` fill a temp sibling of `file`'s target, then renames it into place.
+fn place_with(
+    file: &HashedFile,
+    launch_files: &Path,
+    write: impl FnOnce(&Path) -> Result<(), Placed>,
+) -> Result<(), Placed> {
     let target = launch_files.join(file.file);
     let dir = target.parent().unwrap_or(launch_files);
     fs::create_dir_all(dir).map_err(placed_write_error(dir))?;
@@ -607,7 +671,7 @@ fn place(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let temp = dir.join(format!(".{file_name}.fetch"));
-    write_entry(zip, entry, file, &temp)?;
+    write(&temp)?;
     fs::rename(&temp, &target).map_err(|error| {
         let _ = fs::remove_file(&temp);
         placed_write_error(&target)(error)
@@ -654,6 +718,31 @@ fn write_entry(
     let result = match write_hashed(reader, cap, path) {
         Ok((length, _)) if length > cap => Err(too_large()),
         Ok((length, hex)) if file.size.is_none_or(|size| size == length) && hex == file.sha256 => {
+            Ok(())
+        }
+        Ok(_) => Err(Placed::Fetch(FetchError::WrongBuild {
+            role: file.role,
+            file: file.file,
+        })),
+        Err(Copy::Read(error)) => Err(Placed::Archive(ArchiveProblem::Read(ZipError::Io(error)))),
+        Err(Copy::Write(error)) => Err(placed_write_error(path)(error)),
+    };
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
+/// Writes `reader`, a downloaded plain file, to a new file at `path`, read only up to the expected size. Leaves the
+/// file only if it is the build `file` expects.
+fn write_file(reader: impl Read, file: &HashedFile, path: &Path) -> Result<(), Placed> {
+    let cap = file.size.unwrap_or(UNKNOWN_SIZE_CAP);
+    let result = match write_hashed(reader, cap, path) {
+        Ok((length, hex))
+            if length <= cap
+                && file.size.is_none_or(|size| size == length)
+                && hex == file.sha256 =>
+        {
             Ok(())
         }
         Ok(_) => Err(Placed::Fetch(FetchError::WrongBuild {

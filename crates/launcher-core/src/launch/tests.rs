@@ -58,11 +58,6 @@ impl Setup {
     }
 }
 
-/// The start of an arm64 shared library's ELF header, up to and including `e_machine`.
-const ARM64_ELF: [u8; 20] = [
-    0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 183, 0,
-];
-
 const MOD: &str = "mods/libmcpelauncher-updates.so";
 
 /// Where 1.26.71.1's recipe takes 1.26.0.2's `libmaesdk.so` from, under the data folder.
@@ -81,7 +76,6 @@ fn fixture_hashes(data: &Path) -> String {
     recipe::builtin()
         .iter()
         .flat_map(|recipe| &recipe.files)
-        .filter(|file| matches!(file.expect, Expect::Sha256 { .. }))
         .map(|file| {
             let bytes = fs::read(data.join(file.relative())).unwrap();
             format!("{}  {}\n", sha256_hex(&bytes), file.relative().display())
@@ -149,19 +143,13 @@ fn setup(test: &str) -> Setup {
     for file in REQUIRED_LAUNCH_FILES {
         let path = data.join(LAUNCH_FILES_DIR).join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let contents = if file == MOD {
-            [&ARM64_ELF[..], b"mod"].concat()
-        } else {
-            file.as_bytes().to_vec()
-        };
-        fs::write(path, contents).unwrap();
+        fs::write(path, file.as_bytes()).unwrap();
     }
     let mut recipes = recipe::with_hashes(recipe::builtin(), &fixture_hashes(&data)).unwrap();
     for file in recipes.iter_mut().flat_map(|recipe| &mut recipe.files) {
         let actual = fs::metadata(data.join(file.relative())).unwrap().len();
-        if let Expect::Sha256 { size, .. } = &mut file.expect {
-            *size = Some(actual);
-        }
+        let Expect::Sha256 { size, .. } = &mut file.expect;
+        *size = Some(actual);
     }
     Setup {
         engine: engine(&root),
@@ -624,9 +612,6 @@ fn an_installed_version_does_not_stand_in_for_its_substitute() {
 fn each_hashed_file_of_another_build_is_refused_by_role_never_by_path() {
     let s = setup("wrong-build");
     for (relative, role, name) in NEEDED {
-        if relative.ends_with(MOD) {
-            continue;
-        }
         let path = s.data.join(relative);
         let original = fs::read(&path).unwrap();
         let mut changed = original.clone();
@@ -662,29 +647,35 @@ fn a_missing_file_is_reported_before_another_files_wrong_build() {
     ));
 }
 
-#[test]
-fn the_mod_is_any_arm64_elf_and_nothing_else() {
-    let s = setup("mod");
-    let path = s.data.join(LAUNCH_FILES_DIR).join(MOD);
-    fs::write(&path, [&ARM64_ELF[..], b"a rebuild"].concat()).unwrap();
-    s.plan().unwrap();
+/// The start of an arm64 shared library's ELF header, up to and including `e_machine`.
+const ARM64_ELF: [u8; 20] = [
+    0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 183, 0,
+];
 
-    let mut x86_64 = ARM64_ELF;
-    x86_64[18] = 62;
-    let mut elf32 = ARM64_ELF;
-    elf32[4] = 1;
-    let mut big_endian = ARM64_ELF;
-    big_endian[5] = 2;
+#[test]
+fn the_built_in_recipe_refuses_any_mod_but_the_release_build() {
+    let s = setup("mod");
+    // The fixture hashes for every file but the mod, which keeps the built-in recipe's.
+    let mut recipes = s.recipes.clone();
+    for file in recipes.iter_mut().flat_map(|recipe| &mut recipe.files) {
+        if file.role == Role::CompatibilityMod {
+            file.expect = Expect::Sha256 {
+                hex: recipe::COMPAT_MOD_SHA256.to_owned(),
+                size: Some(recipe::COMPAT_MOD_SIZE),
+            };
+        }
+    }
+    let path = s.data.join(LAUNCH_FILES_DIR).join(MOD);
+    // An arm64 library of the release's size, as S-11's copy or a local rebuild could be: the header alone no
+    // longer passes.
+    let mut rebuild = vec![0u8; usize::try_from(recipe::COMPAT_MOD_SIZE).unwrap()];
+    rebuild[..ARM64_ELF.len()].copy_from_slice(&ARM64_ELF);
     for (case, bytes) in [
-        ("x86_64", x86_64.to_vec()),
-        ("32-bit", elf32.to_vec()),
-        ("big-endian", big_endian.to_vec()),
-        ("short", ARM64_ELF[..19].to_vec()),
-        ("empty", Vec::new()),
-        ("not ELF", b"#!/bin/sh\n".to_vec()),
+        ("same size, another build", rebuild),
+        ("another size", [&ARM64_ELF[..], b"S-11"].concat()),
     ] {
         fs::write(&path, bytes).unwrap();
-        let error = s.plan().unwrap_err();
+        let error = plan_with(&s.data, &s.engine, ID, &recipes).unwrap_err();
         assert!(
             matches!(
                 error,
@@ -694,6 +685,12 @@ fn the_mod_is_any_arm64_elf_and_nothing_else() {
                 }
             ),
             "{case}: {error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            "a launch file is not the expected build: compatibility mod (libmcpelauncher-updates.so); see \
+             docs/manual/M1-launch-files.md",
+            "{case}"
         );
     }
 }
@@ -786,25 +783,25 @@ fn the_built_in_recipe_checks_the_documented_files() {
         .collect();
     assert_eq!(launch_files, REQUIRED_LAUNCH_FILES);
     let hashes = [
-        Some((recipe::LIBEGL_SHA256, recipe::LIBEGL_SIZE)),
-        Some((recipe::LIBGLESV2_SHA256, recipe::LIBGLESV2_SIZE)),
-        Some((recipe::LIBMOLTENVK_SHA256, recipe::LIBMOLTENVK_SIZE)),
-        Some((recipe::MOLTENVK_ICD_SHA256, recipe::MOLTENVK_ICD_SIZE)),
-        None,
-        Some((recipe::PLAYFAB_SHA256, recipe::PLAYFAB_SIZE)),
-        Some((
+        (recipe::LIBEGL_SHA256, recipe::LIBEGL_SIZE),
+        (recipe::LIBGLESV2_SHA256, recipe::LIBGLESV2_SIZE),
+        (recipe::LIBMOLTENVK_SHA256, recipe::LIBMOLTENVK_SIZE),
+        (recipe::MOLTENVK_ICD_SHA256, recipe::MOLTENVK_ICD_SIZE),
+        (recipe::COMPAT_MOD_SHA256, recipe::COMPAT_MOD_SIZE),
+        (recipe::PLAYFAB_SHA256, recipe::PLAYFAB_SIZE),
+        (
             recipe::LIBMAESDK_1_26_0_2_SHA256,
             recipe::LIBMAESDK_1_26_0_2_SIZE,
-        )),
+        ),
     ];
     let expected: Vec<(String, String, Expect)> = NEEDED
         .iter()
         .zip(hashes)
-        .map(|((path, role, _), hash)| {
-            let expect = hash.map_or(Expect::Arm64Elf, |(hex, size)| Expect::Sha256 {
+        .map(|((path, role, _), (hex, size))| {
+            let expect = Expect::Sha256 {
                 hex: hex.to_owned(),
                 size: Some(size),
-            });
+            };
             ((*path).to_owned(), (*role).to_owned(), expect)
         })
         .collect();
@@ -838,6 +835,14 @@ fn each_hash_is_the_one_its_doc_records() {
     for hash in [recipe::PLAYFAB_SHA256, recipe::LIBMAESDK_1_26_0_2_SHA256] {
         assert!(latest_release_run.contains(&format!("`{hash}`")), "{hash}");
     }
+    let compat_mod = include_str!("../../../../docs/upstream/compat-mod.md");
+    let release = &compat_mod[compat_mod.find("## Release `bmac-1`").unwrap()..];
+    assert!(
+        release.contains(&format!("| sha256 | `{}` |", recipe::COMPAT_MOD_SHA256)),
+        "{release}"
+    );
+    assert!(release.contains("| Size | 1,002,672 bytes |"), "{release}");
+    assert_eq!(recipe::COMPAT_MOD_SIZE, 1_002_672);
 }
 
 #[test]
@@ -863,12 +868,26 @@ fn the_hash_override_replaces_named_hashes_and_refuses_anything_else() {
             size: Some(recipe::LIBEGL_SIZE)
         }
     );
+    let with_mod =
+        recipe::with_hashes(recipe::builtin(), &format!("{hex}  launch-files/{MOD}\n")).unwrap();
+    let compat_mod = with_mod[0]
+        .files
+        .iter()
+        .find(|file| file.role == Role::CompatibilityMod)
+        .unwrap();
+    assert_eq!(
+        compat_mod.expect,
+        Expect::Sha256 {
+            hex: hex.clone(),
+            size: None
+        }
+    );
     let egl = NEEDED[0].0;
     for (bad, why) in [
         (format!("{hex} {egl}"), "is not"),
         (format!("{}  {egl}", "AB".repeat(32)), "lowercase"),
         (format!("{}  {egl}", "ab".repeat(31)), "lowercase"),
-        (format!("{hex}  launch-files/{MOD}"), "no recipe"),
+        (format!("{hex}  launch-files/mods/{MOD}"), "no recipe"),
         (format!("{hex}  launch-files/elsewhere.so"), "no recipe"),
     ] {
         let error = recipe::with_hashes(recipe::builtin(), &bad).unwrap_err();

@@ -68,23 +68,17 @@ fn install(data: &Path, name: &str) {
     fs::write(folder.join(MANIFEST_ENTRY), b"").unwrap();
 }
 
-/// The start of an arm64 shared library's ELF header, up to and including `e_machine`: the compatibility mod has no
-/// fixed hash and is checked for this alone.
-const ARM64_ELF: [u8; 20] = [
-    0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 183, 0,
-];
-
-const MOD: &str = "mods/libmcpelauncher-updates.so";
 const PLAYFAB: &str = "launch-files/mods/patches/libPlayFabMultiplayer.so";
 /// Where 1.26.71.1's recipe takes 1.26.0.2's `libmaesdk.so` from, under the data folder.
 const SUBSTITUTE: &str = "launch-files/substitutes/1.26.0.2/libmaesdk.so";
 
-/// The files 1.26.71.1's recipe checks by hash, under the data folder.
-const HASHED: [&str; 6] = [
+/// The files 1.26.71.1's recipe checks by hash, under the data folder: all of them.
+const HASHED: [&str; 7] = [
     "launch-files/mvk-angle/libEGL.dylib",
     "launch-files/mvk-angle/libGLESv2.dylib",
     "launch-files/mvk-angle/libMoltenVK.dylib",
     "launch-files/mvk-angle/MoltenVK_icd.json",
+    "launch-files/mods/libmcpelauncher-updates.so",
     PLAYFAB,
     SUBSTITUTE,
 ];
@@ -137,12 +131,7 @@ fn setup_with(test: &str, body: &str) -> Setup {
     for file in REQUIRED_LAUNCH_FILES {
         let path = data.join(LAUNCH_FILES_DIR).join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let contents = if file == MOD {
-            ARM64_ELF.to_vec()
-        } else {
-            file.as_bytes().to_vec()
-        };
-        fs::write(path, contents).unwrap();
+        fs::write(path, file.as_bytes()).unwrap();
     }
     let substitute = data.join(SUBSTITUTE);
     fs::create_dir_all(substitute.parent().unwrap()).unwrap();
@@ -324,6 +313,47 @@ fn check_without_the_fixture_hashes_holds_the_fixtures_to_the_real_builds() {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "a launch file is not the expected build: graphics (libEGL.dylib); see docs/manual/M1-launch-files.md\n"
+    );
+}
+
+const MOD_WRONG: &str = "a launch file is not the expected build: compatibility mod (libmcpelauncher-updates.so); \
+     see docs/manual/M1-launch-files.md";
+
+#[test]
+fn check_names_the_compatibility_mod_when_it_is_not_the_release_build() {
+    let s = setup("check-mod");
+    let mod_path = s.data.join("launch-files/mods/libmcpelauncher-updates.so");
+    // An arm64 ELF header, as S-11's build has: no longer enough.
+    let elf = [
+        0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 183, 0,
+    ];
+    fs::write(&mod_path, [&elf[..], b"S-11"].concat()).unwrap();
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{MOD_WRONG}\n")
+    );
+
+    // With no fixture line for the mod, the built-in release hash applies to it.
+    fs::write(&mod_path, b"mods/libmcpelauncher-updates.so").unwrap();
+    assert_eq!(
+        String::from_utf8(bmac(&s, &["launch", "p2", "--check"]).stdout).unwrap(),
+        "ready\n"
+    );
+    let hashes = fs::read_to_string(&s.hashes).unwrap();
+    let without_mod: String = hashes
+        .lines()
+        .filter(|line| !line.ends_with("libmcpelauncher-updates.so"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(without_mod.lines().count(), HASHED.len() - 1);
+    fs::write(&s.hashes, without_mod).unwrap();
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{MOD_WRONG}\n")
     );
 }
 

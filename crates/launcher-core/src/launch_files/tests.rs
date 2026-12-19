@@ -217,6 +217,7 @@ fn angle_table(url: &str, zip: &[u8]) -> Vec<Archive> {
                 file: file.to_owned(),
             })
             .collect(),
+        file: None,
     }]
 }
 
@@ -253,6 +254,33 @@ fn table(url: &str, zip: &[u8]) -> Vec<Archive> {
             entry: ENTRY.to_owned(),
             file: PLAYFAB.to_owned(),
         }],
+        file: None,
+    }]
+}
+
+const MOD: &str = "mods/libmcpelauncher-updates.so";
+const MOD_NAME: &str = "mod-1.so";
+
+/// What the recipe expects of the compatibility mod: `bytes`.
+fn mod_expected(bytes: &[u8]) -> Vec<HashedFile> {
+    vec![HashedFile {
+        role: Role::CompatibilityMod,
+        file: MOD,
+        sha256: hex(bytes),
+        size: Some(bytes.len() as u64),
+    }]
+}
+
+/// A plain-file source serving `bytes` as the mod.
+fn mod_table(url: &str, bytes: &[u8]) -> Vec<Archive> {
+    vec![Archive {
+        name: MOD_NAME.to_owned(),
+        url: url.to_owned(),
+        size: bytes.len() as u64,
+        sha256: hex(bytes),
+        folder: None,
+        entries: Vec::new(),
+        file: Some(MOD.to_owned()),
     }]
 }
 
@@ -712,12 +740,17 @@ fn the_builtin_table_fetches_playfab_1_9_5_over_https_from_the_allowed_hosts() {
     let sources = Sources::for_this_build().unwrap();
     assert_eq!(
         sources.archives().collect::<Vec<_>>(),
-        ["PlayFabMultiplayer-1.9.5-android.zip", "mvk-angle.zip"]
+        [
+            "PlayFabMultiplayer-1.9.5-android.zip",
+            "mvk-angle.zip",
+            "libmcpelauncher-updates-bmac-1.so"
+        ]
     );
     assert!(sources.http_origins.is_empty());
     assert_eq!(sources.allowed_hosts, BUILTIN_HOSTS);
     let (archive, files) = &sources.archives[0];
     assert_eq!(archive.folder, None);
+    assert_eq!(archive.file, None);
     assert_eq!(archive.size, 20_552_544);
     assert_eq!(
         archive.sha256,
@@ -754,6 +787,7 @@ fn the_builtin_table_fetches_the_graphics_set_from_mvk_angle_zip() {
         "0749de0e49e9322228e36bcf1b22109f9b18e4de45072929816c862a950a57e0"
     );
     assert_eq!(archive.folder.as_deref(), Some(ANGLE));
+    assert_eq!(archive.file, None);
     // The entry names ADR-016 lists, without the `__MACOSX/` ones.
     let entries: Vec<(&str, &str)> = archive
         .entries
@@ -800,6 +834,282 @@ fn the_builtin_table_fetches_the_graphics_set_from_mvk_angle_zip() {
                 179
             ),
         ]
+    );
+}
+
+#[test]
+fn the_builtin_table_fetches_the_mod_from_its_riftal_games_release() {
+    let sources = Sources::for_this_build().unwrap();
+    let (archive, files) = &sources.archives[2];
+    assert_eq!(archive.name, "libmcpelauncher-updates-bmac-1.so");
+    assert_eq!(
+        archive.url,
+        "https://github.com/Riftal-Games/mcpelauncher-updates/releases/download/bmac-1/libmcpelauncher-updates.so"
+    );
+    let uri: Uri = archive.url.parse().unwrap();
+    assert!(BUILTIN_HOSTS.contains(&uri.host().unwrap()));
+    assert_eq!(archive.size, 1_002_672);
+    assert_eq!(
+        archive.sha256,
+        "e86e24c3118686da3c41cb2bfc9994ddfdb3076252d97274dd189ec3c3b3420b"
+    );
+    assert_eq!(archive.folder, None);
+    assert!(archive.entries.is_empty());
+    assert_eq!(archive.file.as_deref(), Some(MOD));
+    assert_eq!(
+        files,
+        &[HashedFile {
+            role: Role::CompatibilityMod,
+            file: MOD,
+            sha256: archive.sha256.clone(),
+            size: Some(archive.size),
+        }]
+    );
+    // The release's row in compat-mod.md, which the table must match.
+    let doc = include_str!("../../../../docs/upstream/compat-mod.md");
+    let release = &doc[doc.find("## Release `bmac-1`").unwrap()..];
+    for row in [
+        format!("| Asset | {} |", archive.url),
+        "| Size | 1,002,672 bytes |".to_owned(),
+        format!("| sha256 | `{}` |", archive.sha256),
+    ] {
+        assert!(release.contains(&row), "{row}");
+    }
+}
+
+#[test]
+fn plain_file_sources_that_mix_shapes_or_name_no_recipe_file_are_refused() {
+    let bytes = library();
+    let recipe = mod_expected(&bytes);
+    let url = "http://127.0.0.1/mod.so";
+    let refused = |archives: Vec<Archive>| overridden(archives, &recipe).unwrap_err().to_string();
+    overridden(mod_table(url, &bytes), &recipe).unwrap();
+
+    let mut with_entries = mod_table(url, &bytes);
+    with_entries[0].entries.push(Entry {
+        entry: "libmcpelauncher-updates.so".to_owned(),
+        file: MOD.to_owned(),
+    });
+    assert_eq!(
+        refused(with_entries),
+        format!(
+            "could not use the launch files' sources: {MOD_NAME:?} is a plain file and has entries"
+        )
+    );
+
+    let mut in_folder = mod_table(url, &bytes);
+    in_folder[0].folder = Some("mods".to_owned());
+    assert_eq!(
+        refused(in_folder),
+        format!(
+            "could not use the launch files' sources: {MOD_NAME:?} is a plain file and fills a folder"
+        )
+    );
+
+    let mut unchecked = mod_table(url, &bytes);
+    unchecked[0].file = Some("mods/other.so".to_owned());
+    assert_eq!(
+        refused(unchecked),
+        "could not use the launch files' sources: no recipe checks mods/other.so by hash"
+    );
+
+    let mut neither = mod_table(url, &bytes);
+    neither[0].file = None;
+    assert_eq!(
+        refused(neither),
+        format!("could not use the launch files' sources: {MOD_NAME:?} has no entries")
+    );
+
+    let mut twice = mod_table(url, &bytes);
+    twice.extend(mod_table("http://127.0.0.1/again.so", &bytes));
+    twice[1].name = "again.so".to_owned();
+    assert_eq!(
+        refused(twice),
+        format!("could not use the launch files' sources: {MOD} is placed twice")
+    );
+}
+
+#[test]
+fn an_override_file_takes_a_plain_file() {
+    let scratch = Scratch::new("override-plain");
+    let file = scratch.0.join("sources.json");
+    let bytes = library();
+    fs::write(
+        &file,
+        format!(
+            r#"[{{"name":"{MOD_NAME}","url":"http://127.0.0.1:4567/mod.so","size":{},"sha256":"{}","file":"{MOD}"}}]"#,
+            bytes.len(),
+            hex(&bytes)
+        ),
+    )
+    .unwrap();
+    let sources = sources_from(Some(file.into()), true, mod_expected(&bytes)).unwrap();
+    assert_eq!(
+        sources.archives,
+        [(
+            mod_table("http://127.0.0.1:4567/mod.so", &bytes)[0].clone(),
+            mod_expected(&bytes)
+        )]
+    );
+}
+
+#[cfg(debug_assertions)]
+impl Scratch {
+    fn mod_placed(&self) -> PathBuf {
+        self.0.join(LAUNCH_FILES_DIR).join(MOD)
+    }
+}
+
+#[cfg(debug_assertions)]
+fn mod_server(bytes: &[u8], requests: usize) -> (mockito::ServerGuard, mockito::Mock, String) {
+    let mut server = Server::new();
+    let mock = server
+        .mock("GET", "/mod.so")
+        .with_body(bytes)
+        .expect(requests)
+        .create();
+    let url = format!("{}/mod.so", server.url());
+    (server, mock, url)
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn fetch_places_a_plain_file_and_deletes_the_download() {
+    let scratch = Scratch::new("plain");
+    let bytes = library();
+    let (_server, mock, url) = mod_server(&bytes, 1);
+    let sources = overridden(mod_table(&url, &bytes), &mod_expected(&bytes)).unwrap();
+
+    let outcome = run(&scratch.0, &sources);
+    outcome.result.unwrap();
+    mock.assert();
+    assert_eq!(fs::read(scratch.mod_placed()).unwrap(), bytes);
+    assert_eq!(
+        outcome.progress.last(),
+        Some(&(bytes.len() as u64, bytes.len() as u64))
+    );
+    assert_eq!(
+        scratch.listing(),
+        [
+            "downloads",
+            "downloads/.launch-files",
+            "launch-files",
+            "launch-files/mods",
+            "launch-files/mods/libmcpelauncher-updates.so",
+        ]
+    );
+
+    // In place now: the next run sends no request.
+    let (_again, none, url) = mod_server(&bytes, 0);
+    let sources = overridden(mod_table(&url, &bytes), &mod_expected(&bytes)).unwrap();
+    run(&scratch.0, &sources).result.unwrap();
+    none.assert();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_plain_file_of_another_build_replaces_the_old_one() {
+    let scratch = Scratch::new("plain-replace");
+    let bytes = library();
+    fs::create_dir_all(scratch.mod_placed().parent().unwrap()).unwrap();
+    fs::write(scratch.mod_placed(), b"S-11's build").unwrap();
+    let (_server, mock, url) = mod_server(&bytes, 1);
+    let sources = overridden(mod_table(&url, &bytes), &mod_expected(&bytes)).unwrap();
+
+    run(&scratch.0, &sources).result.unwrap();
+    mock.assert();
+    assert_eq!(fs::read(scratch.mod_placed()).unwrap(), bytes);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_plain_file_the_recipe_does_not_expect_places_nothing_and_keeps_the_old_one() {
+    let scratch = Scratch::new("plain-wrong");
+    let bytes = library();
+    fs::create_dir_all(scratch.mod_placed().parent().unwrap()).unwrap();
+    fs::write(scratch.mod_placed(), b"S-11's build").unwrap();
+    // The asset matches the table's hash, but the recipe expects another build.
+    let (_server, mock, url) = mod_server(&bytes, 1);
+    let sources = overridden(mod_table(&url, &bytes), &mod_expected(b"the release build")).unwrap();
+
+    let error = run(&scratch.0, &sources).result.unwrap_err();
+    mock.assert();
+    assert!(
+        matches!(
+            error,
+            FetchError::WrongBuild {
+                role: Role::CompatibilityMod,
+                file: MOD
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "a fetched launch file is not the expected build: compatibility mod (libmcpelauncher-updates.so)"
+    );
+    assert_no_url(&error);
+    assert_eq!(fs::read(scratch.mod_placed()).unwrap(), b"S-11's build");
+    assert_eq!(
+        scratch.listing(),
+        [
+            "downloads",
+            "downloads/.launch-files",
+            "launch-files",
+            "launch-files/mods",
+            "launch-files/mods/libmcpelauncher-updates.so",
+        ]
+    );
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_plain_file_with_the_wrong_asset_hash_places_nothing() {
+    let scratch = Scratch::new("plain-asset-hash");
+    let bytes = library();
+    let (_server, mock, url) = mod_server(&bytes, 1);
+    let mut table = mod_table(&url, &bytes);
+    table[0].sha256 = hex(b"another asset");
+    let sources = overridden(table, &mod_expected(&bytes)).unwrap();
+
+    let error = run(&scratch.0, &sources).result.unwrap_err();
+    mock.assert();
+    assert!(
+        matches!(
+            &error,
+            FetchError::Download {
+                error: DownloadError::HashMismatch,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert!(!scratch.mod_placed().exists());
+    assert!(!scratch.0.join(LAUNCH_FILES_DIR).exists());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_link_at_the_plain_files_path_or_temp_path_is_not_followed() {
+    let scratch = Scratch::new("plain-link");
+    let bytes = library();
+    let outside = scratch.0.join("outside");
+    fs::write(&outside, b"not bmac's to write").unwrap();
+    let mods = scratch.mod_placed().parent().unwrap().to_path_buf();
+    fs::create_dir_all(&mods).unwrap();
+    std::os::unix::fs::symlink(&outside, scratch.mod_placed()).unwrap();
+    std::os::unix::fs::symlink(&outside, mods.join(".libmcpelauncher-updates.so.fetch")).unwrap();
+    let (_server, mock, url) = mod_server(&bytes, 1);
+    let sources = overridden(mod_table(&url, &bytes), &mod_expected(&bytes)).unwrap();
+
+    run(&scratch.0, &sources).result.unwrap();
+    mock.assert();
+    assert_eq!(fs::read(&outside).unwrap(), b"not bmac's to write");
+    assert_eq!(fs::read(scratch.mod_placed()).unwrap(), bytes);
+    assert!(
+        !fs::symlink_metadata(scratch.mod_placed())
+            .unwrap()
+            .is_symlink()
     );
 }
 

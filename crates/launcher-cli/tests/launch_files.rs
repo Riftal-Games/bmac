@@ -1,6 +1,6 @@
 //! Runs `bmac launch-files fetch` against a mock server serving synthetic zips shaped like the PlayFab and
-//! `mvk-angle.zip` archives, with `BMAC_DATA_DIR` at a temp folder, `BMAC_LAUNCH_SOURCES` at a table pointing at the
-//! mock, and `BMAC_LAUNCH_HASHES` at the fixture files' hashes. No real PlayFab or graphics file is used.
+//! `mvk-angle.zip` archives and a plain file standing in for the compatibility mod, with `BMAC_DATA_DIR` at a temp folder, `BMAC_LAUNCH_SOURCES` at a table pointing at the
+//! mock, and `BMAC_LAUNCH_HASHES` at the fixture files' hashes. No real PlayFab, graphics or mod file is used.
 //!
 //! Debug builds only: a release binary ignores these overrides and would fetch the real archive.
 #![cfg(debug_assertions)]
@@ -246,4 +246,89 @@ fn fetch_places_the_graphics_folder_and_sends_no_request_once_it_is_valid() {
     assert!(again.status.success(), "{again:?}");
     assert_eq!(text(&again.stdout), "ready\n");
     mock.assert();
+}
+
+const MOD: &str = "mods/libmcpelauncher-updates.so";
+
+impl Setup {
+    /// A table with one plain file, the mod, served at `url`, and a hash file expecting `expected` of it.
+    fn write_mod_overrides(&self, url: &str, asset: &[u8], expected: &[u8]) {
+        let asset_copy = self.scratch.0.join("asset");
+        fs::write(&asset_copy, asset).unwrap();
+        let table = format!(
+            r#"[{{"name":"mod.so","url":"{url}","size":{},"sha256":"{}","file":"{MOD}"}}]"#,
+            asset.len(),
+            sha256(&asset_copy)
+        );
+        fs::write(self.scratch.0.join("sources.json"), table).unwrap();
+        let expected_copy = self.scratch.0.join("expected");
+        fs::write(&expected_copy, expected).unwrap();
+        fs::write(
+            self.scratch.0.join("hashes"),
+            format!("{}  launch-files/{MOD}\n", sha256(&expected_copy)),
+        )
+        .unwrap();
+    }
+
+    fn mod_placed(&self) -> PathBuf {
+        self.data().join(LAUNCH_FILES_DIR).join(MOD)
+    }
+}
+
+#[test]
+fn fetch_places_the_mod_as_a_plain_file_in_place_of_another_build() {
+    let setup = Setup::new("mod");
+    let library: Vec<u8> = (0..120_000u32).map(|i| (i % 227) as u8).collect();
+    fs::create_dir_all(setup.mod_placed().parent().unwrap()).unwrap();
+    fs::write(setup.mod_placed(), b"S-11's build").unwrap();
+    let mut server = Server::new();
+    let mock = server
+        .mock("GET", "/mod.so")
+        .with_body(&library)
+        .expect(1)
+        .create();
+    setup.write_mod_overrides(&format!("{}/mod.so", server.url()), &library, &library);
+
+    let output = setup.bmac();
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(stdout.lines().last(), Some("ready"), "{stdout}");
+    assert!(stdout.contains("mod.so: 100% of 0.1 MB"), "{stdout}");
+    assert_eq!(fs::read(setup.mod_placed()).unwrap(), library);
+    assert_eq!(
+        fs::read_dir(setup.data().join("downloads/.launch-files"))
+            .unwrap()
+            .count(),
+        0
+    );
+
+    let again = setup.bmac();
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(text(&again.stdout), "ready\n");
+    mock.assert();
+}
+
+#[test]
+fn a_mod_asset_the_recipe_does_not_expect_keeps_the_old_one_and_exits_1() {
+    let setup = Setup::new("mod-wrong");
+    let library: Vec<u8> = (0..120_000u32).map(|i| (i % 227) as u8).collect();
+    fs::create_dir_all(setup.mod_placed().parent().unwrap()).unwrap();
+    fs::write(setup.mod_placed(), b"S-11's build").unwrap();
+    let mut server = Server::new();
+    server.mock("GET", "/mod.so").with_body(&library).create();
+    setup.write_mod_overrides(
+        &format!("{}/mod.so", server.url()),
+        &library,
+        b"the release build",
+    );
+
+    let output = setup.bmac();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        text(&output.stderr),
+        "bmac: a fetched launch file is not the expected build: compatibility mod \
+         (libmcpelauncher-updates.so)\n"
+    );
+    assert!(!text(&output.stdout).contains("ready"));
+    assert_eq!(fs::read(setup.mod_placed()).unwrap(), b"S-11's build");
 }

@@ -1,8 +1,7 @@
 //! What each game version needs beyond the engine and its own folder, and how [`verify`] checks that those files
 //! are the builds the recipe was tested with.
 //!
-//! The expected sha256 of each fixed file is compiled in. The compatibility mod is built from source (ADR-015,
-//! section 2), so a rebuild gives another hash; it is checked only for being an arm64 ELF library.
+//! The expected size and sha256 of each file are compiled in.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -36,6 +35,11 @@ pub(super) const MOLTENVK_ICD_SHA256: &str =
 /// lacks exports 1.26.71.1 calls and crashes it without a clear error (ADR-011), hence a hash, not a presence check.
 pub(super) const PLAYFAB_SHA256: &str =
     "09265e74a9bff1b1b832a7c7f8338edc8951864ba4aa04e4b3fb5ba70e3c55ab";
+/// The `libmcpelauncher-updates.so` asset of Riftal-Games/mcpelauncher-updates release `bmac-1`:
+/// docs/upstream/compat-mod.md, "Release `bmac-1`". A rebuild from source gives the same bytes, so any other hash is
+/// another build, such as S-11's copy.
+pub(super) const COMPAT_MOD_SHA256: &str =
+    "e86e24c3118686da3c41cb2bfc9994ddfdb3076252d97274dd189ec3c3b3420b";
 /// 1.26.0.2's `lib/arm64-v8a/libmaesdk.so`: docs/upstream/latest-release-run.md, "Downloads".
 pub(super) const LIBMAESDK_1_26_0_2_SHA256: &str =
     "2f0c734b3596758303b5bc884c02cc85b659ac97a173470b4add83a757291c87";
@@ -46,20 +50,19 @@ pub(super) const LIBEGL_SIZE: u64 = 239_664;
 pub(super) const LIBGLESV2_SIZE: u64 = 15_264_800;
 pub(super) const LIBMOLTENVK_SIZE: u64 = 10_646_416;
 pub(super) const MOLTENVK_ICD_SIZE: u64 = 179;
+/// docs/upstream/compat-mod.md, "Release `bmac-1`".
+pub(super) const COMPAT_MOD_SIZE: u64 = 1_002_672;
 /// docs/decisions/ADR-015-launch-files-delivery.md, the table of files in use.
 pub(super) const PLAYFAB_SIZE: u64 = 37_265_208;
 /// docs/decisions/ADR-015-launch-files-delivery.md, the table of files in use.
 pub(super) const LIBMAESDK_1_26_0_2_SIZE: u64 = 6_621_376;
-
-/// `e_machine` for arm64 (EM_AARCH64).
-const EM_AARCH64: u16 = 183;
 
 /// What a launch file is for. Refusals name a file by its role and file name, never by its path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     /// The OpenGL ES stack, ANGLE on Vulkan over MoltenVK.
     Graphics,
-    /// Upstream's mcpelauncher-updates, built from source.
+    /// bmac's build of mcpelauncher-updates, from its Riftal-Games release.
     CompatibilityMod,
     /// Microsoft's PlayFab multiplayer library, which the mod preloads.
     PlayFab,
@@ -81,11 +84,7 @@ impl fmt::Display for Role {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Expect {
     /// `hex` is lowercase. `size`, when known, is compared before the file is read.
-    Sha256 {
-        hex: String,
-        size: Option<u64>,
-    },
-    Arm64Elf,
+    Sha256 { hex: String, size: Option<u64> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,7 +191,7 @@ pub(super) fn builtin() -> Vec<Recipe> {
             kept(
                 Role::CompatibilityMod,
                 "mods/libmcpelauncher-updates.so",
-                Expect::Arm64Elf,
+                sha(COMPAT_MOD_SHA256, COMPAT_MOD_SIZE),
             ),
             kept(
                 Role::PlayFab,
@@ -253,9 +252,7 @@ pub(super) fn with_hashes(mut recipes: Vec<Recipe>, text: &str) -> Result<Vec<Re
         }
         let mut found = false;
         for file in recipes.iter_mut().flat_map(|recipe| &mut recipe.files) {
-            if matches!(file.expect, Expect::Sha256 { .. })
-                && file.relative() == Path::new(relative)
-            {
+            if file.relative() == Path::new(relative) {
                 file.expect = Expect::Sha256 {
                     hex: hex.to_owned(),
                     size: None,
@@ -319,16 +316,12 @@ pub(super) fn verify(data_dir: &Path, recipe: &Recipe) -> Result<(), LaunchError
             file: file.name(),
             source,
         };
-        let expected = match &file.expect {
-            Expect::Sha256 { hex, size } => {
-                let size_matches = match size {
-                    Some(size) => fs::metadata(&path).map_err(unreadable)?.len() == *size,
-                    None => true,
-                };
-                size_matches && sha256_hex(&path).map_err(unreadable)? == *hex
-            }
-            Expect::Arm64Elf => is_arm64_elf(&path).map_err(unreadable)?,
+        let Expect::Sha256 { hex, size } = &file.expect;
+        let size_matches = match size {
+            Some(size) => fs::metadata(&path).map_err(unreadable)?.len() == *size,
+            None => true,
         };
+        let expected = size_matches && sha256_hex(&path).map_err(unreadable)? == *hex;
         if !expected {
             return Err(LaunchError::WrongBuild {
                 role: file.role,
@@ -354,22 +347,4 @@ pub(crate) fn sha256_hex(path: &Path) -> io::Result<String> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect())
-}
-
-/// A 64-bit little-endian ELF file for arm64: the identification bytes and `e_machine`.
-fn is_arm64_elf(path: &Path) -> io::Result<bool> {
-    let mut header = [0u8; 20];
-    let mut file = File::open(path)?;
-    let mut filled = 0;
-    while filled < header.len() {
-        match file.read(&mut header[filled..])? {
-            0 => return Ok(false),
-            read => filled += read,
-        }
-    }
-    let magic = header[..4] == *b"\x7fELF";
-    let class_64 = header[4] == 2;
-    let little_endian = header[5] == 1;
-    let machine = u16::from_le_bytes([header[18], header[19]]);
-    Ok(magic && class_64 && little_endian && machine == EM_AARCH64)
 }
