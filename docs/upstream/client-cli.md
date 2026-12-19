@@ -267,6 +267,23 @@ The bedrock-mc fork adds `MCPELAUNCHER_ANGLE_DIR` to override this (see its env 
 Not found in the repos read: the code that consumes `elg_lib` (it is not in [gw], [cli] or [bcli]), and any
 `mvk-angle` packaging step in [mb] at the commit read. S-1 must confirm both.
 
+## bmac's launch (T-055)
+
+`bmac launch <profile id>` (crates/launcher-core/src/launch) starts the helper bundle's executable with
+`-dg <data dir>/game-run/<version> -dd <data dir>/profile-data/<id> -dc <data dir>/game-cache/<id> -wt <profile name>
+-ww 1280 -wh 720 -m <data dir>/launch-files/mods`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` under `<data dir>/game-xdg/`,
+`DYLD_LIBRARY_PATH` and `ANGLE_DEFAULT_PLATFORM` removed, and the profile's data folder as working directory.
+`--dry-run` prints all of it.
+
+- **The mod through `-m`.** On 1.26.71.1 (2026-12-19) `-m <data dir>/launch-files/mods` loads the compatibility mod
+  with its `patches/` folder: the log shows `[ModLoader] Loading mods from <data dir>/launch-files/mods/`, the
+  linker loading `launch-files/mods/patches/libPlayFabMultiplayer.so` right after the mod, and
+  `[ModLoader] Loaded 1 mods`. No `mods` link in the profile's data folder is needed.
+- **Run folder.** The core's linker logs each library under its resolved path, so the libraries show as
+  `versions/1.26.71.1/...`, except `libmaesdk.so`, which shows as `versions/1.26.0.2/...`.
+- **Socket.** `file_handler` is created in `<data dir>/game-xdg/data/mcpelauncher/`, and
+  `~/Library/Application Support/mcpelauncher` and `~/Library/Caches/mcpelauncher` were not created by the run.
+
 ## Example launch (for S-1)
 
 A source build of either base, client run from the build tree (dev paths on, so the launcher data files are

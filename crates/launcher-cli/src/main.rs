@@ -16,6 +16,7 @@ use launcher_core::http::Http;
 use launcher_core::install::{self, Event};
 use launcher_core::installed;
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
+use launcher_core::launch::{self, Launch};
 use launcher_core::paths;
 use launcher_core::profiles::{self, Profile};
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
@@ -52,6 +53,16 @@ enum Command {
         /// ../Frameworks/mvk-angle, are found from its resolved path.
         #[arg(long)]
         client: PathBuf,
+    },
+    /// Start a profile's game on the pinned engine, in a window titled with the profile's name, and wait for it
+    /// to exit. The game's output goes to this terminal. Prints the game's pid on stderr once it starts.
+    Launch {
+        /// The profile's id, as "bmac profiles list" prints it.
+        profile: String,
+        /// Print the executable, arguments, environment and working directory instead, one tab-separated
+        /// "executable", "arg", "env", "unset" or "cwd" line each, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
@@ -183,7 +194,76 @@ fn main() -> ExitCode {
         Command::Google(command) => google(command),
         Command::Profiles(command) => profiles(command),
         Command::GameBundle { client } => game_bundle(&client),
+        Command::Launch { profile, dry_run } => launch_profile(&profile, dry_run),
     }
+}
+
+fn launch_profile(profile: &str, dry_run: bool) -> ExitCode {
+    let planned = || -> CliResult<Launch> {
+        Ok(launch::plan(
+            &paths::data_dir()?,
+            &launch::engine_dir()?,
+            profile,
+        )?)
+    };
+    let planned = match planned() {
+        Ok(planned) => planned,
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if dry_run {
+        return write_stdout(&dry_run_text(&planned));
+    }
+    let started = launch::prepare(&planned)
+        .map_err(|error| error.to_string())
+        .and_then(|()| {
+            planned
+                .command()
+                .spawn()
+                .map_err(|error| format!("could not start the game: {error}"))
+        });
+    let mut child = match started {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    eprintln!("bmac: game started, pid {}", child.id());
+    match child.wait() {
+        Ok(status) => match status.code() {
+            Some(0) => ExitCode::SUCCESS,
+            Some(code) => {
+                eprintln!("bmac: the game exited with code {code}");
+                ExitCode::from(u8::try_from(code).unwrap_or(1))
+            }
+            None => {
+                eprintln!("bmac: the game was ended by a signal");
+                ExitCode::FAILURE
+            }
+        },
+        Err(error) => {
+            eprintln!("bmac: could not wait for the game: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn dry_run_text(planned: &Launch) -> String {
+    let mut text = format!("executable\t{}\n", planned.executable().display());
+    for arg in planned.args() {
+        text.push_str(&format!("arg\t{}\n", arg.to_string_lossy()));
+    }
+    for (name, value) in planned.env() {
+        text.push_str(&format!("env\t{name}={}\n", value.display()));
+    }
+    for name in planned.env_removed() {
+        text.push_str(&format!("unset\t{name}\n"));
+    }
+    text.push_str(&format!("cwd\t{}\n", planned.working_dir().display()));
+    text
 }
 
 fn game_bundle(client: &Path) -> ExitCode {
@@ -572,6 +652,20 @@ mod tests {
             matches!(cli.command, Command::GameBundle { client } if client.as_os_str() == "bin/client")
         );
         assert!(Cli::try_parse_from(["bmac", "game-bundle"]).is_err());
+    }
+
+    #[test]
+    fn launch_takes_a_profile_and_an_optional_dry_run() {
+        let cli = Cli::try_parse_from(["bmac", "launch", "p2", "--dry-run"]).unwrap();
+        assert!(
+            matches!(cli.command, Command::Launch { profile, dry_run: true } if profile == "p2")
+        );
+        let cli = Cli::try_parse_from(["bmac", "launch", "p2"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Launch { dry_run: false, .. }
+        ));
+        assert!(Cli::try_parse_from(["bmac", "launch"]).is_err());
     }
 
     #[test]

@@ -1,0 +1,613 @@
+//! Starting a profile's game on the pinned engine.
+//!
+//! [`plan`] reads the profile, checks that the game version, its launch recipe, the engine build and the launch
+//! files are all there, and works out the executable, arguments, environment and working directory. It writes
+//! nothing, so `bmac launch --dry-run` can print it. [`prepare`] then lays out what the client needs on disk, and
+//! [`Launch::command`] is the process to start.
+//!
+//! The client is started through the helper bundle ([`gamebundle`]), so macOS shows it as "bmac". It gets:
+//!
+//! - `-dg`: a run folder, `<data dir>/game-run/<version>/`, rebuilt from links on each launch. The downloaded
+//!   version folder is never changed; where a recipe swaps one of the game's libraries, only the run folder's link
+//!   points elsewhere.
+//! - `-dd` and `-dc`: per-profile folders, as each profile has its own worlds (ADR-008). The data folder is also the
+//!   working directory, never a game folder, which the client would take as its data folder.
+//! - `XDG_DATA_HOME` and `XDG_CACHE_HOME` under bmac's data folder. Without them the client puts its `file_handler`
+//!   socket in upstream's `~/Library/Application Support/mcpelauncher` even with `-dd` (ADR-001).
+//!
+//! For game 1.26.10 and later the client looks for `../Frameworks/mvk-angle` beside its resolved path and sets the
+//! graphics variables itself, so [`prepare`] links that folder to `<data dir>/launch-files/mvk-angle`, and the
+//! launch removes `ANGLE_DEFAULT_PLATFORM` and every `DYLD_*` variable from the client's environment. Where the launch files come from is open
+//! (ADR-015); docs/manual/M1-launch-files.md fills them on a developer's Mac.
+
+#[cfg(test)]
+mod tests;
+
+use std::ffi::{OsStr, OsString};
+use std::fmt;
+use std::fs;
+use std::io;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::gamebundle::{self, GameBundleError};
+use crate::installed::{self, InstalledError};
+use crate::paths;
+use crate::profiles::{self, PROFILES_FILE, ProfileError};
+
+/// Debug builds only: replaces the engine cache folder, as `scripts/fetch-core.sh` honours it.
+pub const CORE_CACHE_ENV: &str = "BMAC_CORE_CACHE";
+
+/// The engine cache's location under the home folder; `scripts/fetch-core.sh` builds into it.
+pub const DEFAULT_CORE_CACHE: &str = "Library/Caches/bmac/core";
+
+/// Under one engine build's folder: written once the build finished.
+pub const BUILT_MARKER: &str = ".built";
+
+/// Under one engine build's folder: the client binary.
+pub const CLIENT: &str = "build/mcpelauncher-client/mcpelauncher-client";
+
+/// Under one engine build's folder: where the client looks for the graphics set for game 1.26.10 and later.
+pub const ANGLE_LINK: &str = "build/Frameworks/mvk-angle";
+
+/// The folder under the data folder that holds the files a launch needs beyond the engine and the game (ADR-015).
+pub const LAUNCH_FILES_DIR: &str = "launch-files";
+
+/// The launch files every recipe needs, relative to [`LAUNCH_FILES_DIR`].
+pub const REQUIRED_LAUNCH_FILES: [&str; 6] = [
+    "mvk-angle/libEGL.dylib",
+    "mvk-angle/libGLESv2.dylib",
+    "mvk-angle/libMoltenVK.dylib",
+    "mvk-angle/MoltenVK_icd.json",
+    "mods/libmcpelauncher-updates.so",
+    "mods/patches/libPlayFabMultiplayer.so",
+];
+
+/// The mod copies the libraries in this folder into the game folder for 1.26.0.x. The run folder holds links into
+/// the downloaded version, so a copy there would land in the version folder, which bmac never changes (S-15).
+pub const STRAY_PATCHES: &str = "mods/patches/v1.26.0.2";
+
+/// macOS keeps a Unix socket path in 104 bytes, the last one a NUL.
+pub const SOCKET_PATH_MAX: usize = 103;
+
+/// Folders under the data folder.
+const RUN_DIR: &str = "game-run";
+const PROFILE_DATA_DIR: &str = "profile-data";
+const GAME_CACHE_DIR: &str = "game-cache";
+const XDG_DATA: &str = "game-xdg/data";
+const XDG_CACHE: &str = "game-xdg/cache";
+
+/// The game library folder for arm64, the only ABI the client loads on this Mac.
+const ABI_DIR: &str = "lib/arm64-v8a";
+
+/// Every variable with this prefix is removed: the client is not a protected binary, so dyld would honour any of
+/// them, and a library path or inserted library left in the launcher's shell would change what the game loads.
+const DYLD_PREFIX: &str = "DYLD_";
+
+/// Removed besides the `DYLD_*` variables, which older launch recipes set. The client sets it itself.
+const ANGLE_PLATFORM: &str = "ANGLE_DEFAULT_PLATFORM";
+
+const WINDOW_WIDTH: &str = "1280";
+const WINDOW_HEIGHT: &str = "720";
+
+const ALLOW_OVERRIDE: bool = cfg!(debug_assertions);
+
+const CORE_LOCK: &str = include_str!("../../../../core.lock");
+
+/// How one game version starts beyond the common arguments.
+struct Recipe {
+    version: &'static str,
+    /// Libraries in the run folder's `lib/arm64-v8a/` that link to another installed version's copy:
+    /// (file name, version to take it from).
+    substitutes: &'static [(&'static str, &'static str)],
+}
+
+/// 1.26.71.1's own `libmaesdk.so` leaves imports for PairIP to fill, so it cannot load under the core; 1.26.0.2's
+/// declares them all (ADR-013 decision 1).
+const RECIPES: &[Recipe] = &[Recipe {
+    version: "1.26.71.1",
+    substitutes: &[("libmaesdk.so", "1.26.0.2")],
+}];
+
+/// The engine commit `core.lock` pins, read at compile time.
+pub fn core_commit() -> &'static str {
+    CORE_LOCK
+        .lines()
+        .find_map(|line| line.strip_prefix("commit="))
+        .map(str::trim)
+        .unwrap_or("")
+}
+
+/// `$BMAC_CORE_CACHE` when set in a debug build, else `~/Library/Caches/bmac/core`.
+pub fn core_cache_dir() -> Result<PathBuf, LaunchError> {
+    core_cache_from(
+        std::env::var_os(CORE_CACHE_ENV),
+        std::env::var_os("HOME"),
+        ALLOW_OVERRIDE,
+    )
+}
+
+fn core_cache_from(
+    override_dir: Option<OsString>,
+    home: Option<OsString>,
+    allow_override: bool,
+) -> Result<PathBuf, LaunchError> {
+    if let Some(dir) = override_dir.filter(|dir| allow_override && !dir.is_empty()) {
+        let dir = PathBuf::from(dir);
+        if !dir.is_absolute() {
+            return Err(LaunchError::RelativeCoreCache);
+        }
+        return Ok(dir);
+    }
+    home.filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+        .map(|home| home.join(DEFAULT_CORE_CACHE))
+        .ok_or(LaunchError::NoHome)
+}
+
+/// The folder of the pinned engine build: `<core cache>/<commit>`.
+pub fn engine_dir() -> Result<PathBuf, LaunchError> {
+    Ok(core_cache_dir()?.join(core_commit()))
+}
+
+/// Everything a launch needs, worked out by [`plan`] without writing anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    data_dir: PathBuf,
+    client: PathBuf,
+    executable: PathBuf,
+    args: Vec<OsString>,
+    env: Vec<(&'static str, PathBuf)>,
+    working_dir: PathBuf,
+    folders: Vec<PathBuf>,
+    version_folder: PathBuf,
+    run_folder: PathBuf,
+    substitutes: Vec<(String, PathBuf)>,
+    angle_link: PathBuf,
+    angle_target: PathBuf,
+}
+
+impl Launch {
+    /// The helper bundle's executable, which links to the engine's client.
+    pub fn executable(&self) -> &Path {
+        &self.executable
+    }
+
+    pub fn args(&self) -> &[OsString] {
+        &self.args
+    }
+
+    /// The variables the launch sets, on top of the launcher's own environment.
+    pub fn env(&self) -> &[(&'static str, PathBuf)] {
+        &self.env
+    }
+
+    /// The variables the launch removes from the launcher's environment, as patterns: `DYLD_*` stands for every
+    /// variable with that prefix.
+    pub fn env_removed(&self) -> [String; 2] {
+        [format!("{DYLD_PREFIX}*"), ANGLE_PLATFORM.to_owned()]
+    }
+
+    pub fn working_dir(&self) -> &Path {
+        &self.working_dir
+    }
+
+    /// The process to start once [`prepare`] has run. Its output goes where the launcher's goes.
+    pub fn command(&self) -> Command {
+        self.command_from(std::env::vars_os().map(|(name, _)| name))
+    }
+
+    /// [`Launch::command`] for a launcher whose environment holds the variables `inherited`.
+    fn command_from(&self, inherited: impl IntoIterator<Item = OsString>) -> Command {
+        let mut command = Command::new(&self.executable);
+        command.args(&self.args).current_dir(&self.working_dir);
+        for name in inherited {
+            if name.as_encoded_bytes().starts_with(DYLD_PREFIX.as_bytes()) {
+                command.env_remove(name);
+            }
+        }
+        command.env_remove(ANGLE_PLATFORM);
+        for (name, value) in &self.env {
+            command.env(name, value);
+        }
+        command
+    }
+}
+
+/// Works out how to start the profile `profile_id` on the engine build in `engine_dir`, refusing with what is
+/// missing. Reads only; a data folder without a profiles file is not given one.
+pub fn plan(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Launch, LaunchError> {
+    let unknown = || LaunchError::UnknownProfile {
+        id: profile_id.to_owned(),
+    };
+    if fs::symlink_metadata(data_dir.join(PROFILES_FILE)).is_err() {
+        return Err(unknown());
+    }
+    let profile = profiles::list(data_dir)?
+        .into_iter()
+        .find(|profile| profile.id() == profile_id)
+        .ok_or_else(unknown)?;
+    let version = profile
+        .version()
+        .ok_or_else(|| LaunchError::NoVersion {
+            name: profile.name().to_owned(),
+        })?
+        .to_owned();
+    let installed = installed::list(data_dir)?;
+    if !installed.iter().any(|v| v.name() == version) {
+        return Err(LaunchError::NotInstalled { version });
+    }
+    let recipe = RECIPES
+        .iter()
+        .find(|recipe| recipe.version == version)
+        .ok_or_else(|| LaunchError::NoRecipe {
+            version: version.clone(),
+        })?;
+
+    let client = engine_dir.join(CLIENT);
+    let built = engine_dir.join(BUILT_MARKER).is_file() && client.is_file();
+    if !built {
+        return Err(LaunchError::EngineNotBuilt {
+            commit: engine_commit_name(engine_dir),
+        });
+    }
+    // gamebundle::ensure refuses the same client, but only after the profile's folders exist; checking here lets
+    // --dry-run report it and keeps a refused launch from writing anything.
+    let helper = fs::canonicalize(&client)
+        .unwrap_or_else(|_| client.clone())
+        .with_file_name(gamebundle::SIGN_IN_HELPER);
+    if !is_executable_file(&helper) {
+        return Err(LaunchError::SignInHelperMissing {
+            commit: engine_commit_name(engine_dir),
+        });
+    }
+
+    let launch_files = data_dir.join(LAUNCH_FILES_DIR);
+    let missing = |path: &Path| LaunchError::MissingFile {
+        relative: path.strip_prefix(data_dir).unwrap_or(path).to_path_buf(),
+    };
+    for file in REQUIRED_LAUNCH_FILES {
+        let path = launch_files.join(file);
+        if !path.is_file() {
+            return Err(missing(&path));
+        }
+    }
+    let mut substitutes = Vec::new();
+    for (file, from) in recipe.substitutes {
+        let path = paths::versions_dir(data_dir)
+            .join(from)
+            .join(ABI_DIR)
+            .join(file);
+        if !path.is_file() {
+            return Err(missing(&path));
+        }
+        substitutes.push(((*file).to_owned(), path));
+    }
+    if fs::symlink_metadata(launch_files.join(STRAY_PATCHES)).is_ok() {
+        return Err(LaunchError::StrayPatches);
+    }
+
+    let xdg_data = data_dir.join(XDG_DATA);
+    let socket = socket_path(data_dir);
+    if socket.as_os_str().len() > SOCKET_PATH_MAX {
+        return Err(LaunchError::SocketPathTooLong {
+            bytes: socket.as_os_str().len(),
+        });
+    }
+
+    let run_folder = data_dir.join(RUN_DIR).join(&version);
+    let profile_data = data_dir.join(PROFILE_DATA_DIR).join(profile.id());
+    let game_cache = data_dir.join(GAME_CACHE_DIR).join(profile.id());
+    let xdg_cache = data_dir.join(XDG_CACHE);
+    let mods = launch_files.join("mods");
+    let mut args: Vec<OsString> = Vec::new();
+    let mut arg = |flag: &str, value: &OsStr| {
+        args.push(flag.into());
+        args.push(value.to_owned());
+    };
+    arg("-dg", run_folder.as_os_str());
+    arg("-dd", profile_data.as_os_str());
+    arg("-dc", game_cache.as_os_str());
+    arg("-wt", OsStr::new(profile.name()));
+    arg("-ww", OsStr::new(WINDOW_WIDTH));
+    arg("-wh", OsStr::new(WINDOW_HEIGHT));
+    arg("-m", mods.as_os_str());
+
+    let app = gamebundle::bundle_dir(data_dir);
+    Ok(Launch {
+        data_dir: data_dir.to_path_buf(),
+        executable: gamebundle::Part::Executable.path(&app),
+        client,
+        args,
+        env: vec![
+            ("XDG_DATA_HOME", xdg_data.clone()),
+            ("XDG_CACHE_HOME", xdg_cache.clone()),
+        ],
+        working_dir: profile_data.clone(),
+        folders: vec![profile_data, game_cache, xdg_data, xdg_cache],
+        version_folder: paths::versions_dir(data_dir).join(&version),
+        run_folder,
+        substitutes,
+        angle_link: engine_dir.join(ANGLE_LINK),
+        angle_target: launch_files.join("mvk-angle"),
+    })
+}
+
+/// Where the client creates its `file_handler` socket under the launch's `XDG_DATA_HOME`.
+pub fn socket_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(XDG_DATA).join("mcpelauncher/file_handler")
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+fn engine_commit_name(engine_dir: &Path) -> String {
+    engine_dir
+        .file_name()
+        .map(|name| name.to_string_lossy().chars().take(7).collect())
+        .unwrap_or_default()
+}
+
+/// Lays out what the client needs: the profile's folders, the run folder, the graphics link beside the engine and
+/// the helper bundle.
+pub fn prepare(launch: &Launch) -> Result<(), LaunchError> {
+    for folder in &launch.folders {
+        fs::create_dir_all(folder).map_err(|source| write_error(folder, source))?;
+    }
+    build_run_folder(launch)?;
+    link_angle(&launch.angle_link, &launch.angle_target)?;
+    let bundle = gamebundle::ensure(&launch.data_dir, &launch.client, gamebundle::ICON)?;
+    debug_assert_eq!(bundle.executable(), launch.executable);
+    Ok(())
+}
+
+fn write_error(path: &Path, source: io::Error) -> LaunchError {
+    LaunchError::Write {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn tmp_sibling(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    path.with_file_name(format!(
+        ".{name}.tmp-{}-{}",
+        std::process::id(),
+        TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+/// Builds the run folder under a temporary name, then puts it in place of the old one, so a stale entry from an
+/// earlier layout never survives.
+fn build_run_folder(launch: &Launch) -> Result<(), LaunchError> {
+    let run = &launch.run_folder;
+    let tmp = tmp_sibling(run);
+    let built = fill_run_folder(&tmp, &launch.version_folder, &launch.substitutes);
+    let placed = built.and_then(|()| {
+        match fs::symlink_metadata(run) {
+            Ok(meta) if meta.is_dir() => fs::remove_dir_all(run)?,
+            Ok(_) => fs::remove_file(run)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        fs::rename(&tmp, run)
+    });
+    placed.map_err(|source| {
+        let _ = fs::remove_dir_all(&tmp);
+        write_error(run, source)
+    })
+}
+
+/// Every entry of the version folder as a link, except `lib/` and `lib/arm64-v8a/`, which are real folders so
+/// that a substitute can stand in for one library.
+fn fill_run_folder(
+    run: &Path,
+    version: &Path,
+    substitutes: &[(String, PathBuf)],
+) -> io::Result<()> {
+    if fs::symlink_metadata(run).is_ok() {
+        fs::remove_dir_all(run)?;
+    }
+    fs::create_dir_all(run.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let abi = Path::new(ABI_DIR);
+    let lib = abi.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    link_entries(version, run, &[lib])?;
+    link_entries(&version.join(lib), &run.join(lib), &[abi])?;
+    link_entries(&version.join(abi), &run.join(abi), &[])?;
+    for (file, target) in substitutes {
+        let link = run.join(abi).join(file);
+        if fs::symlink_metadata(&link).is_ok() {
+            fs::remove_file(&link)?;
+        }
+        symlink(target, link)?;
+    }
+    Ok(())
+}
+
+/// Creates `to` and links each entry of `from` into it, skipping the entries named in `real`, which become
+/// real folders for the caller to fill. `real` holds paths relative to the version folder.
+fn link_entries(from: &Path, to: &Path, real: &[&Path]) -> io::Result<()> {
+    fs::create_dir(to)?;
+    for entry in fs::read_dir(from)? {
+        let name = entry?.file_name();
+        let is_real = real.iter().any(|path| path.file_name() == Some(&name));
+        if !is_real {
+            symlink(from.join(&name), to.join(&name))?;
+        }
+    }
+    Ok(())
+}
+
+/// Links `link` to `target` unless a real folder is already there. A link to anywhere else is replaced.
+fn link_angle(link: &Path, target: &Path) -> Result<(), LaunchError> {
+    match fs::symlink_metadata(link) {
+        Ok(meta) if meta.is_symlink() => {
+            if fs::read_link(link).ok().as_deref() == Some(target) {
+                return Ok(());
+            }
+        }
+        Ok(meta) if meta.is_dir() => return Ok(()),
+        Ok(_) => return Err(LaunchError::AngleNotAFolder(link.to_path_buf())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(source) => return Err(write_error(link, source)),
+    }
+    let tmp = tmp_sibling(link);
+    let linked = link
+        .parent()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))
+        .and_then(fs::create_dir_all)
+        .and_then(|()| symlink(target, &tmp))
+        .and_then(|()| fs::rename(&tmp, link));
+    linked.map_err(|source| {
+        let _ = fs::remove_file(&tmp);
+        write_error(link, source)
+    })
+}
+
+#[derive(Debug)]
+pub enum LaunchError {
+    RelativeCoreCache,
+    NoHome,
+    UnknownProfile {
+        id: String,
+    },
+    Profiles(ProfileError),
+    NoVersion {
+        name: String,
+    },
+    Versions(InstalledError),
+    NotInstalled {
+        version: String,
+    },
+    NoRecipe {
+        version: String,
+    },
+    EngineNotBuilt {
+        commit: String,
+    },
+    /// The engine build has no sign-in window beside its client.
+    SignInHelperMissing {
+        commit: String,
+    },
+    /// A file the launch needs; the path is relative to the data folder.
+    MissingFile {
+        relative: PathBuf,
+    },
+    StrayPatches,
+    SocketPathTooLong {
+        bytes: usize,
+    },
+    AngleNotAFolder(PathBuf),
+    Bundle(GameBundleError),
+    Write {
+        path: PathBuf,
+        source: io::Error,
+    },
+}
+
+impl From<ProfileError> for LaunchError {
+    fn from(error: ProfileError) -> Self {
+        Self::Profiles(error)
+    }
+}
+
+impl From<InstalledError> for LaunchError {
+    fn from(error: InstalledError) -> Self {
+        Self::Versions(error)
+    }
+}
+
+impl From<GameBundleError> for LaunchError {
+    fn from(error: GameBundleError) -> Self {
+        Self::Bundle(error)
+    }
+}
+
+impl fmt::Display for LaunchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RelativeCoreCache => write!(f, "{CORE_CACHE_ENV} must be an absolute path"),
+            Self::NoHome => {
+                f.write_str("HOME is not an absolute path, so bmac cannot find the engine")
+            }
+            Self::UnknownProfile { id } => write!(
+                f,
+                "no profile has the id {id:?}; \"bmac profiles list\" lists them"
+            ),
+            Self::Profiles(error) => write!(f, "{error}"),
+            Self::NoVersion { name } => write!(
+                f,
+                "the profile {name:?} has no game version; set one with \"bmac profiles set-version\""
+            ),
+            Self::Versions(error) => write!(f, "{error}"),
+            Self::NotInstalled { version } => write!(
+                f,
+                "{version} is not installed; \"bmac versions download {version}\" installs it"
+            ),
+            Self::NoRecipe { version } => write!(
+                f,
+                "bmac has no launch recipe for {version}; it starts {}",
+                RECIPES
+                    .iter()
+                    .map(|recipe| recipe.version)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::EngineNotBuilt { commit } => write!(
+                f,
+                "the engine at commit {commit} is not built; run \"just core\" (scripts/fetch-core.sh)"
+            ),
+            Self::SignInHelperMissing { commit } => write!(
+                f,
+                "the engine at commit {commit} has no sign-in window ({}) beside its client; run \"just core\" \
+                 (scripts/fetch-core.sh)",
+                gamebundle::SIGN_IN_HELPER
+            ),
+            Self::MissingFile { relative } => write!(
+                f,
+                "{} is missing from the data folder; see docs/manual/M1-launch-files.md",
+                relative.display()
+            ),
+            Self::StrayPatches => write!(
+                f,
+                "{LAUNCH_FILES_DIR}/{STRAY_PATCHES} exists, and the mod would copy it into the game folder; \
+                 remove it"
+            ),
+            Self::SocketPathTooLong { bytes } => write!(
+                f,
+                "the data folder's path is too long: the game's socket path would be {bytes} bytes, and macOS \
+                 allows {SOCKET_PATH_MAX}"
+            ),
+            Self::AngleNotAFolder(path) => write!(
+                f,
+                "{} is not a folder or a link; the game looks for its graphics libraries there",
+                path.display()
+            ),
+            Self::Bundle(error) => write!(f, "{error}"),
+            Self::Write { path, source } => {
+                write!(f, "could not write {}: {source}", path.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for LaunchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Profiles(error) => Some(error),
+            Self::Versions(error) => Some(error),
+            Self::Bundle(error) => Some(error),
+            Self::Write { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}

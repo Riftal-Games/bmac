@@ -80,8 +80,13 @@ the install:
     mcpelauncher-client/
       mcpelauncher-client         the client
       mcpelauncher-webview        bmac's sign-in window, from crates/signin-window
-    Frameworks/mvk-angle/         looked for by the client for game 1.26.10+; not fetched by the script (ADR-001)
+    Frameworks/mvk-angle          looked for by the client for game 1.26.10+; not fetched by the script (ADR-001)
 ```
+
+`bmac launch` makes `build/Frameworks/mvk-angle` a link to `<data dir>/launch-files/mvk-angle` when nothing is
+there, and points it there again when it is a link to another folder. A real folder there is left as it is. The
+client resolves its own path before it looks for `../Frameworks/mvk-angle`, so the link works through the helper
+bundle too.
 
 The engine is built once per commit. The sign-in window is built from the launcher workspace on every run, also on
 a cache hit, and copied in only when it differs (xbox-sign-in.md, "bmac's helper"). `bmac game-bundle --client

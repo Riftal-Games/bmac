@@ -10,6 +10,7 @@ pub mod http;
 pub mod install;
 pub mod installed;
 pub mod keychain;
+pub mod launch;
 pub mod paths;
 pub mod profiles;
 pub mod versiondb;
