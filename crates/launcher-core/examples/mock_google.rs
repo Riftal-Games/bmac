@@ -2,6 +2,9 @@
 //! `e2e/specs/google-download.e2e.ts`: the version list, a fake Google sign-in page, auth, check-in, Play's setup,
 //! terms and delivery, and two synthetic APKs from `apk::fixture`. No game file and no real token.
 //!
+//! The version list holds the newest version, which has a launch recipe and so is listed and offered, and an older
+//! one without a recipe, which bmac hides.
+//!
 //! Listens on 127.0.0.1 only, on a free port, and prints `http://localhost:<port>` as its first line. Logs every
 //! request to stderr as `<method> <path>`, without the query. A request meant for another host (a `CONNECT`, an
 //! absolute URL or another `Host`) is answered 403 and kept as foreign, logged by its host only.
@@ -28,7 +31,7 @@ use launcher_core::google::proto::play::{
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-const NEWEST: (&str, u32) = ("1.21.72.01", 972107201);
+const NEWEST: (&str, u32) = ("1.26.71.1", 972607101);
 const OLDER: (&str, u32) = ("1.21.60.10", 972106010);
 const EMAIL: &str = "player@example.test";
 const TERMS: &str = "Fake Google Play terms for bmac's E2E test.\n\nNothing here is Google's text.";
@@ -358,6 +361,26 @@ mod tests {
             ]
         );
         assert!(state.requests.is_empty());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn default_list_offers_the_newest_version_and_hides_the_older_one() {
+        use launcher_core::compat::{self, Selection};
+        use launcher_core::endpoints::Endpoints;
+        use launcher_core::http::Http;
+        use launcher_core::versiondb;
+
+        let mock = start().unwrap();
+        let endpoints = Endpoints {
+            versiondb: format!("{}/versiondb", mock.origin),
+        };
+        let versions = versiondb::fetch_remote(&Http::new(), &endpoints).unwrap();
+        assert_eq!(versions.len(), 2);
+        let listed = compat::select(versions, Selection::ReleasesForThisMac);
+        let names: Vec<&str> = listed.iter().map(|version| version.name()).collect();
+        assert_eq!(names, [NEWEST.0]);
+        assert!(!compat::runs_on_this_mac(OLDER.0));
     }
 
     /// The flow the E2E spec drives, through launcher-core alone. Plain http to the mock works in debug builds only.

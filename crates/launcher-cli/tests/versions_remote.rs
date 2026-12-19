@@ -27,24 +27,17 @@ fn stdout(output: &Output) -> String {
 }
 
 #[test]
-fn versions_remote_prints_only_releases_that_run_on_this_mac_newest_first() {
+fn versions_remote_prints_only_releases_bmac_can_launch() {
     let mut server = mockito::Server::new();
     let mock = server.mock("GET", LIST_PATH).with_body(LIST).create();
     let output = bmac(&server, &["versions", "remote"]);
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        stdout(&output),
-        concat!(
-            "1.26.71.1\t972607101\trelease\tin-range\n",
-            "1.21.72.01\t972107201\trelease\tin-range\n",
-            "1.21.70.03\t972107003\trelease\tin-range\n",
-        )
-    );
+    assert_eq!(stdout(&output), "1.26.71.1\t972607101\trelease\tin-range\n");
     mock.assert();
 }
 
 #[test]
-fn versions_remote_all_marks_betas_and_versions_outside_the_range() {
+fn versions_remote_all_marks_betas_and_versions_bmac_cannot_launch() {
     let mut server = mockito::Server::new();
     server.mock("GET", LIST_PATH).with_body(LIST).create();
     let output = bmac(&server, &["versions", "remote", "--all"]);
@@ -56,16 +49,16 @@ fn versions_remote_all_marks_betas_and_versions_outside_the_range() {
             "1.26.0.2\t972600002\trelease\tout-of-range\n",
             "1.21.80.20\t972108020\tbeta\tout-of-range\n",
             "1.21.80.3\t972108003\trelease\tout-of-range\n",
-            "1.21.72.01\t972107201\trelease\tin-range\n",
-            "1.21.70.20\t972107020\tbeta\tin-range\n",
-            "1.21.70.03\t972107003\trelease\tin-range\n",
+            "1.21.72.01\t972107201\trelease\tout-of-range\n",
+            "1.21.70.20\t972107020\tbeta\tout-of-range\n",
+            "1.21.70.03\t972107003\trelease\tout-of-range\n",
             "1.19.63.01\t971906301\trelease\tout-of-range\n",
         )
     );
 }
 
 #[test]
-fn versions_remote_json_prints_releases_that_run_on_this_mac() {
+fn versions_remote_json_prints_releases_bmac_can_launch() {
     let mut server = mockito::Server::new();
     server.mock("GET", LIST_PATH).with_body(LIST).create();
     let output = bmac(&server, &["versions", "remote", "--json"]);
@@ -75,8 +68,6 @@ fn versions_remote_json_prints_releases_that_run_on_this_mac() {
         printed,
         serde_json::json!([
             { "name": "1.26.71.1", "code": 972607101, "beta": false, "runs_on_this_mac": true },
-            { "name": "1.21.72.01", "code": 972107201, "beta": false, "runs_on_this_mac": true },
-            { "name": "1.21.70.03", "code": 972107003, "beta": false, "runs_on_this_mac": true },
         ])
     );
 }
@@ -95,20 +86,22 @@ fn versions_remote_json_all_prints_every_version_with_runs_on_this_mac() {
             { "name": "1.26.0.2", "code": 972600002, "beta": false, "runs_on_this_mac": false },
             { "name": "1.21.80.20", "code": 972108020, "beta": true, "runs_on_this_mac": false },
             { "name": "1.21.80.3", "code": 972108003, "beta": false, "runs_on_this_mac": false },
-            { "name": "1.21.72.01", "code": 972107201, "beta": false, "runs_on_this_mac": true },
-            { "name": "1.21.70.20", "code": 972107020, "beta": true, "runs_on_this_mac": true },
-            { "name": "1.21.70.03", "code": 972107003, "beta": false, "runs_on_this_mac": true },
+            { "name": "1.21.72.01", "code": 972107201, "beta": false, "runs_on_this_mac": false },
+            { "name": "1.21.70.20", "code": 972107020, "beta": true, "runs_on_this_mac": false },
+            { "name": "1.21.70.03", "code": 972107003, "beta": false, "runs_on_this_mac": false },
             { "name": "1.19.63.01", "code": 971906301, "beta": false, "runs_on_this_mac": false },
         ])
     );
 }
 
 #[test]
-fn versions_remote_with_no_release_for_this_mac_prints_nothing_and_points_to_all() {
+fn versions_remote_with_no_release_bmac_can_launch_prints_nothing_and_points_to_all() {
     let mut server = mockito::Server::new();
     server
         .mock("GET", LIST_PATH)
-        .with_body(r#"[[972107020,"1.21.70.20",1],[972108003,"1.21.80.3",0]]"#)
+        .with_body(
+            r#"[[972107201,"1.21.72.01",0],[972107020,"1.21.70.20",1],[972108003,"1.21.80.3",0]]"#,
+        )
         .create();
     let output = bmac(&server, &["versions", "remote"]);
     assert!(output.status.success(), "{output:?}");
@@ -169,6 +162,19 @@ fn versions_remote_fails_on_name_with_terminal_escape_without_printing_it() {
         assert!(stderr.contains("entry 1"), "{stderr}");
         assert!(!stderr.contains("pwned"), "{stderr}");
     }
+}
+
+#[test]
+fn versions_remote_help_says_the_flag_means_bmac_can_launch_it() {
+    let output = Command::new(env!("CARGO_BIN_EXE_bmac"))
+        .args(["versions", "remote", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let help = stdout(&output);
+    assert!(help.contains("bmac can launch it"), "{help}");
+    assert!(!help.contains("supported range"), "{help}");
+    assert!(!help.contains("upstream supports"), "{help}");
 }
 
 #[test]

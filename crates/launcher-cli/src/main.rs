@@ -151,13 +151,14 @@ enum ApkCommand {
 #[derive(Subcommand)]
 enum VersionsCommand {
     /// List the game versions in upstream's arm64 versiondb, newest first: name, version code, beta or
-    /// release, and in-range or out-of-range for the game versions upstream supports on macOS arm64.
-    /// Without --all, only releases in that range.
+    /// release, and in-range when bmac can launch it (it has a launch recipe) or out-of-range when not.
+    /// Without --all, only releases bmac can launch.
     Remote {
-        /// Print a JSON array of {"name", "code", "beta", "runs_on_this_mac"} objects instead of lines.
+        /// Print a JSON array of {"name", "code", "beta", "runs_on_this_mac"} objects instead of lines;
+        /// "runs_on_this_mac" is true when bmac can launch it.
         #[arg(long)]
         json: bool,
-        /// List betas and versions outside the supported range too.
+        /// List betas and versions bmac cannot launch too.
         #[arg(long)]
         all: bool,
     },
@@ -567,7 +568,7 @@ fn versions_remote(json: bool, selection: Selection) -> ExitCode {
         }
     };
     if versions.is_empty() && selection == Selection::ReleasesForThisMac {
-        eprintln!("bmac: no release in the list runs on this Mac; --all lists every version");
+        eprintln!("bmac: no release in the list is one bmac can launch; --all lists every version");
     }
     let text = if json {
         match serde_json::to_string(&versions) {

@@ -76,8 +76,9 @@ impl RemoteVersion {
         self.beta
     }
 
-    /// Whether the name is inside the range upstream supports on macOS arm64 ([`compat::MACOS_ARM64`]).
-    /// Says nothing about betas, which also need the account to be in the Play beta programme.
+    /// Whether bmac can launch it: the launch module has a recipe for this exact name
+    /// ([`compat::runs_on_this_mac`]). Says nothing about betas, which also need the account to be in the Play
+    /// beta programme.
     pub fn runs_on_this_mac(&self) -> bool {
         self.runs_on_this_mac
     }

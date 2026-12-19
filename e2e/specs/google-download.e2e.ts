@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { browser, $, expect } from "@wdio/globals";
+import { browser, $, $$, expect } from "@wdio/globals";
 import { keychainStamp, keychainState, UNREADABLE } from "../keychain";
 
 // Set by wdio.conf.ts, which starts the mock (crates/launcher-core/examples/mock_google.rs) and the data folder.
@@ -76,9 +76,9 @@ describe("Google sign-in, terms and download against the local mock", () => {
   });
 
   // Radix opens the list on pointerdown, as with the account menu. If a WebDriver click doesn't open it, Enter on the
-  // focused trigger must.
-  it("opens the version picker with the versions to download", async () => {
-    const { newest } = await mockState();
+  // focused trigger must. The mock also lists an older version without a launch recipe, which bmac hides.
+  it("opens the version picker with only the versions bmac can launch", async () => {
+    const { newest, older } = await mockState();
     const list = $('[role="listbox"]');
     await versionTrigger().click();
     if (!(await list.isDisplayed())) {
@@ -89,6 +89,7 @@ describe("Google sign-in, terms and download against the local mock", () => {
     // The remote list may still be loading when the picker opens.
     await expect(list).toHaveText(expect.stringContaining(newest), { wait: 20_000 });
     await expect(list).toHaveText(expect.stringContaining("Available"));
+    await expect(list).not.toHaveText(expect.stringContaining(older));
     // The list fades in; waiting for it to settle keeps the screenshot from catching it half drawn.
     await browser.waitUntil(() =>
       browser.execute(() => {
@@ -107,11 +108,15 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await browser.waitUntil(() => browser.execute(() => document.getAnimations().length === 0));
   });
 
-  it("opens Get the game from the sidebar", async () => {
+  it("opens Get the game from the sidebar, listing only the version bmac can launch", async () => {
+    const { newest } = await mockState();
     const getTheGame = $('nav[aria-label="Library"]').$("button=Get the game");
     await getTheGame.click();
     await expect(getTheGame).toHaveAttribute("aria-current", "page");
     await expect($("main").$("h1=Get the game")).toBeDisplayed();
+    await $(`button[aria-label="Download ${newest}"]`).waitForExist({ timeout: 20_000 });
+    const listed = await $$('[data-testid="version-name"]').map((name) => name.getText());
+    expect(listed).toEqual([newest]);
     await settled("main h1");
   });
 
@@ -182,35 +187,11 @@ describe("Google sign-in, terms and download against the local mock", () => {
     expect((await mockState()).accept_tos).toBe(1);
   });
 
-  it("downloads the newest listed version and shows its folder", async () => {
-    const { newest } = await mockState();
-    const download = $(`button[aria-label="Download ${newest}"]`);
-    await download.waitForEnabled({ timeout: 30_000 });
-    // The list is newest first, so the first Download button is the newest version's.
-    await expect($('button[aria-label^="Download "]')).toHaveAttribute("aria-label", `Download ${newest}`);
-
-    await download.click();
-    const folder = path.join(dataDir, "versions", newest);
-    await expect($("[data-panel] code")).toHaveText(folder, { wait: 60_000 });
-    expect(existsSync(path.join(folder, "lib/arm64-v8a/libminecraftpe.so"))).toBe(true);
-  });
-
-  // Writes to the system clipboard, so it runs only when asked for.
-  it("copies the path to the clipboard (BMAC_CHECK_CLIPBOARD=1)", async function () {
-    if (process.env.BMAC_CHECK_CLIPBOARD !== "1") this.skip();
-    const { newest } = await mockState();
-    await $("button*=Copy path").click();
-    const announcer = $('[data-testid="download-announcer"]');
-    await browser.waitUntil(async () => /cop/i.test(String(await announcer.getProperty("textContent"))));
-    console.log(`Copy path announced: ${String(await announcer.getProperty("textContent"))}`);
-    expect(execFileSync("pbpaste").toString()).toBe(path.join(dataDir, "versions", newest));
-  });
-
   // The mock's toc keeps sending the accepted terms, as Google's does; only other terms bring the screen back.
   it("shows the terms again, sending nothing, when Google changes them", async () => {
-    const { older } = await mockState();
+    const { newest } = await mockState();
     await fetch(`${mockUrl}/__mock/change-terms`, { method: "POST" });
-    const download = $(`button[aria-label="Download ${older}"]`);
+    const download = $(`button[aria-label="Download ${newest}"]`);
     await download.waitForEnabled({ timeout: 30_000 });
     await download.click();
 
@@ -226,6 +207,28 @@ describe("Google sign-in, terms and download against the local mock", () => {
     // The failed download's panel replaces the row's Download button; its Retry turns on once Play is ready.
     await $('button[aria-label="Retry download"]').waitForEnabled({ timeout: 30_000 });
     expect((await mockState()).accept_tos).toBe(2);
+  });
+
+  // The changed terms stopped the first try, so the download runs from the panel's Retry.
+  it("downloads the newest listed version and shows its folder", async () => {
+    const { newest } = await mockState();
+    const retry = $('button[aria-label="Retry download"]');
+    await retry.waitForEnabled({ timeout: 30_000 });
+    await retry.click();
+    const folder = path.join(dataDir, "versions", newest);
+    await expect($("[data-panel] code")).toHaveText(folder, { wait: 60_000 });
+    expect(existsSync(path.join(folder, "lib/arm64-v8a/libminecraftpe.so"))).toBe(true);
+  });
+
+  // Writes to the system clipboard, so it runs only when asked for.
+  it("copies the path to the clipboard (BMAC_CHECK_CLIPBOARD=1)", async function () {
+    if (process.env.BMAC_CHECK_CLIPBOARD !== "1") this.skip();
+    const { newest } = await mockState();
+    await $("button*=Copy path").click();
+    const announcer = $('[data-testid="download-announcer"]');
+    await browser.waitUntil(async () => /cop/i.test(String(await announcer.getProperty("textContent"))));
+    console.log(`Copy path announced: ${String(await announcer.getProperty("textContent"))}`);
+    expect(execFileSync("pbpaste").toString()).toBe(path.join(dataDir, "versions", newest));
   });
 
   it("sent nothing to another host and added no Keychain item", async () => {

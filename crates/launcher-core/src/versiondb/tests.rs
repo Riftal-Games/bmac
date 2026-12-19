@@ -193,12 +193,12 @@ fn non_list_and_non_json_are_rejected() {
 #[test]
 fn json_has_only_name_code_beta_and_runs_on_this_mac() {
     let versions =
-        parse_list(br#"[[900000101,"1.0.1.1",1,900000199],[972107201,"1.21.72.01",0]]"#).unwrap();
+        parse_list(br#"[[900000101,"1.0.1.1",1,900000199],[972607101,"1.26.71.1",0]]"#).unwrap();
     assert_eq!(
         serde_json::to_string(&versions).unwrap(),
         concat!(
             r#"[{"name":"1.0.1.1","code":900000101,"beta":true,"runs_on_this_mac":false},"#,
-            r#"{"name":"1.21.72.01","code":972107201,"beta":false,"runs_on_this_mac":true}]"#,
+            r#"{"name":"1.26.71.1","code":972607101,"beta":false,"runs_on_this_mac":true}]"#,
         )
     );
 }
@@ -206,10 +206,10 @@ fn json_has_only_name_code_beta_and_runs_on_this_mac() {
 #[test]
 fn new_and_parse_set_runs_on_this_mac_from_the_name() {
     assert!(!version("1.0.1.1", 900000101, false).runs_on_this_mac());
-    assert!(version("1.21.72.01", 972107201, false).runs_on_this_mac());
-    assert!(version("1.21.70.20", 972107020, true).runs_on_this_mac());
+    assert!(version("1.26.71.1", 972607101, false).runs_on_this_mac());
+    assert!(version("1.26.71.1", 972607101, true).runs_on_this_mac());
     let parsed =
-        parse_list(br#"[[972108003,"1.21.80.3",0],[972107201,"1.21.72.01",0,972107299]]"#).unwrap();
+        parse_list(br#"[[972107201,"1.21.72.01",0],[972607101,"1.26.71.1",0,972607199]]"#).unwrap();
     assert!(!parsed[0].runs_on_this_mac());
     assert!(parsed[1].runs_on_this_mac());
 }
