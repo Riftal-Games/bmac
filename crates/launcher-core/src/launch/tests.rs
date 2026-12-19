@@ -1528,8 +1528,23 @@ fn a_failed_step_ends_begin_there_and_releases_the_claim() {
 
 /// Takes the claim, panicking instead of waiting when something still holds it, so a leaked claim fails a test
 /// rather than hanging it.
+///
+/// Another test thread's fork holds a copy of the lock's descriptor until its exec closes it, so a free claim can
+/// read as held for that moment. Each try unwinds out of `claim_waiting` before it blocks, which closes its
+/// descriptor, and the tries stop after about a second.
 fn claim_at_once(data: &Path) -> Claim {
-    claim_waiting(data, || panic!("the claim is still held")).unwrap()
+    struct Held;
+    for _ in 0..50 {
+        let tried = std::panic::catch_unwind(|| {
+            claim_waiting(data, || std::panic::panic_any(Held)).unwrap()
+        });
+        match tried {
+            Ok(claim) => return claim,
+            Err(payload) if payload.is::<Held>() => std::thread::sleep(Duration::from_millis(20)),
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+    panic!("the claim is still held")
 }
 
 #[test]
@@ -1579,8 +1594,27 @@ fn begin_says_once_that_it_waits_for_another_claim_then_starts_after_it() {
 fn claiming_at_once_fails_instead_of_waiting_while_the_claim_is_held() {
     let s = setup("claim-at-once");
     let held = claim(&s.data).unwrap();
+    let started = std::time::Instant::now();
     let taken = std::panic::catch_unwind(|| claim_at_once(&s.data));
-    assert!(taken.is_err(), "a held claim was taken again");
+    let why = taken.err().expect("a held claim was taken again");
+    assert_eq!(why.downcast_ref::<&str>(), Some(&"the claim is still held"));
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
     drop(held);
     claim_at_once(&s.data);
+}
+
+#[test]
+fn claiming_at_once_takes_a_claim_released_a_moment_later() {
+    let s = setup("claim-at-once-later");
+    let held = claim(&s.data).unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        drop(held);
+    });
+    claim_at_once(&s.data);
+    release.join().unwrap();
 }
