@@ -1,0 +1,33 @@
+---
+id: T-072
+title: Make Cmd+Q and the window's close button save the game before it exits
+milestone: M1
+area: core
+status: in_progress
+depends_on: [T-071]
+e2e: false
+paths:
+  - core.lock
+  - docs/upstream/client-cli.md
+  - docs/upstream/patches.md
+  - docs/upstream/core-build.md
+---
+
+## Goal
+Quitting the game window the Mac way keeps the player's progress. Today GLFW's close callback reaches
+`WindowCallbacks::onClose`, which calls `_Exit(0)`, so the world is not saved.
+
+## Acceptance
+- [ ] In mcpelauncher-client's `bmac` branch, the close callback (Cmd+Q, the close button, the menu's Quit) asks the
+      game to quit the same way T-071's SIGTERM path does, and the process exits only after the game's stop
+      callbacks have run; a hang still ends (a bounded wait, then the old exit). bmac-core `ng` pins it; core.lock
+      pins bmac-core.
+- [ ] Live, main session: in a world, walk, then Cmd+Q; `bmac launch` exits 0; after a relaunch the player stands
+      where the walk ended.
+- [ ] docs/upstream/client-cli.md and patches.md record it.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Context
+- T-071 Result and its builder's finding (`src/window_callbacks.cpp:81-83`).
+
+## Log

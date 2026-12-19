@@ -3,7 +3,7 @@ id: T-071
 title: Make the game quit cleanly when bmac stops it
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [T-056]
 e2e: false
 paths:
@@ -38,3 +38,10 @@ T-056's 10 s grace and the world is never saved.
   launch`; the game logged "SIGTERM: asking the game to quit" and "Application shutdown successfully" and was gone
   5.1 s later, bmac exit 0. Relaunched: the player stood where the walk ended (screenshots matched), so the world
   saved. Cmd+Q is `_Exit(0)` and does not save: follow-up.
+
+## Result
+Merged 1bd0414 (2026-12-19), full gate PASS. mcpelauncher-client `bmac` ad61496 (SIGTERM sets an atomic flag; the
+looper calls `requestExitGame`, which runs the activity's stop callbacks); bmac-core `ng` a4498cf; core.lock pins
+it. Live: the game quits by itself 0.7 s after SIGTERM at the start screen and 5.1 s in a world, bmac exit 0, and
+the world kept the player's position after a relaunch. Cmd+Q and the close button still `_Exit(0)` without saving:
+T-072.
