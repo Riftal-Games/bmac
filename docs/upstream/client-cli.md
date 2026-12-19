@@ -326,7 +326,7 @@ Debug builds only: `BMAC_LAUNCH_HASHES` names a file of `shasum -a 256` lines (`
 folder>`) that replaces the expected hash of each file it names. The CLI tests point it at hashes of their fixture
 files. A line naming a file the recipe does not hash is refused.
 
-### Fetching them: `bmac launch-files fetch` (T-080)
+### Fetching them: `bmac launch-files fetch` (T-080, T-081)
 
 `bmac launch-files fetch` (crates/launcher-core/src/launch_files) downloads the launch files bmac can fetch from
 fixed release archives (ADR-015 decision 5, ADR-016). Its compiled sources table:
@@ -334,6 +334,7 @@ fixed release archives (ADR-015 decision 5, ADR-016). Its compiled sources table
 | Archive (downloaded as) | URL | Bytes | sha256 | Entry | Placed at, checked against the recipe |
 |---|---|---|---|---|---|
 | `PlayFabMultiplayer-1.9.5-android.zip` | `https://github.com/PlayFab/PlayFabMultiplayer/releases/download/v1.9.5/Microsoft.PlayFab.PlayFabMultiplayer.Cpp.AndroidRelease.zip` | 20,552,544 | `e70add39aac064af3f0d73844091d4ac60fea114256748ddd09e1e5ea0221541` | `bin/arm64-v8a/libPlayFabMultiplayer.so` | `launch-files/mods/patches/libPlayFabMultiplayer.so` (PlayFab row above) |
+| `mvk-angle.zip` | `https://github.com/minecraft-linux/angle/releases/download/mvk-angle-exp1/mvk-angle.zip` | 9,464,213 | `0749de0e49e9322228e36bcf1b22109f9b18e4de45072929816c862a950a57e0` | `mvk-angle/libEGL.dylib`, `mvk-angle/libGLESv2.dylib`, `mvk-angle/libMoltenVK.dylib`, `mvk-angle/MoltenVK_icd.json` | the same paths under `launch-files/`, as one folder (the four graphics rows above) |
 
 - The table holds archive hashes only. The hash and size an extracted file must have come from the recipe table
   above, so they live in one place.
@@ -343,19 +344,30 @@ fixed release archives (ADR-015 decision 5, ADR-016). Its compiled sources table
   same run, 2 s apart. If every attempt fails, the error is reported and the `.part` kept. The archive's size and
   sha256 are checked before it is opened, and a mismatch deletes the `.part`.
 - Two recipes that expect different builds of one file are refused before anything is fetched.
-- Only the named entry is read, capped at the recipe's size. It is written to a temp file beside its target, checked
-  against the recipe's sha256 and size, then renamed into place. The archive is deleted afterwards, whether the
-  entry matched or not. Nothing is written outside `launch-files/` and `downloads/.launch-files/`, and never
-  `launch-files/mods/patches/v1.26.0.2/`.
+- Only the named entries are read, each capped at the recipe's size; `mvk-angle.zip`'s `__MACOSX/` entries never
+  are. A PlayFab entry is written to a temp file beside its target, checked against the recipe's sha256 and size,
+  then renamed into place. The archive is deleted afterwards, whether the entries matched or not. Nothing is written
+  outside `launch-files/` and `downloads/.launch-files/`, and never `launch-files/mods/patches/v1.26.0.2/`.
+- The graphics set is placed as one folder. When any of the four files is missing or not the recipe's build, all
+  four are written into `launch-files/.mvk-angle.fetch/` and checked; only when every one matches is that folder
+  exchanged with `launch-files/mvk-angle` in one rename (`renameatx_np` with `RENAME_SWAP`), and the old one, now at
+  the temp path, is deleted. A failure deletes the temp folder and leaves the previous `mvk-angle` as it was. If
+  `mvk-angle` was a link, the link is replaced and the folder it pointed to is not touched. The engine's
+  `build/Frameworks/mvk-angle` links to the path, so the swap keeps it valid. Anything left at the temp path, by a
+  killed run or an old set that could not be deleted after the swap, is removed by the next run, even one that
+  fetches nothing; failing to delete it does not fail the fetch.
 - Requests go only to `github.com`, `release-assets.githubusercontent.com` and `objects.githubusercontent.com`
   (ADR-016, T-080 Log), over https; a redirect to any other host fails before it is followed.
 - Output: a progress line per archive at most every 500 ms (`<archive>: <percent>% of <size> MB`), then `ready`. On
   failure, `bmac: <reason>` on stderr, never a URL, and exit 1.
 
 Debug builds only: `BMAC_LAUNCH_SOURCES`, an absolute path to a JSON array in the table's shape, replaces it. Each
-item is `{"name", "url", "size", "sha256", "entries": [{"entry", "file"}]}`, `file` being the path under
-`launch-files/` of a file the recipe checks by hash. Its URLs' hosts become the allowed hosts, and their origins may
-be plain http. The CLI tests point it at a mock server, with `BMAC_LAUNCH_HASHES` at their fixture library's hash.
+item is `{"name", "url", "size", "sha256", "folder"?, "entries": [{"entry", "file"}]}`, `file` being the path under
+`launch-files/` of a file the recipe checks by hash. `folder`, when given, is a plain folder name under
+`launch-files/` that the item replaces whole: each `file` must sit directly in it, and the item must list every file
+in it that the recipe checks by hash. A file listed twice in the table is refused. Its URLs' hosts become the
+allowed hosts, and their origins may be plain http. The CLI tests point it at a mock server, with
+`BMAC_LAUNCH_HASHES` at their fixture files' hashes.
 
 ## bmac's launch (T-055)
 

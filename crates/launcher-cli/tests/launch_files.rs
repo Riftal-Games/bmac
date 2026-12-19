@@ -1,6 +1,6 @@
-//! Runs `bmac launch-files fetch` against a mock server serving a synthetic PlayFab-shaped zip, with
-//! `BMAC_DATA_DIR` at a temp folder, `BMAC_LAUNCH_SOURCES` at a table pointing at the mock, and
-//! `BMAC_LAUNCH_HASHES` at the fixture library's hash. No real PlayFab file is used.
+//! Runs `bmac launch-files fetch` against a mock server serving synthetic zips shaped like the PlayFab and
+//! `mvk-angle.zip` archives, with `BMAC_DATA_DIR` at a temp folder, `BMAC_LAUNCH_SOURCES` at a table pointing at the
+//! mock, and `BMAC_LAUNCH_HASHES` at the fixture files' hashes. No real PlayFab or graphics file is used.
 //!
 //! Debug builds only: a release binary ignores these overrides and would fetch the real archive.
 #![cfg(debug_assertions)]
@@ -160,4 +160,90 @@ fn a_wrong_archive_prints_the_error_without_the_url_and_exits_1() {
         assert!(!stdout.contains(leak) && !stderr.contains(leak), "{leak}");
     }
     assert!(!setup.placed().exists());
+}
+
+const GRAPHICS: [&str; 4] = [
+    "mvk-angle/libEGL.dylib",
+    "mvk-angle/libGLESv2.dylib",
+    "mvk-angle/libMoltenVK.dylib",
+    "mvk-angle/MoltenVK_icd.json",
+];
+
+#[test]
+fn fetch_places_the_graphics_folder_and_sends_no_request_once_it_is_valid() {
+    let setup = Setup::new("graphics");
+    let files: Vec<Vec<u8>> = (0..GRAPHICS.len())
+        .map(|i| {
+            (0..20_000 + i * 7)
+                .map(|b| ((b * (i + 5)) % 239) as u8)
+                .collect()
+        })
+        .collect();
+    let mut entries = vec![Entry::Dir("mvk-angle/")];
+    for (file, bytes) in GRAPHICS.iter().zip(&files) {
+        entries.push(Entry::File(file, bytes));
+    }
+    entries.push(Entry::File(
+        "__MACOSX/mvk-angle/._libMoltenVK.dylib",
+        b"AppleDouble",
+    ));
+    let zip = zip_entries(&entries);
+    let archive = setup.scratch.0.join("archive");
+    fs::write(&archive, &zip).unwrap();
+    let table_entries: Vec<String> = GRAPHICS
+        .iter()
+        .map(|file| format!(r#"{{"entry":"{file}","file":"{file}"}}"#))
+        .collect();
+    let mut server = Server::new();
+    let mock = server
+        .mock("GET", "/mvk-angle.zip")
+        .with_body(&zip)
+        .expect(1)
+        .create();
+    let table = format!(
+        r#"[{{"name":"mvk-angle.zip","url":"{}/mvk-angle.zip","size":{},"sha256":"{}","folder":"mvk-angle","entries":[{}]}}]"#,
+        server.url(),
+        zip.len(),
+        sha256(&archive),
+        table_entries.join(",")
+    );
+    fs::write(setup.scratch.0.join("sources.json"), table).unwrap();
+    let mut hashes = String::new();
+    for (i, (file, bytes)) in GRAPHICS.iter().zip(&files).enumerate() {
+        let copy = setup.scratch.0.join(format!("graphics-{i}"));
+        fs::write(&copy, bytes).unwrap();
+        hashes.push_str(&format!("{}  launch-files/{file}\n", sha256(&copy)));
+    }
+    fs::write(setup.scratch.0.join("hashes"), hashes).unwrap();
+
+    let output = setup.bmac();
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(stdout.lines().last(), Some("ready"), "{stdout}");
+    let folder = setup.data().join(LAUNCH_FILES_DIR).join("mvk-angle");
+    let mut names: Vec<String> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "MoltenVK_icd.json",
+            "libEGL.dylib",
+            "libGLESv2.dylib",
+            "libMoltenVK.dylib"
+        ]
+    );
+    for (file, bytes) in GRAPHICS.iter().zip(&files) {
+        assert_eq!(
+            &fs::read(setup.data().join(LAUNCH_FILES_DIR).join(file)).unwrap(),
+            bytes
+        );
+    }
+
+    let again = setup.bmac();
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(text(&again.stdout), "ready\n");
+    mock.assert();
 }

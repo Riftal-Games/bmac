@@ -10,6 +10,11 @@
 //! sibling of its target, checks it against the recipe and renames it into place, then deletes the archive. The
 //! leading dot keeps the folder clear of version names, which start with a letter or digit.
 //!
+//! An archive with a [`Archive::folder`] yields a whole folder, the graphics set from upstream's `mvk-angle.zip`:
+//! all its entries are written into a temp sibling of the folder, and only once every one checks is the temp folder
+//! swapped with the old one in one rename. A launch never finds the set half written, and a failure leaves the
+//! previous folder as it was.
+//!
 //! Requests go only to [`BUILTIN_HOSTS`], over https. Debug builds only: `$BMAC_LAUNCH_SOURCES` names a JSON file
 //! in the table's shape that replaces it; its URLs' hosts become the allowed hosts, and their origins may be plain
 //! http, for a mock server.
@@ -24,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use ureq::http::Uri;
@@ -33,7 +39,7 @@ use zip::{ZipArchive, ZipReadOptions};
 use crate::download::{self, Digest, Download, DownloadError};
 use crate::http::{self, Http, HttpError};
 use crate::install::{self, DOWNLOADS_DIR, PROGRESS_INTERVAL};
-use crate::launch::{self, HashedFile, LAUNCH_FILES_DIR, LaunchError, Role};
+use crate::launch::{self, HashedFile, LAUNCH_FILES_DIR, LaunchError, REQUIRED_LAUNCH_FILES, Role};
 
 /// Debug builds only: the absolute path of a JSON file in the sources table's shape, which replaces [`builtin`].
 pub const SOURCES_ENV: &str = "BMAC_LAUNCH_SOURCES";
@@ -76,6 +82,11 @@ pub struct Archive {
     pub size: u64,
     /// Lowercase hex.
     pub sha256: String,
+    /// A plain folder name under [`LAUNCH_FILES_DIR`] that the entries fill and that is replaced whole, or `None`
+    /// to place each entry's file on its own. Every entry's file is directly in the folder, and every file a recipe
+    /// checks by hash in the folder is among them, so the replacement drops none.
+    #[serde(default)]
+    pub folder: Option<String>,
     pub entries: Vec<Entry>,
 }
 
@@ -89,22 +100,55 @@ pub struct Entry {
     pub file: String,
 }
 
+/// The graphics set's folder under [`LAUNCH_FILES_DIR`], also the folder its files sit in inside `mvk-angle.zip`.
+const MVK_ANGLE: &str = "mvk-angle";
+
+/// The graphics set's files under [`LAUNCH_FILES_DIR`], each also its entry's exact name in `mvk-angle.zip`
+/// (ADR-016, "`mvk-angle.zip`"). The zip's `__MACOSX/` entries are not listed, so they are never read.
+fn mvk_angle_files() -> Vec<&'static str> {
+    REQUIRED_LAUNCH_FILES
+        .into_iter()
+        .filter(|file| in_folder(MVK_ANGLE, file).is_some())
+        .collect()
+}
+
 /// The archives compiled into bmac.
 pub fn builtin() -> Vec<Archive> {
-    vec![Archive {
-        name: "PlayFabMultiplayer-1.9.5-android.zip".to_owned(),
-        // ADR-016, "Hosts": Microsoft's own release of PlayFab 1.9.5 for Android.
-        url: "https://github.com/PlayFab/PlayFabMultiplayer/releases/download/v1.9.5/\
-              Microsoft.PlayFab.PlayFabMultiplayer.Cpp.AndroidRelease.zip"
-            .to_owned(),
-        // ADR-015, "Release archives with known hashes"; ADR-016, "The archives".
-        size: 20_552_544,
-        sha256: "e70add39aac064af3f0d73844091d4ac60fea114256748ddd09e1e5ea0221541".to_owned(),
-        entries: vec![Entry {
-            entry: "bin/arm64-v8a/libPlayFabMultiplayer.so".to_owned(),
-            file: "mods/patches/libPlayFabMultiplayer.so".to_owned(),
-        }],
-    }]
+    vec![
+        Archive {
+            name: "PlayFabMultiplayer-1.9.5-android.zip".to_owned(),
+            // ADR-016, "Hosts": Microsoft's own release of PlayFab 1.9.5 for Android.
+            url: "https://github.com/PlayFab/PlayFabMultiplayer/releases/download/v1.9.5/\
+                  Microsoft.PlayFab.PlayFabMultiplayer.Cpp.AndroidRelease.zip"
+                .to_owned(),
+            // ADR-015, "Release archives with known hashes"; ADR-016, "The archives".
+            size: 20_552_544,
+            sha256: "e70add39aac064af3f0d73844091d4ac60fea114256748ddd09e1e5ea0221541".to_owned(),
+            folder: None,
+            entries: vec![Entry {
+                entry: "bin/arm64-v8a/libPlayFabMultiplayer.so".to_owned(),
+                file: "mods/patches/libPlayFabMultiplayer.so".to_owned(),
+            }],
+        },
+        Archive {
+            name: "mvk-angle.zip".to_owned(),
+            // ADR-016, "Hosts": upstream's graphics set, minecraft-linux/angle's release mvk-angle-exp1. ADR-015
+            // decision 3: fetched by hash at setup, never hosted by bmac.
+            url: "https://github.com/minecraft-linux/angle/releases/download/mvk-angle-exp1/mvk-angle.zip"
+                .to_owned(),
+            // ADR-016, "The archives".
+            size: 9_464_213,
+            sha256: "0749de0e49e9322228e36bcf1b22109f9b18e4de45072929816c862a950a57e0".to_owned(),
+            folder: Some(MVK_ANGLE.to_owned()),
+            entries: mvk_angle_files()
+                .into_iter()
+                .map(|file| Entry {
+                    entry: file.to_owned(),
+                    file: file.to_owned(),
+                })
+                .collect(),
+        },
+    ]
 }
 
 /// A checked sources table, each entry paired with what its recipe expects, and the hosts it may reach.
@@ -182,8 +226,9 @@ fn overridden(archives: Vec<Archive>, expected: &[HashedFile]) -> Result<Sources
     checked(archives, expected, hosts, origins)
 }
 
-/// Refuses a table with a name that is not a plain file name, a malformed hash, an archive with no entries, or an
-/// entry mapped to a file no recipe checks by hash, or that two recipes expect different builds of.
+/// Refuses a table with a name that is not a plain file name, a malformed hash, an archive with no entries, an
+/// entry mapped to a file no recipe checks by hash, or that two recipes expect different builds of, a file placed
+/// twice, or a folder that is not a plain name or that its archive would not fill (see [`Archive::folder`]).
 fn checked(
     archives: Vec<Archive>,
     expected: &[HashedFile],
@@ -192,6 +237,7 @@ fn checked(
 ) -> Result<Sources, FetchError> {
     let bad = |reason: String| FetchError::BadSources { reason };
     let mut paired = Vec::with_capacity(archives.len());
+    let mut placed: Vec<String> = Vec::new();
     for archive in archives {
         let name = &archive.name;
         if !install::plain_name(name) {
@@ -218,7 +264,14 @@ fn checked(
             if named.any(|other| other.sha256 != file.sha256 || other.size != file.size) {
                 return Err(FetchError::ConflictingRecipes { file: file.file });
             }
+            if placed.contains(&entry.file) {
+                return Err(bad(format!("{} is placed twice", entry.file)));
+            }
+            placed.push(entry.file.clone());
             files.push(file.clone());
+        }
+        if let Some(folder) = &archive.folder {
+            check_folder(&archive, folder, expected).map_err(bad)?;
         }
         paired.push((archive, files));
     }
@@ -227,6 +280,35 @@ fn checked(
         allowed_hosts,
         http_origins,
     })
+}
+
+fn check_folder(archive: &Archive, folder: &str, expected: &[HashedFile]) -> Result<(), String> {
+    let name = &archive.name;
+    if !install::plain_name(folder) {
+        return Err(format!(
+            "{name:?} fills {folder:?}, not a plain folder name"
+        ));
+    }
+    for entry in &archive.entries {
+        if in_folder(folder, &entry.file).is_none() {
+            return Err(format!("{name:?} places {} outside {folder}", entry.file));
+        }
+    }
+    let left_out = expected.iter().find(|file| {
+        in_folder(folder, file.file).is_some()
+            && !archive.entries.iter().any(|entry| entry.file == file.file)
+    });
+    match left_out {
+        Some(file) => Err(format!("{name:?} replaces {folder} without {}", file.file)),
+        None => Ok(()),
+    }
+}
+
+/// The file name of `file` when it is directly in `folder`.
+fn in_folder<'a>(folder: &str, file: &'a str) -> Option<&'a str> {
+    file.strip_prefix(folder)?
+        .strip_prefix('/')
+        .filter(|name| !name.is_empty() && !name.contains('/'))
 }
 
 fn hex_digest(text: &str) -> Option<[u8; 32]> {
@@ -277,13 +359,18 @@ fn fetch_archive(
     cancel: &AtomicBool,
 ) -> Result<(), FetchError> {
     let launch_files = data_dir.join(LAUNCH_FILES_DIR);
-    let needed: Vec<(&Entry, &HashedFile)> = archive
-        .entries
+    let all: Vec<(&Entry, &HashedFile)> = archive.entries.iter().zip(files).collect();
+    let needed: Vec<(&Entry, &HashedFile)> = all
         .iter()
-        .zip(files)
+        .copied()
         .filter(|(_, file)| !in_place(&launch_files, file))
         .collect();
     if needed.is_empty() {
+        if let Some(folder) = &archive.folder {
+            // Left by a killed run or by an old set the last swap could not delete. Failing to remove it costs only
+            // disk space, and the next fetch tries again.
+            let _ = remove_any(&folder_temp(&launch_files, folder));
+        }
         return Ok(());
     }
 
@@ -300,7 +387,10 @@ fn fetch_archive(
         })?;
     }
     download_archive(http, sources, archive, &target, on_event, cancel)?;
-    let placed = extract(&target, &launch_files, &needed);
+    let placed = match &archive.folder {
+        Some(folder) => extract_folder(&target, &launch_files, folder, &all),
+        None => extract(&target, &launch_files, &needed),
+    };
     let removed = fs::remove_file(&target);
     placed?;
     removed.map_err(|source| FetchError::Write {
@@ -390,36 +480,103 @@ fn transient(error: &HttpError) -> bool {
     }
 }
 
-/// Places each of `needed` from the checked archive at `archive`. Reads only the named entries, each capped at its
-/// expected size, as the archive is untrusted input whatever its hash.
+/// Places each of `needed` from the checked archive at `archive`, each file renamed into place on its own.
 fn extract(
     archive: &Path,
     launch_files: &Path,
     needed: &[(&Entry, &HashedFile)],
 ) -> Result<(), FetchError> {
-    let name = archive
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let bad = |problem: ArchiveProblem| FetchError::Archive {
-        archive: name.clone(),
-        problem,
-    };
-    let file =
-        File::open(archive).map_err(|error| bad(ArchiveProblem::Read(ZipError::Io(error))))?;
-    let mut zip =
-        ZipArchive::new(BufReader::new(file)).map_err(|error| bad(ArchiveProblem::Read(error)))?;
-    // A zip with two entries of one name means different things to different readers.
-    if zip.has_duplicate_names() {
-        return Err(bad(ArchiveProblem::DuplicateNames));
-    }
+    let mut zip = open(archive)?;
     for (entry, file) in needed {
-        place(&mut zip, entry, file, launch_files).map_err(|error| match error {
-            Placed::Archive(problem) => bad(problem),
-            Placed::Fetch(error) => error,
-        })?;
+        place(&mut zip, entry, file, launch_files).map_err(|error| error.into_fetch(archive))?;
     }
     Ok(())
+}
+
+/// Writes every one of `entries` into a temp sibling of `<launch_files>/<folder>` and swaps it in only once all
+/// of them check. Whatever the temp path holds afterwards, a failed set or the previous folder, is removed when it
+/// can be.
+fn extract_folder(
+    archive: &Path,
+    launch_files: &Path,
+    folder: &str,
+    entries: &[(&Entry, &HashedFile)],
+) -> Result<(), FetchError> {
+    let mut zip = open(archive)?;
+    let target = launch_files.join(folder);
+    let temp = folder_temp(launch_files, folder);
+    let write_error = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| FetchError::Write { path, source }
+    };
+    fs::create_dir_all(launch_files).map_err(write_error(launch_files))?;
+    // A run killed while writing the set leaves it behind.
+    remove_any(&temp).map_err(write_error(&temp))?;
+    fs::create_dir(&temp).map_err(write_error(&temp))?;
+    let written = entries.iter().try_for_each(|(entry, file)| {
+        let name = in_folder(folder, file.file).unwrap_or(file.file);
+        write_entry(&mut zip, entry, file, &temp.join(name))
+            .map_err(|error| error.into_fetch(archive))
+    });
+    let swapped = written.and_then(|()| swap_in(&temp, &target).map_err(write_error(&target)));
+    // After a swap the temp path holds the old set; the set in place is already whole, so a failed delete is left
+    // for the next run to clear rather than failing this fetch.
+    let _ = remove_any(&temp);
+    swapped
+}
+
+/// Where a folder archive writes its set before swapping it in: a dot-named sibling of the folder.
+fn folder_temp(launch_files: &Path, folder: &str) -> PathBuf {
+    launch_files.join(format!(".{folder}.fetch"))
+}
+
+/// Puts the folder `temp` at `target`. Anything already at `target`, a folder or a link to one, is exchanged with
+/// `temp` in one rename, so `target` is never missing and holds either set whole.
+fn swap_in(temp: &Path, target: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(target).is_ok() {
+        Ok(renameat_with(
+            CWD,
+            temp,
+            CWD,
+            target,
+            RenameFlags::EXCHANGE,
+        )?)
+    } else {
+        fs::rename(temp, target)
+    }
+}
+
+/// Removes the file, link or folder at `path`, never following a link. Nothing there is no error.
+fn remove_any(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+    }
+}
+
+/// The archive at `archive`, refused if two entries share a name: that means different things to different
+/// readers.
+fn open(archive: &Path) -> Result<ZipArchive<BufReader<File>>, FetchError> {
+    let file = File::open(archive)
+        .map_err(|error| archive_error(archive, ArchiveProblem::Read(ZipError::Io(error))))?;
+    let zip = ZipArchive::new(BufReader::new(file))
+        .map_err(|error| archive_error(archive, ArchiveProblem::Read(error)))?;
+    if zip.has_duplicate_names() {
+        return Err(archive_error(archive, ArchiveProblem::DuplicateNames));
+    }
+    Ok(zip)
+}
+
+fn archive_error(archive: &Path, problem: ArchiveProblem) -> FetchError {
+    FetchError::Archive {
+        archive: archive
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        problem,
+    }
 }
 
 enum Placed {
@@ -427,11 +584,48 @@ enum Placed {
     Fetch(FetchError),
 }
 
+impl Placed {
+    fn into_fetch(self, archive: &Path) -> FetchError {
+        match self {
+            Self::Archive(problem) => archive_error(archive, problem),
+            Self::Fetch(error) => error,
+        }
+    }
+}
+
 fn place(
     zip: &mut ZipArchive<BufReader<File>>,
     entry: &Entry,
     file: &HashedFile,
     launch_files: &Path,
+) -> Result<(), Placed> {
+    let target = launch_files.join(file.file);
+    let dir = target.parent().unwrap_or(launch_files);
+    fs::create_dir_all(dir).map_err(placed_write_error(dir))?;
+    let file_name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temp = dir.join(format!(".{file_name}.fetch"));
+    write_entry(zip, entry, file, &temp)?;
+    fs::rename(&temp, &target).map_err(|error| {
+        let _ = fs::remove_file(&temp);
+        placed_write_error(&target)(error)
+    })
+}
+
+fn placed_write_error(path: &Path) -> impl FnOnce(io::Error) -> Placed {
+    let path = path.to_path_buf();
+    move |source| Placed::Fetch(FetchError::Write { path, source })
+}
+
+/// Writes the zip's `entry` to a new file at `path`, read only up to the expected size, as the archive is untrusted
+/// input whatever its hash. Leaves the file only if it is the build `file` expects.
+fn write_entry(
+    zip: &mut ZipArchive<BufReader<File>>,
+    entry: &Entry,
+    file: &HashedFile,
+    path: &Path,
 ) -> Result<(), Placed> {
     let missing = || {
         Placed::Archive(ArchiveProblem::MissingEntry {
@@ -457,33 +651,20 @@ fn place(
         return Err(too_large());
     }
 
-    let target = launch_files.join(file.file);
-    let dir = target.parent().unwrap_or(launch_files);
-    let write_error = |path: &Path| {
-        let path = path.to_path_buf();
-        move |source| Placed::Fetch(FetchError::Write { path, source })
-    };
-    fs::create_dir_all(dir).map_err(write_error(dir))?;
-    let file_name = target
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let temp = dir.join(format!(".{file_name}.fetch"));
-    let written = write_hashed(reader, cap, &temp);
-    let result = match written {
+    let result = match write_hashed(reader, cap, path) {
         Ok((length, _)) if length > cap => Err(too_large()),
         Ok((length, hex)) if file.size.is_none_or(|size| size == length) && hex == file.sha256 => {
-            fs::rename(&temp, &target).map_err(write_error(&target))
+            Ok(())
         }
         Ok(_) => Err(Placed::Fetch(FetchError::WrongBuild {
             role: file.role,
             file: file.file,
         })),
         Err(Copy::Read(error)) => Err(Placed::Archive(ArchiveProblem::Read(ZipError::Io(error)))),
-        Err(Copy::Write(error)) => Err(write_error(&temp)(error)),
+        Err(Copy::Write(error)) => Err(placed_write_error(path)(error)),
     };
     if result.is_err() {
-        let _ = fs::remove_file(&temp);
+        let _ = fs::remove_file(path);
     }
     result
 }

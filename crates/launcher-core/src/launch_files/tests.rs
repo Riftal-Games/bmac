@@ -3,7 +3,8 @@
 
 use std::fs;
 #[cfg(debug_assertions)]
-use std::io::{Read, Write};
+use std::io::Read;
+use std::io::Write;
 #[cfg(debug_assertions)]
 use std::net::TcpListener;
 #[cfg(debug_assertions)]
@@ -14,6 +15,8 @@ use std::sync::atomic::AtomicBool;
 
 #[cfg(debug_assertions)]
 use mockito::{Matcher, Server};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
 
 use super::*;
 #[cfg(debug_assertions)]
@@ -22,6 +25,8 @@ use crate::apk::fixture::{Entry as ZipEntry, zip_entries};
 const PLAYFAB: &str = "mods/patches/libPlayFabMultiplayer.so";
 const ENTRY: &str = "bin/arm64-v8a/libPlayFabMultiplayer.so";
 const NAME: &str = "playfab.zip";
+const ANGLE: &str = "mvk-angle";
+const ANGLE_NAME: &str = "mvk-angle.zip";
 
 /// A folder of its own under the system temp folder, removed when dropped.
 struct Scratch(PathBuf);
@@ -53,6 +58,38 @@ impl Scratch {
 
     fn part(&self) -> PathBuf {
         self.archives().join(format!("{NAME}.part"))
+    }
+
+    fn angle(&self) -> PathBuf {
+        self.0.join(LAUNCH_FILES_DIR).join(ANGLE)
+    }
+
+    fn angle_temp(&self) -> PathBuf {
+        self.0
+            .join(LAUNCH_FILES_DIR)
+            .join(format!(".{ANGLE}.fetch"))
+    }
+
+    /// Writes `set` into `launch-files/mvk-angle`, as an earlier fetch or a copy by hand would have.
+    fn put_angle(&self, set: &[(&str, Vec<u8>)]) {
+        fs::create_dir_all(self.angle()).unwrap();
+        for (file, bytes) in set {
+            fs::write(self.0.join(LAUNCH_FILES_DIR).join(file), bytes).unwrap();
+        }
+    }
+
+    /// Each file in `launch-files/mvk-angle` by name, sorted, with its bytes.
+    fn angle_contents(&self) -> Vec<(String, Vec<u8>)> {
+        let mut out: Vec<(String, Vec<u8>)> = fs::read_dir(self.angle())
+            .unwrap()
+            .map(|entry| {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                (name, fs::read(&path).unwrap())
+            })
+            .collect();
+        out.sort();
+        out
     }
 
     /// Every path under the data folder, relative and sorted, folders included.
@@ -96,6 +133,93 @@ fn hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// The graphics set's four files, each a distinct byte pattern, one larger than a read buffer. Not real libraries.
+fn graphics_set() -> Vec<(&'static str, Vec<u8>)> {
+    mvk_angle_files()
+        .into_iter()
+        .zip([3_000usize, 150_000, 90_000, 179])
+        .enumerate()
+        .map(|(i, (file, len))| {
+            (
+                file,
+                (0..len).map(|b| ((b * (i + 3)) % 251) as u8).collect(),
+            )
+        })
+        .collect()
+}
+
+/// What the recipe expects of the graphics files: `set`'s hashes and sizes.
+fn graphics_expected(set: &[(&'static str, Vec<u8>)]) -> Vec<HashedFile> {
+    set.iter()
+        .map(|(file, bytes)| HashedFile {
+            role: Role::Graphics,
+            file,
+            sha256: hex(bytes),
+            size: Some(bytes.len() as u64),
+        })
+        .collect()
+}
+
+/// `set` with the file named `file` holding `bytes` instead.
+#[cfg(debug_assertions)]
+fn with_file(
+    set: &[(&'static str, Vec<u8>)],
+    file: &str,
+    bytes: &[u8],
+) -> Vec<(&'static str, Vec<u8>)> {
+    set.iter()
+        .map(|(name, old)| {
+            let new = if *name == file {
+                bytes.to_vec()
+            } else {
+                old.clone()
+            };
+            (*name, new)
+        })
+        .collect()
+}
+
+/// mvk-angle.zip's layout (ADR-016): the folder entry, the files of `set`, and the two `__MACOSX/` AppleDouble
+/// entries after the files they describe. A streaming writer, like the one that made the real zip, gives every file
+/// entry a data descriptor, so sizes and CRCs are only in the central directory.
+fn angle_zip(set: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut writer = ZipWriter::new_stream(Vec::new());
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    writer.add_directory("mvk-angle/", options).unwrap();
+    let mut add = |name: &str, bytes: &[u8]| {
+        writer.start_file(name, options).unwrap();
+        writer.write_all(bytes).unwrap();
+    };
+    for (file, bytes) in set {
+        add(file, bytes);
+        let name = file.rsplit('/').next().unwrap();
+        if matches!(name, "libMoltenVK.dylib" | "MoltenVK_icd.json") {
+            add(
+                &format!("__MACOSX/mvk-angle/._{name}"),
+                b"AppleDouble extended attributes",
+            );
+        }
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn angle_table(url: &str, zip: &[u8]) -> Vec<Archive> {
+    vec![Archive {
+        name: ANGLE_NAME.to_owned(),
+        url: url.to_owned(),
+        size: zip.len() as u64,
+        sha256: hex(zip),
+        folder: Some(ANGLE.to_owned()),
+        entries: mvk_angle_files()
+            .into_iter()
+            .map(|file| Entry {
+                entry: file.to_owned(),
+                file: file.to_owned(),
+            })
+            .collect(),
+    }]
+}
+
 fn expected(bytes: &[u8]) -> Vec<HashedFile> {
     vec![HashedFile {
         role: Role::PlayFab,
@@ -124,6 +248,7 @@ fn table(url: &str, zip: &[u8]) -> Vec<Archive> {
         url: url.to_owned(),
         size: zip.len() as u64,
         sha256: hex(zip),
+        folder: None,
         entries: vec![Entry {
             entry: ENTRY.to_owned(),
             file: PLAYFAB.to_owned(),
@@ -149,7 +274,7 @@ fn run(data_dir: &Path, sources: &Sources) -> Run {
                   done,
                   size,
               }| {
-            assert_eq!(archive, NAME);
+            assert!(sources.archives().any(|name| name == archive), "{archive}");
             progress.push((done, size));
         },
         &AtomicBool::new(false),
@@ -587,11 +712,12 @@ fn the_builtin_table_fetches_playfab_1_9_5_over_https_from_the_allowed_hosts() {
     let sources = Sources::for_this_build().unwrap();
     assert_eq!(
         sources.archives().collect::<Vec<_>>(),
-        ["PlayFabMultiplayer-1.9.5-android.zip"]
+        ["PlayFabMultiplayer-1.9.5-android.zip", "mvk-angle.zip"]
     );
     assert!(sources.http_origins.is_empty());
     assert_eq!(sources.allowed_hosts, BUILTIN_HOSTS);
     let (archive, files) = &sources.archives[0];
+    assert_eq!(archive.folder, None);
     assert_eq!(archive.size, 20_552_544);
     assert_eq!(
         archive.sha256,
@@ -611,6 +737,422 @@ fn the_builtin_table_fetches_playfab_1_9_5_over_https_from_the_allowed_hosts() {
             size: Some(37_265_208),
         }]
     );
+}
+
+#[test]
+fn the_builtin_table_fetches_the_graphics_set_from_mvk_angle_zip() {
+    let sources = Sources::for_this_build().unwrap();
+    let (archive, files) = &sources.archives[1];
+    assert_eq!(archive.name, ANGLE_NAME);
+    assert_eq!(
+        archive.url,
+        "https://github.com/minecraft-linux/angle/releases/download/mvk-angle-exp1/mvk-angle.zip"
+    );
+    assert_eq!(archive.size, 9_464_213);
+    assert_eq!(
+        archive.sha256,
+        "0749de0e49e9322228e36bcf1b22109f9b18e4de45072929816c862a950a57e0"
+    );
+    assert_eq!(archive.folder.as_deref(), Some(ANGLE));
+    // The entry names ADR-016 lists, without the `__MACOSX/` ones.
+    let entries: Vec<(&str, &str)> = archive
+        .entries
+        .iter()
+        .map(|entry| (entry.entry.as_str(), entry.file.as_str()))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            ("mvk-angle/libEGL.dylib", "mvk-angle/libEGL.dylib"),
+            ("mvk-angle/libGLESv2.dylib", "mvk-angle/libGLESv2.dylib"),
+            ("mvk-angle/libMoltenVK.dylib", "mvk-angle/libMoltenVK.dylib"),
+            ("mvk-angle/MoltenVK_icd.json", "mvk-angle/MoltenVK_icd.json"),
+        ]
+    );
+    // The recipe's hashes and sizes, which ADR-016 found equal to the zip's entries.
+    let graphics = |file, sha256: &str, size| HashedFile {
+        role: Role::Graphics,
+        file,
+        sha256: sha256.to_owned(),
+        size: Some(size),
+    };
+    assert_eq!(
+        files,
+        &[
+            graphics(
+                "mvk-angle/libEGL.dylib",
+                "790a45539be9f94f27b9e145e1d73c00c69a8eeab65ccfc8b53a229a7af8010e",
+                239_664
+            ),
+            graphics(
+                "mvk-angle/libGLESv2.dylib",
+                "0450910c3570d2118a6de0cf24f247c215e1813be978fc0a367c0766149b0b92",
+                15_264_800
+            ),
+            graphics(
+                "mvk-angle/libMoltenVK.dylib",
+                "6979d03daad0474786d7601c835db2d6830dc50b47df9fdbce61acbabae60487",
+                10_646_416
+            ),
+            graphics(
+                "mvk-angle/MoltenVK_icd.json",
+                "578ff08cd0d8734619357541771a5abc9c3470ca300030219a971a9e9dbbe466",
+                179
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_angle_fixture_has_data_descriptors_like_the_real_zip() {
+    let zip = angle_zip(&graphics_set());
+    let mut flags = Vec::new();
+    let mut at = 0;
+    while let Some(found) = zip[at..].windows(4).position(|w| w == b"PK\x03\x04") {
+        let header = at + found;
+        let name_len = usize::from(u16::from_le_bytes([zip[header + 26], zip[header + 27]]));
+        let name = String::from_utf8_lossy(&zip[header + 30..header + 30 + name_len]).into_owned();
+        let flag = u16::from_le_bytes([zip[header + 6], zip[header + 7]]);
+        flags.push((name, flag & 0x08 != 0));
+        at = header + 4;
+    }
+    let files: Vec<&(String, bool)> = flags
+        .iter()
+        .filter(|(name, _)| !name.ends_with('/'))
+        .collect();
+    assert_eq!(files.len(), 6, "{flags:?}");
+    assert!(files.iter().all(|(_, descriptor)| *descriptor), "{flags:?}");
+}
+
+#[test]
+fn folder_tables_that_would_drop_or_stray_a_file_are_refused() {
+    let set = graphics_set();
+    let zip = angle_zip(&set);
+    let mut recipe = graphics_expected(&set);
+    recipe.extend(expected(&library()));
+    let url = "http://127.0.0.1/mvk-angle.zip";
+    let refused = |archives: Vec<Archive>| overridden(archives, &recipe).unwrap_err().to_string();
+    overridden(angle_table(url, &zip), &recipe).unwrap();
+
+    let mut short = angle_table(url, &zip);
+    short[0].entries.pop();
+    assert_eq!(
+        refused(short),
+        "could not use the launch files' sources: \"mvk-angle.zip\" replaces mvk-angle without \
+         mvk-angle/MoltenVK_icd.json"
+    );
+
+    for folder in [".mvk-angle", "../mvk-angle", "a/mvk-angle", ""] {
+        let mut odd = angle_table(url, &zip);
+        odd[0].folder = Some(folder.to_owned());
+        assert!(refused(odd).contains("not a plain folder name"), "{folder}");
+    }
+
+    let mut nested = table(url, &zip);
+    nested[0].folder = Some("mods".to_owned());
+    assert_eq!(
+        refused(nested),
+        format!(
+            "could not use the launch files' sources: \"{NAME}\" places {PLAYFAB} outside mods"
+        )
+    );
+
+    let mut twice = angle_table(url, &zip);
+    let mut again = table("http://127.0.0.1/again.zip", &zip);
+    again[0].entries[0].file = mvk_angle_files()[0].to_owned();
+    twice.extend(again);
+    assert_eq!(
+        refused(twice),
+        format!(
+            "could not use the launch files' sources: {} is placed twice",
+            mvk_angle_files()[0]
+        )
+    );
+}
+
+#[cfg(debug_assertions)]
+fn angle_server(zip: &[u8], requests: usize) -> (mockito::ServerGuard, mockito::Mock, String) {
+    let mut server = Server::new();
+    let mock = server
+        .mock("GET", "/mvk-angle.zip")
+        .with_body(zip)
+        .expect(requests)
+        .create();
+    let url = format!("{}/mvk-angle.zip", server.url());
+    (server, mock, url)
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn fetch_places_the_graphics_set_as_one_folder_without_the_macosx_entries() {
+    let scratch = Scratch::new("angle");
+    let set = graphics_set();
+    let zip = angle_zip(&set);
+    let (_server, mock, url) = angle_server(&zip, 1);
+    let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+    let outcome = run(&scratch.0, &sources);
+    outcome.result.unwrap();
+    mock.assert();
+    assert_eq!(
+        scratch.listing(),
+        [
+            "downloads",
+            "downloads/.launch-files",
+            "launch-files",
+            "launch-files/mvk-angle",
+            "launch-files/mvk-angle/MoltenVK_icd.json",
+            "launch-files/mvk-angle/libEGL.dylib",
+            "launch-files/mvk-angle/libGLESv2.dylib",
+            "launch-files/mvk-angle/libMoltenVK.dylib",
+        ]
+    );
+    for (file, bytes) in &set {
+        assert_eq!(
+            &fs::read(scratch.0.join(LAUNCH_FILES_DIR).join(file)).unwrap(),
+            bytes
+        );
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_wrong_graphics_entry_leaves_the_previous_folder_as_it_was() {
+    let scratch = Scratch::new("angle-wrong-entry");
+    let set = graphics_set();
+    // An older set: one file of another build, so a fetch is due, and a file no set has.
+    let previous = with_file(&set, "mvk-angle/libGLESv2.dylib", b"an older libGLESv2");
+    scratch.put_angle(&previous);
+    fs::write(scratch.angle().join("notes.txt"), b"left by hand").unwrap();
+    let before = scratch.angle_contents();
+    let zip = angle_zip(&with_file(
+        &set,
+        "mvk-angle/libMoltenVK.dylib",
+        b"another MoltenVK",
+    ));
+    let (_server, mock, url) = angle_server(&zip, 1);
+    let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+    let error = run(&scratch.0, &sources).result.unwrap_err();
+    mock.assert();
+    assert!(
+        matches!(
+            error,
+            FetchError::WrongBuild {
+                role: Role::Graphics,
+                file: "mvk-angle/libMoltenVK.dylib"
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "a fetched launch file is not the expected build: graphics (libMoltenVK.dylib)"
+    );
+    assert_eq!(scratch.angle_contents(), before);
+    assert!(!scratch.angle_temp().exists());
+    assert!(!scratch.archives().join(ANGLE_NAME).exists());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn an_angle_zip_without_one_entry_leaves_the_previous_folder_as_it_was() {
+    let scratch = Scratch::new("angle-no-entry");
+    let set = graphics_set();
+    scratch.put_angle(&set[..3]);
+    let before = scratch.angle_contents();
+    let zip = angle_zip(&set[..3]);
+    let (_server, _mock, url) = angle_server(&zip, 1);
+    let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+    let error = run(&scratch.0, &sources).result.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "mvk-angle.zip has no file mvk-angle/MoltenVK_icd.json"
+    );
+    assert_eq!(scratch.angle_contents(), before);
+    assert!(!scratch.angle_temp().exists());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn one_missing_or_wrong_graphics_file_fetches_the_archive_again() {
+    let set = graphics_set();
+    let zip = angle_zip(&set);
+    let missing: Vec<_> = set[..3].to_vec();
+    let wrong = with_file(&set, "mvk-angle/MoltenVK_icd.json", b"{}");
+    let shorter = with_file(&set, "mvk-angle/libEGL.dylib", &set[0].1[..100]);
+    for (case, previous) in [("missing", missing), ("wrong", wrong), ("shorter", shorter)] {
+        let scratch = Scratch::new(&format!("angle-again-{case}"));
+        scratch.put_angle(&previous);
+        let (_server, mock, url) = angle_server(&zip, 1);
+        let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+        run(&scratch.0, &sources).result.unwrap();
+        mock.assert();
+        let mut placed: Vec<(String, Vec<u8>)> = set
+            .iter()
+            .map(|(file, bytes)| (file.rsplit('/').next().unwrap().to_owned(), bytes.clone()))
+            .collect();
+        placed.sort();
+        assert_eq!(scratch.angle_contents(), placed, "{case}");
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_valid_graphics_set_sends_no_request() {
+    let scratch = Scratch::new("angle-valid");
+    let set = graphics_set();
+    scratch.put_angle(&set);
+    let zip = angle_zip(&set);
+    let mut server = Server::new();
+    let mock = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = format!("{}/mvk-angle.zip", server.url());
+    let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+    let outcome = run(&scratch.0, &sources);
+    outcome.result.unwrap();
+    mock.assert();
+    assert!(outcome.progress.is_empty());
+    assert!(!scratch.archives().exists());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_linked_graphics_folder_is_replaced_without_touching_its_target() {
+    let scratch = Scratch::new("angle-link");
+    let set = graphics_set();
+    let elsewhere = scratch.0.join("upstream-app").join(ANGLE);
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::write(elsewhere.join("libEGL.dylib"), b"upstream's own").unwrap();
+    fs::create_dir_all(scratch.0.join(LAUNCH_FILES_DIR)).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, scratch.angle()).unwrap();
+    let zip = angle_zip(&set);
+    let (_server, _mock, url) = angle_server(&zip, 1);
+    let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+    run(&scratch.0, &sources).result.unwrap();
+    assert!(!fs::symlink_metadata(scratch.angle()).unwrap().is_symlink());
+    assert_eq!(scratch.angle_contents().len(), 4);
+    assert_eq!(
+        fs::read(elsewhere.join("libEGL.dylib")).unwrap(),
+        b"upstream's own"
+    );
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 1);
+    assert!(!scratch.angle_temp().exists());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_temp_folder_left_by_a_killed_run_is_cleared() {
+    let scratch = Scratch::new("angle-leftover");
+    let set = graphics_set();
+    fs::create_dir_all(scratch.angle_temp().join("half")).unwrap();
+    fs::write(scratch.angle_temp().join("libEGL.dylib"), b"half written").unwrap();
+    let zip = angle_zip(&set);
+    let (_server, _mock, url) = angle_server(&zip, 1);
+    let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+    run(&scratch.0, &sources).result.unwrap();
+    assert!(!scratch.angle_temp().exists());
+    assert_eq!(scratch.angle_contents().len(), 4);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_temp_folder_is_cleared_even_when_the_set_is_already_valid() {
+    let scratch = Scratch::new("angle-leftover-valid");
+    let set = graphics_set();
+    scratch.put_angle(&set);
+    fs::create_dir_all(scratch.angle_temp()).unwrap();
+    fs::write(scratch.angle_temp().join("libEGL.dylib"), b"an old set").unwrap();
+    let zip = angle_zip(&set);
+    let (_server, mock, url) = angle_server(&zip, 0);
+    let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+    run(&scratch.0, &sources).result.unwrap();
+    mock.assert();
+    assert!(!scratch.angle_temp().exists());
+    assert_eq!(scratch.angle_contents().len(), 4);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_link_at_the_temp_folder_path_is_not_followed() {
+    let scratch = Scratch::new("angle-temp-link");
+    let set = graphics_set();
+    let outside = scratch.0.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("keep"), b"not bmac's to write").unwrap();
+    fs::create_dir_all(scratch.0.join(LAUNCH_FILES_DIR)).unwrap();
+    std::os::unix::fs::symlink(&outside, scratch.angle_temp()).unwrap();
+    let zip = angle_zip(&set);
+    let (_server, _mock, url) = angle_server(&zip, 1);
+    let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+    run(&scratch.0, &sources).result.unwrap();
+    let names: Vec<String> = fs::read_dir(&outside)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["keep"]);
+    assert_eq!(
+        fs::read(outside.join("keep")).unwrap(),
+        b"not bmac's to write"
+    );
+    assert!(fs::symlink_metadata(scratch.angle_temp()).is_err());
+    assert!(!fs::symlink_metadata(scratch.angle()).unwrap().is_symlink());
+    let mut placed: Vec<(String, Vec<u8>)> = set
+        .iter()
+        .map(|(file, bytes)| (file.rsplit('/').next().unwrap().to_owned(), bytes.clone()))
+        .collect();
+    placed.sort();
+    assert_eq!(scratch.angle_contents(), placed);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn an_old_set_that_cannot_be_deleted_does_not_fail_the_fetch() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = Scratch::new("angle-undeletable");
+    let set = graphics_set();
+    scratch.put_angle(&with_file(
+        &set,
+        "mvk-angle/libEGL.dylib",
+        b"an older libEGL",
+    ));
+    // A folder whose entries cannot be removed keeps the old set from being deleted once it is swapped out.
+    let locked = scratch.angle().join("locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(locked.join("stuck"), b"stuck").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let zip = angle_zip(&set);
+    let (_server, mock, url) = angle_server(&zip, 1);
+    let sources = overridden(angle_table(&url, &zip), &graphics_expected(&set)).unwrap();
+
+    let first = run(&scratch.0, &sources).result;
+    let left_locked = scratch.angle_temp().join("locked");
+    let left = left_locked.exists();
+    if left {
+        fs::set_permissions(&left_locked, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    first.unwrap();
+    assert!(
+        left,
+        "the old set was deleted, so the failure path was not reached"
+    );
+    assert_eq!(scratch.angle_contents().len(), 4);
+    assert_eq!(
+        fs::read(scratch.angle().join("libEGL.dylib")).unwrap(),
+        set[0].1
+    );
+
+    // The next run finds the set valid, sends no request, and clears what was left.
+    run(&scratch.0, &sources).result.unwrap();
+    mock.assert();
+    assert!(!scratch.angle_temp().exists());
 }
 
 #[test]
