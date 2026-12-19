@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-070 (f050bcc): download failure lines; unwritable folders have their own line
-In progress: T-056 (stop game; review and live check). M1 runs in order T-057 to T-068.
+Last merged: T-056 (ab59f57): bmac launch stops the game on SIGINT/SIGTERM
+In progress: T-057 (game log file), T-071 (game quits cleanly on Stop). M1 then runs T-058 to T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -15,8 +15,8 @@ Waiting on Nasir (S-1):
 |---|---|---|---|
 | S-15 | Lay out how the files 1.26.71.1 needs beyond the engine reach a player's Mac (ADR-015) | docs | done |
 | T-055 | Start a profile's game from the CLI with bmac launch | backend | done |
-| T-056 | Stop a game bmac started | backend | in_progress |
-| T-057 | Capture each game's output in a log file bmac follows | backend | todo |
+| T-056 | Stop a game bmac started | backend | done |
+| T-057 | Capture each game's output in a log file bmac follows | backend | in_progress |
 | T-058 | One running game at a time; `bmac stop` | backend | todo |
 | T-059 | Report whether a profile's game can start | backend | todo |
 | T-060 | List 1.26.71.1 among the versions that run | backend | todo |
@@ -27,6 +27,7 @@ Waiting on Nasir (S-1):
 | T-065 | Play starts the profile's game, Stop while it runs | ui | todo |
 | T-066 | Running game's log behind Details | ui | todo |
 | T-067 | Smoke launch in the full gate | infra | todo |
+| T-071 | Make the game quit cleanly when bmac stops it | core | in_progress |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | todo |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |

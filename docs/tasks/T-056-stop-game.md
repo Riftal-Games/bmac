@@ -3,7 +3,7 @@ id: T-056
 title: Stop a game bmac started, killing it when it does not quit
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-055]
 e2e: false
 paths:
@@ -45,3 +45,10 @@ the client hangs. Its exit is reported as one of quit, stopped, incompatible or 
   the constant should say so.
 
 ## Log
+
+## Result
+Merged ab59f57 (2026-12-19), full gate PASS. `Game` runs the client in its own process group; stop sends SIGTERM
+to the group, SIGKILL after 10 s, then SIGKILL to any leftovers; dropping the handle leaves the game running.
+`bmac launch` stops the game on SIGINT/SIGTERM and exits 0 for quit or stopped. Live (main session): SIGTERM to
+`bmac launch` on 1.26.71.1 ended the game after 10.0 s with "bmac: stopping the game" and exit 0; Cmd+Q in the game
+gave exit 0. The real client ignores SIGTERM, so Stop is always a kill: T-071.

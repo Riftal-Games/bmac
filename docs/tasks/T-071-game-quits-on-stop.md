@@ -3,7 +3,7 @@ id: T-071
 title: Make the game quit cleanly when bmac stops it
 milestone: M1
 area: core
-status: todo
+status: in_progress
 depends_on: [T-056]
 e2e: false
 paths:

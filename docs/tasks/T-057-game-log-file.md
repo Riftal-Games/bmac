@@ -3,7 +3,7 @@ id: T-057
 title: Capture each game's output in a log file that bmac follows line by line
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-056]
 e2e: false
 paths:
