@@ -68,6 +68,7 @@ struct Get<'a> {
     size: u64,
     digest: Option<Digest>,
     http_origins: Vec<&'a str>,
+    allowed_hosts: Option<Vec<&'a str>>,
     free_space: &'a dyn Fn(&Path) -> io::Result<u64>,
     /// Sets the cancel flag once progress reaches this; 0 sets it before the download starts.
     cancel_at: u64,
@@ -79,6 +80,7 @@ fn get(url: &str, size: u64) -> Get<'_> {
         size,
         digest: None,
         http_origins: vec![url],
+        allowed_hosts: None,
         free_space: FREE,
         cancel_at: u64::MAX,
     }
@@ -102,6 +104,7 @@ impl Get<'_> {
             size: self.size,
             digest: self.digest,
             http_origins: &self.http_origins,
+            allowed_hosts: self.allowed_hosts.as_deref(),
         };
         let checks = Checks {
             free_space: self.free_space,
@@ -602,6 +605,126 @@ fn plain_http_is_refused_without_an_override() {
     assert_eq!(error, DownloadError::NotHttps);
     assert_no_leak(&error);
     none.assert();
+}
+
+#[test]
+fn first_url_outside_the_allowed_hosts_sends_no_request() {
+    let scratch = Scratch::new("host-first");
+    let mut server = Server::new();
+    let none = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    let error = Get {
+        allowed_hosts: Some(vec!["github.com"]),
+        ..get(&url, 3)
+    }
+    .run(&scratch.target())
+    .result
+    .unwrap_err();
+    assert_eq!(error, DownloadError::HostNotAllowed);
+    assert_no_leak(&error);
+    none.assert();
+    assert!(!scratch.part().exists());
+}
+
+/// The target is the other server under the name `localhost`, a host outside the list, with plain http allowed to
+/// it so that only the host check can refuse it.
+#[cfg(debug_assertions)]
+#[test]
+fn redirect_outside_the_allowed_hosts_sends_no_request_there() {
+    let scratch = Scratch::new("host-redirect-out");
+    let mut other = Server::new();
+    let none = other.mock("GET", Matcher::Any).expect(0).create();
+    let other_url = format!("http://localhost:{}", other.socket_address().port());
+    let mut server = Server::new();
+    let start = mock(&mut server, "/start")
+        .with_status(302)
+        .with_header("location", &format!("{other_url}/file?token={TOKEN}"))
+        .create();
+    let url = url(&server, "/start");
+    let error = Get {
+        http_origins: vec![&url, &other_url],
+        allowed_hosts: Some(vec!["127.0.0.1"]),
+        ..get(&url, 3)
+    }
+    .run(&scratch.target())
+    .result
+    .unwrap_err();
+    assert_eq!(error, DownloadError::HostNotAllowed);
+    assert_no_leak(&error);
+    for text in [error.to_string(), format!("{error:?}")] {
+        assert!(!text.contains("localhost"), "{text}");
+    }
+    start.assert();
+    none.assert();
+    assert!(!scratch.target().exists());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn redirect_inside_the_allowed_hosts_is_followed() {
+    let scratch = Scratch::new("host-redirect-in");
+    let mut other = Server::new();
+    let file = other
+        .mock("GET", "/file")
+        .match_header("cookie", Matcher::Missing)
+        .with_body("abc")
+        .create();
+    let mut server = Server::new();
+    mock(&mut server, "/start")
+        .with_status(302)
+        .with_header("location", &format!("{}/file", other.url()))
+        .create();
+    let url = url(&server, "/start");
+    let other_url = other.url();
+    Get {
+        http_origins: vec![&url, &other_url],
+        allowed_hosts: Some(vec!["github.com", "127.0.0.1"]),
+        ..get(&url, 3)
+    }
+    .run(&scratch.target())
+    .result
+    .unwrap();
+    file.assert();
+    assert_eq!(fs::read(scratch.target()).unwrap(), b"abc");
+}
+
+#[test]
+fn an_allowed_host_still_needs_https() {
+    let scratch = Scratch::new("host-https");
+    let mut server = Server::new();
+    let none = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    let error = Get {
+        http_origins: vec![],
+        allowed_hosts: Some(vec!["127.0.0.1"]),
+        ..get(&url, 3)
+    }
+    .run(&scratch.target())
+    .result
+    .unwrap_err();
+    assert_eq!(error, DownloadError::NotHttps);
+    none.assert();
+}
+
+#[test]
+fn hosts_match_exactly_ignoring_case() {
+    let allowed = ["GitHub.com", "release-assets.githubusercontent.com"];
+    for host in ["github.com", "release-assets.githubusercontent.com"] {
+        assert!(host_allowed(host, Some(&allowed)), "{host}");
+    }
+    for host in [
+        "api.github.com",
+        "github.com.example.test",
+        "evilgithub.com",
+        "github.co",
+        "github.com.",
+        "objects.githubusercontent.com",
+        "githubusercontent.com",
+    ] {
+        assert!(!host_allowed(host, Some(&allowed)), "{host}");
+    }
+    assert!(!host_allowed("github.com", Some(&[])));
+    assert!(host_allowed("anything.example.test", None));
 }
 
 #[test]

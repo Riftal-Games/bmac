@@ -270,6 +270,7 @@ fn fetch_all(
             size,
             digest: file.digest().ok().copied(),
             http_origins: &http_origins,
+            allowed_hosts: None,
         };
         let mut throttle = Throttle::new(Instant::now());
         let mut progress = |done| {

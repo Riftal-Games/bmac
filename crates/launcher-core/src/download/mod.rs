@@ -4,7 +4,8 @@
 //! deletes the `.part`; a network error or a cancel keeps it, so the next call resumes from it.
 //!
 //! Redirects are followed here: ureq would drop the caller's headers on every redirect. Those headers (Play's
-//! download cookie) are sent only while scheme, host and port stay those of the first URL, as libcurl does.
+//! download cookie) are sent only while scheme, host and port stay those of the first URL, as libcurl does. A
+//! caller's list of allowed hosts is checked before each request, the first URL's included.
 //! Errors hold no URL, header or body text, because download URLs and cookies carry tokens.
 
 use std::fmt;
@@ -100,6 +101,9 @@ pub struct Download<'a> {
     /// Debug builds only: URLs whose scheme, host and port may be fetched over plain http, for a mock server
     /// behind an endpoint override. Every other hop, the first URL included, must be https.
     pub http_origins: &'a [&'a str],
+    /// Hosts the first URL and every redirect may name, compared lowercase and exactly: no subdomains. `None`
+    /// allows any host. Allowing a host does not allow plain http to it.
+    pub allowed_hosts: Option<&'a [&'a str]>,
 }
 
 /// Downloads to `target`, resuming from `<target>.part` if one exists. `progress` gets the bytes on disk so far,
@@ -195,6 +199,9 @@ fn fetch(
             return Err(DownloadError::Cancelled);
         }
         let here = origin(&url)?;
+        if !host_allowed(&here.1, download.allowed_hosts) {
+            return Err(DownloadError::HostNotAllowed);
+        }
         if here.0 != "https" && !http_origins.contains(&here) {
             return Err(DownloadError::NotHttps);
         }
@@ -236,6 +243,11 @@ fn fetch(
         return copy(&mut stream, file, start, download.size, progress, cancel);
     }
     Err(DownloadError::TooManyRedirects)
+}
+
+/// `host` is already lowercase, as [`origin`] gives it.
+fn host_allowed(host: &str, allowed: Option<&[&str]>) -> bool {
+    allowed.is_none_or(|allowed| allowed.iter().any(|entry| entry.eq_ignore_ascii_case(host)))
 }
 
 /// Accepts only `Content-Range: bytes <offset>-<size - 1>/<size>`, every number plain digits.
@@ -405,6 +417,8 @@ pub enum DownloadError {
     Http(HttpError),
     /// The URL, or a redirect, is not `https` in a release build.
     NotHttps,
+    /// The URL, or a redirect, names a host outside the caller's allowed list.
+    HostNotAllowed,
     TooManyRedirects,
     /// A redirect without a usable `Location`.
     BadResponse,
@@ -430,6 +444,9 @@ impl fmt::Display for DownloadError {
         match self {
             Self::Http(error) => write!(f, "the download failed: {error}"),
             Self::NotHttps => f.write_str("the download address is not https"),
+            Self::HostNotAllowed => {
+                f.write_str("the download address is not on a server bmac downloads from")
+            }
             Self::TooManyRedirects => f.write_str("the download was redirected too many times"),
             Self::BadResponse => f.write_str("the download server sent an invalid response"),
             Self::NoSpace { needed, available } => write!(
