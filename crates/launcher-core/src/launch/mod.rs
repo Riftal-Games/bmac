@@ -12,6 +12,9 @@
 //! [`prepare`], and [`Claim::start`] starts the game and records it as [`Playing`]. [`stop_running`] stops it from
 //! any bmac process.
 //!
+//! [`begin`] runs that sequence, check to start, for `bmac launch` and the app alike; each adds its own [`Steps`]
+//! between the steps.
+//!
 //! The client is started through the helper bundle ([`gamebundle`]), so macOS shows it as "bmac". It gets:
 //!
 //! - `-dg`: a run folder, `<data dir>/game-run/<version>/`, rebuilt from links on each launch. The downloaded
@@ -556,6 +559,75 @@ pub fn open_log(launch: &Launch) -> Result<GameLog, LaunchError> {
         &launch.profile_id,
         SystemTime::now(),
     )
+}
+
+/// What a caller of [`begin`] does between its steps. Each method's default does nothing. An error from a method
+/// ends the launch there, and [`begin`] returns it; whatever the steps before it wrote stays.
+pub trait Steps {
+    /// What [`begin`] fails with: a step's own error, or one of the launch's.
+    type Error: From<LaunchError>;
+
+    /// After the check passes, before the claim.
+    fn checked(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    /// Once, when another process holds the claim's lock and the claim waits for it.
+    fn waiting(&mut self) {}
+
+    /// After [`prepare`], before the log is created.
+    fn prepared(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    /// After the log is created, before the game starts.
+    fn log_opened(&mut self, _log: &GameLog) {}
+}
+
+/// [`Steps`] that add nothing.
+pub struct NoSteps;
+
+impl Steps for NoSteps {
+    type Error = LaunchError;
+}
+
+/// A game [`begin`] started.
+pub struct Started {
+    pub playing: Playing,
+    /// A reader of the game's log from its start, for [`Playing::wait_following`].
+    pub log: fs::File,
+}
+
+/// Starts the profile `profile_id`'s game: [`check`], [`claim_waiting`], [`prepare`], [`open_log`] and
+/// [`Claim::start`], with `steps` called between them.
+pub fn begin<S: Steps>(
+    data_dir: &Path,
+    engine_dir: &Path,
+    profile_id: &str,
+    steps: &mut S,
+) -> Result<Started, S::Error> {
+    begin_after(data_dir, || check(data_dir, engine_dir, profile_id), steps)
+}
+
+/// [`begin`] with the check passed in, so tests can check with a stand-in of their own.
+fn begin_after<S: Steps>(
+    data_dir: &Path,
+    check: impl FnOnce() -> Result<Launch, LaunchError>,
+    steps: &mut S,
+) -> Result<Started, S::Error> {
+    let planned = check()?;
+    steps.checked()?;
+    let claim = claim_waiting(data_dir, || steps.waiting())?;
+    prepare(&planned)?;
+    steps.prepared()?;
+    let log = open_log(&planned)?;
+    steps.log_opened(&log);
+    let reader = log.reader().map_err(LaunchError::Start)?;
+    let playing = claim.start(&planned, &log)?;
+    Ok(Started {
+        playing,
+        log: reader,
+    })
 }
 
 fn write_error(path: &Path, source: io::Error) -> LaunchError {

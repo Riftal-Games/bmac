@@ -7,7 +7,7 @@
 
 use std::fs::File;
 use std::mem;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
@@ -204,28 +204,14 @@ async fn game_launch_from(
     profile_id: String,
     emit: impl Fn(GameEvent) + Send + Sync + 'static,
 ) -> Result<(), ErrorKind> {
-    let (playing, log) =
-        ipc::blocking(move || start(&data_dir, &engine_dir, &profile_id).map_err(launch_error))
-            .await?;
+    let started = ipc::blocking(move || {
+        launch::begin(&data_dir, &engine_dir, &profile_id, &mut launch::NoSteps)
+            .map_err(launch_error)
+    })
+    .await?;
     emit(GameEvent::Started);
-    tauri::async_runtime::spawn_blocking(move || watch(&playing, log, &emit));
+    tauri::async_runtime::spawn_blocking(move || watch(&started.playing, started.log, &emit));
     Ok(())
-}
-
-/// `bmac launch`'s steps: check, claim the one game, lay out its files, open its log, and start it. Returns the
-/// game and a reader of its log.
-fn start(
-    data_dir: &Path,
-    engine_dir: &Path,
-    profile_id: &str,
-) -> Result<(Playing, File), LaunchError> {
-    let planned = launch::check(data_dir, engine_dir, profile_id)?;
-    let claim = launch::claim(data_dir)?;
-    launch::prepare(&planned)?;
-    let log = launch::open_log(&planned)?;
-    let reader = log.reader().map_err(LaunchError::Start)?;
-    let playing = claim.start(&planned, &log)?;
-    Ok((playing, reader))
 }
 
 /// Waits for the game to end, sending the lines it writes to `log` as `log` events, then its `exited` event.

@@ -1363,3 +1363,224 @@ fn a_release_build_ignores_the_stand_in_variable() {
         "/bin/sleep",
     );
 }
+
+/// [`Steps`] that record each call by name, and fail at the step `fail_at` names.
+#[derive(Default)]
+struct RecordedSteps {
+    calls: Vec<String>,
+    fail_at: Option<&'static str>,
+    waiting: Option<std::sync::mpsc::Sender<()>>,
+}
+
+#[derive(Debug)]
+enum StepError {
+    Launch(LaunchError),
+    Failed(&'static str),
+}
+
+impl From<LaunchError> for StepError {
+    fn from(error: LaunchError) -> Self {
+        Self::Launch(error)
+    }
+}
+
+impl RecordedSteps {
+    fn call(&mut self, step: &'static str) -> Result<(), StepError> {
+        self.calls.push(step.to_owned());
+        match self.fail_at {
+            Some(failing) if failing == step => Err(StepError::Failed(step)),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Steps for RecordedSteps {
+    type Error = StepError;
+
+    fn checked(&mut self) -> Result<(), StepError> {
+        self.call("checked")
+    }
+
+    fn waiting(&mut self) {
+        self.calls.push("waiting".to_owned());
+        if let Some(waiting) = &self.waiting {
+            waiting.send(()).unwrap();
+        }
+    }
+
+    fn prepared(&mut self) -> Result<(), StepError> {
+        self.call("prepared")
+    }
+
+    fn log_opened(&mut self, log: &GameLog) {
+        self.calls.push(format!("log {}", log.path().display()));
+    }
+}
+
+/// [`check_for`] with a stand-in, `program`, which gets `args` in place of the launch's arguments.
+fn stand_in_check(
+    s: &Setup,
+    program: PathBuf,
+    args: &[&str],
+) -> impl FnOnce() -> Result<Launch, LaunchError> + Send + use<> {
+    let (data, engine, args) = (s.data.clone(), s.engine.clone(), os(args));
+    move || {
+        let mut launch = check_for(&data, &engine, ID, Some(PathBuf::from(COMPILED)))?;
+        launch.program = Program::StandIn(program);
+        launch.args = args;
+        Ok(launch)
+    }
+}
+
+fn the_one_log(data: &Path) -> PathBuf {
+    let logs: Vec<PathBuf> = fs::read_dir(paths::logs_dir(data).join(ID))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(logs.len(), 1, "{logs:?}");
+    logs.into_iter().next().unwrap()
+}
+
+#[test]
+fn begin_runs_the_steps_in_order_and_starts_the_game_as_the_running_one() {
+    let s = setup("begin-order");
+    let mut steps = RecordedSteps::default();
+    let check = stand_in_check(&s, PathBuf::from(COMPILED), &["30"]);
+    let started = begin_after(&s.data, check, &mut steps).unwrap();
+    let recorded = running(&s.data).unwrap();
+    let stopped = started.playing.stop();
+
+    let log = the_one_log(&s.data);
+    assert_eq!(
+        steps.calls,
+        ["checked", "prepared", &format!("log {}", log.display())]
+    );
+    let recorded = recorded.expect("the started game is not the running one");
+    assert_eq!(recorded.pid(), started.playing.pid());
+    assert_eq!(recorded.profile(), ID);
+    assert_eq!(recorded.log(), log);
+    assert_eq!(stopped.unwrap(), Outcome::Stopped);
+    assert!(running(&s.data).unwrap().is_none());
+}
+
+#[test]
+fn begin_hands_back_a_reader_of_the_games_log_from_its_first_line() {
+    let s = setup("begin-reader");
+    let stand_in = recording_stand_in(&s.data, &s.data.join("record"));
+    let check = stand_in_check(&s, stand_in, &[]);
+    let started = begin_after(&s.data, check, &mut NoSteps).unwrap();
+    let mut lines = Vec::new();
+    let outcome = started
+        .playing
+        .wait_following(&AtomicBool::new(false), started.log, |line| {
+            lines.push(line.to_owned())
+        })
+        .unwrap();
+    assert_eq!(outcome, Outcome::Quit);
+    assert_eq!(lines, ["Loaded Minecraft library"]);
+}
+
+#[test]
+fn begin_refuses_with_the_checks_reason_before_any_step_while_a_game_runs() {
+    let s = setup("begin-playing");
+    let game = sleeping_game(&s.data);
+    let mut steps = RecordedSteps::default();
+    let check = stand_in_check(&s, PathBuf::from(COMPILED), &["30"]);
+    let refused = begin_after(&s.data, check, &mut steps);
+    game.stop().unwrap();
+    match refused {
+        Err(StepError::Launch(LaunchError::Playing { profile })) => assert_eq!(profile, "p1"),
+        Err(other) => panic!("{other:?}"),
+        Ok(_) => panic!("a second game started"),
+    }
+    assert!(steps.calls.is_empty(), "{:?}", steps.calls);
+}
+
+#[test]
+fn a_failed_step_ends_begin_there_and_releases_the_claim() {
+    for (failing, calls) in [
+        ("checked", &["checked"][..]),
+        ("prepared", &["checked", "prepared"][..]),
+    ] {
+        let s = setup(&format!("begin-fails-{failing}"));
+        let mut steps = RecordedSteps {
+            fail_at: Some(failing),
+            ..RecordedSteps::default()
+        };
+        let check = stand_in_check(&s, PathBuf::from(COMPILED), &["30"]);
+        let launch = stand_in_check(&s, PathBuf::from(COMPILED), &["30"])().unwrap();
+        match begin_after(&s.data, check, &mut steps) {
+            Err(StepError::Failed(step)) => assert_eq!(step, failing),
+            Err(other) => panic!("{other:?}"),
+            Ok(_) => panic!("a game started after {failing} failed"),
+        }
+        assert_eq!(steps.calls, calls);
+        assert_eq!(
+            launch.run_folder.exists(),
+            failing == "prepared",
+            "{failing}"
+        );
+        assert!(!paths::logs_dir(&s.data).exists(), "{failing}");
+        assert!(running(&s.data).unwrap().is_none());
+        claim_at_once(&s.data);
+    }
+}
+
+/// Takes the claim, panicking instead of waiting when something still holds it, so a leaked claim fails a test
+/// rather than hanging it.
+fn claim_at_once(data: &Path) -> Claim {
+    claim_waiting(data, || panic!("the claim is still held")).unwrap()
+}
+
+#[test]
+fn a_game_that_fails_to_start_ends_begin_after_the_log_and_releases_the_claim() {
+    let s = setup("begin-start-fails");
+    let mut steps = RecordedSteps::default();
+    let check = stand_in_check(&s, s.data.join("no-such-stand-in"), &[]);
+    match begin_after(&s.data, check, &mut steps) {
+        Err(StepError::Launch(LaunchError::Start(_))) => {}
+        Err(other) => panic!("{other:?}"),
+        Ok(_) => panic!("a missing stand-in started"),
+    }
+    let log = the_one_log(&s.data);
+    assert_eq!(
+        steps.calls,
+        ["checked", "prepared", &format!("log {}", log.display())]
+    );
+    assert!(running(&s.data).unwrap().is_none());
+    claim_at_once(&s.data);
+}
+
+#[test]
+fn begin_says_once_that_it_waits_for_another_claim_then_starts_after_it() {
+    let s = setup("begin-waiting");
+    let held = claim(&s.data).unwrap();
+    let (sender, waited) = std::sync::mpsc::channel();
+    let mut steps = RecordedSteps {
+        waiting: Some(sender),
+        ..RecordedSteps::default()
+    };
+    let check = stand_in_check(&s, PathBuf::from(COMPILED), &["30"]);
+    let data = s.data.clone();
+    let begun = std::thread::spawn(move || {
+        let started = begin_after(&data, check, &mut steps);
+        (started, steps.calls)
+    });
+    waited.recv_timeout(Duration::from_secs(10)).unwrap();
+    drop(held);
+    let (started, calls) = begun.join().unwrap();
+    let started = started.unwrap();
+    assert_eq!(started.playing.stop().unwrap(), Outcome::Stopped);
+    assert_eq!(calls[..3], ["checked", "waiting", "prepared"]);
+    assert_eq!(calls.len(), 4);
+}
+
+#[test]
+fn claiming_at_once_fails_instead_of_waiting_while_the_claim_is_held() {
+    let s = setup("claim-at-once");
+    let held = claim(&s.data).unwrap();
+    let taken = std::panic::catch_unwind(|| claim_at_once(&s.data));
+    assert!(taken.is_err(), "a held claim was taken again");
+    drop(held);
+    claim_at_once(&s.data);
+}

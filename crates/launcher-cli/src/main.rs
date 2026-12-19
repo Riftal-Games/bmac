@@ -19,7 +19,7 @@ use launcher_core::http::Http;
 use launcher_core::install::{self, Event};
 use launcher_core::installed;
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
-use launcher_core::launch::{self, Crash, Launch, Outcome};
+use launcher_core::launch::{self, Crash, GameLog, Launch, Outcome};
 use launcher_core::paths;
 use launcher_core::profiles::{self, Profile};
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
@@ -276,65 +276,28 @@ fn launch_check(profile: &str) -> ExitCode {
 }
 
 fn launch_profile(profile: &str) -> ExitCode {
-    let planned = match checked(profile) {
-        Ok(planned) => planned,
+    let dirs = || -> CliResult<_> { Ok((paths::data_dir()?, launch::engine_dir()?)) };
+    let (data_dir, engine_dir) = match dirs() {
+        Ok(dirs) => dirs,
         Err(error) => {
             eprintln!("bmac: {error}");
             return ExitCode::FAILURE;
         }
     };
-    let stop = Arc::new(AtomicBool::new(false));
-    for signal in [SIGINT, SIGTERM] {
-        if let Err(error) = signal_hook::flag::register(signal, Arc::clone(&stop)) {
-            eprintln!("bmac: could not watch for Ctrl+C: {error}");
-            return ExitCode::FAILURE;
-        }
-    }
-    let claimed = paths::data_dir()
-        .map_err(|error| error.to_string())
-        .and_then(|data_dir| {
-            launch::claim_waiting(&data_dir, || eprintln!("bmac: waiting for another bmac"))
-                .map_err(|error| error.to_string())
-        });
-    let claim = match claimed {
-        Ok(claim) => claim,
-        Err(error) => {
-            eprintln!("bmac: {error}");
-            return ExitCode::FAILURE;
-        }
+    let mut steps = LaunchSteps {
+        stop: Arc::new(AtomicBool::new(false)),
+        echo: Echo::default(),
     };
-    if let Err(error) = launch::prepare(&planned) {
-        eprintln!("bmac: {error}");
-        return ExitCode::FAILURE;
-    }
-    if stop.load(Ordering::SeqCst) {
-        return ExitCode::SUCCESS;
-    }
-    let log = match launch::open_log(&planned) {
-        Ok(log) => log,
-        Err(error) => {
-            eprintln!("bmac: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut echo = Echo::default();
-    echo.line(&format!("log: {}", log.path().display()));
-    let started = log
-        .reader()
-        .map_err(|error| format!("could not start the game: {error}"))
-        .and_then(|reader| {
-            let game = claim
-                .start(&planned, &log)
-                .map_err(|error| error.to_string())?;
-            Ok((reader, game))
-        });
-    let (reader, game) = match started {
+    let started = match launch::begin(&data_dir, &engine_dir, profile, &mut steps) {
         Ok(started) => started,
-        Err(error) => {
+        Err(LaunchEnd::Stopped) => return ExitCode::SUCCESS,
+        Err(LaunchEnd::Failed(error)) => {
             eprintln!("bmac: {error}");
             return ExitCode::FAILURE;
         }
     };
+    let LaunchSteps { stop, mut echo } = steps;
+    let (game, reader) = (started.playing, started.log);
     eprintln!("bmac: game started, pid {}", game.pid());
     announce_stop(Arc::clone(&stop));
     match game.wait_following(&stop, reader, |line| echo.line(line)) {
@@ -352,6 +315,54 @@ fn launch_profile(profile: &str) -> ExitCode {
             eprintln!("bmac: could not wait for the game: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// `bmac launch`'s own part of [`launch::begin`]: Ctrl+C is watched from a passed check on, a Ctrl+C during the
+/// preparation ends the launch before the game starts, and the log's path is the first line of output.
+struct LaunchSteps {
+    stop: Arc<AtomicBool>,
+    echo: Echo,
+}
+
+/// Why [`launch::begin`] started no game for `bmac launch`.
+enum LaunchEnd {
+    /// A Ctrl+C before the game started, which ends `bmac launch` without an error.
+    Stopped,
+    Failed(String),
+}
+
+impl From<launch::LaunchError> for LaunchEnd {
+    fn from(error: launch::LaunchError) -> Self {
+        Self::Failed(error.to_string())
+    }
+}
+
+impl launch::Steps for LaunchSteps {
+    type Error = LaunchEnd;
+
+    fn checked(&mut self) -> Result<(), LaunchEnd> {
+        for signal in [SIGINT, SIGTERM] {
+            signal_hook::flag::register(signal, Arc::clone(&self.stop)).map_err(|error| {
+                LaunchEnd::Failed(format!("could not watch for Ctrl+C: {error}"))
+            })?;
+        }
+        Ok(())
+    }
+
+    fn waiting(&mut self) {
+        eprintln!("bmac: waiting for another bmac");
+    }
+
+    fn prepared(&mut self) -> Result<(), LaunchEnd> {
+        if self.stop.load(Ordering::SeqCst) {
+            return Err(LaunchEnd::Stopped);
+        }
+        Ok(())
+    }
+
+    fn log_opened(&mut self, log: &GameLog) {
+        self.echo.line(&format!("log: {}", log.path().display()));
     }
 }
 
