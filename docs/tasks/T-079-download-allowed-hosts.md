@@ -3,7 +3,7 @@ id: T-079
 title: Refuse download redirects to hosts outside a caller's list
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:

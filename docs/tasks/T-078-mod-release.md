@@ -3,7 +3,7 @@ id: T-078
 title: Build the compatibility mod reproducibly and publish it as a Riftal-Games release
 milestone: M3b
 area: core
-status: todo
+status: in_progress
 depends_on: [T-077]
 e2e: false
 paths:

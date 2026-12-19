@@ -3,7 +3,7 @@ id: T-077
 title: Copy mcpelauncher-updates into Riftal-Games with a bmac branch for 1.26.71.1
 milestone: M3b
 area: core
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -55,3 +55,11 @@ Riftal-Games/mcpelauncher-updates is a standalone copy of upstream's mod with pu
 
 ## Log
 - 2026-12-19 Nasir: agents may download the mvk-angle and PlayFab 1.9.5 zips from GitHub for this work; mod window only up to 1.26.71.1 (2607102); remove the vendored Google-Play-API and protobuf if only validation uses them; if the zip graphics files differ, switch to them after a world-load check. Launch-files row label stays "Other files" in profileText.ts (Nasir can change it).
+
+## Result
+Merged (2026-12-19). github.com/Riftal-Games/mcpelauncher-updates: public, not a fork, default branch `bmac`, Actions
+off. Branches `main` 72ea6fd and `enable-file-picking` (upstream's), `pr-4` 145560d, `bmac` 8d53e9c: window bound
+2607102, validation code removed, vendored Google-Play-API and protobuf removed, README credit. The arm64 build has
+no validation symbols; NEEDED is libm, libdl, libc. A smoke launch of p2 with it passed. History keeps upstream's
+old Windows DLLs and its pre-2021 GPL licence file (recorded in docs/upstream/compat-mod.md). Notes for T-078 in its
+Log (STANDALONE=ON, strip, reproducible hash).
