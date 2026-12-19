@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId } from "react";
 import type { Profile } from "../ipc/profiles";
 import { ease, focusRing } from "./motion";
@@ -14,12 +14,14 @@ function ProfileButton({
   profile,
   installed,
   downloading,
+  playing,
   selected,
   onSelect,
 }: {
   profile: Profile;
   installed: readonly string[] | null;
   downloading: string | null;
+  playing: boolean;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -49,7 +51,23 @@ function ProfileButton({
       <span
         aria-hidden
         className={`relative size-7 shrink-0 rounded-[7px] transition-colors duration-(--duration-base) ease-(--ease-out) ${tile}`}
-      />
+      >
+        <AnimatePresence>
+          {playing && (
+            <motion.span
+              data-testid="playing-dot"
+              initial={{ scale: 0 }}
+              animate={{ scale: 1 }}
+              exit={{ scale: 0 }}
+              transition={{ duration: 0.2, ease }}
+              className="absolute -top-0.5 -right-0.5 flex size-2.5"
+            >
+              <span className="absolute inset-0 rounded-full bg-accent opacity-60 motion-safe:animate-ping" />
+              <span className="relative size-2.5 rounded-full border-2 border-bg-raised bg-accent" />
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </span>
       <span className="relative flex min-w-0 flex-1 flex-col">
         <span
           id={`${id}-name`}
@@ -58,7 +76,7 @@ function ProfileButton({
           {profile.name}
         </span>
         <span id={`${id}-line`} className="truncate text-xs text-text-muted">
-          {versionLine(profile.version, installed, downloading)}
+          {versionLine(profile.version, installed, downloading, playing)}
         </span>
       </span>
     </motion.button>
@@ -128,11 +146,14 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
 export function ProfileList({
   view,
   selectedId,
+  playingId = null,
   onSelect,
   onRetry,
 }: {
   view: ProfilesView;
   selectedId: string | null;
+  /** The profile whose game runs, if one does. */
+  playingId?: string | null;
   onSelect: (id: string) => void;
   onRetry: () => void;
 }) {
@@ -160,6 +181,7 @@ export function ProfileList({
               profile={profile}
               installed={view.installed}
               downloading={view.downloading}
+              playing={profile.id === playingId}
               selected={profile.id === selectedId}
               onSelect={() => onSelect(profile.id)}
             />

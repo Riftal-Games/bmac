@@ -37,6 +37,8 @@ function backend({
   download = (): Promise<unknown> => new Promise(() => {}),
   signIn = async (): Promise<unknown> => signedIn,
   accept = async (): Promise<unknown> => "accepted",
+  // The greyed Play these tests draw is the check's: the engine isn't built.
+  check = async (): Promise<unknown> => ({ state: "engine_missing" }),
 } = {}) {
   invoke.mockImplementation((command: string) => {
     switch (command) {
@@ -58,6 +60,8 @@ function backend({
         return download();
       case "versions_download_cancel":
         return Promise.resolve(true);
+      case "game_check":
+        return check();
       default:
         throw new Error(`unexpected command ${command}`);
     }

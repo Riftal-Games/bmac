@@ -1,5 +1,7 @@
 import { LayoutGroup, motion } from "motion/react";
 import { useRef, useState, type ReactNode } from "react";
+import { gameView, playingProfile } from "../game/gameView";
+import { useGameSession } from "../game/useGameSession";
 import { AccountCorner } from "../google/AccountCorner";
 import { PlayTermsDialog } from "../google/PlayTerms";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
@@ -8,7 +10,7 @@ import { downloadAnnouncement } from "../versions/downloadText";
 import { GetTheGame } from "../versions/GetTheGame";
 import type { DownloadState } from "../versions/useDownload";
 import { useRemoteVersions } from "../versions/useRemoteVersions";
-import { mainAction, PLAY_OFF } from "./headerAction";
+import { mainAction } from "./headerAction";
 import { DownloadIcon, SettingsIcon } from "./icons";
 import { ease, focusRing } from "./motion";
 import { ProfileList, type ProfilesView } from "./ProfileList";
@@ -80,8 +82,9 @@ function Pane({ shown, children }: { shown: boolean; children: ReactNode }) {
 
 /**
  * Concept A's frame (ADR-008): a sidebar with the profiles and places beside a main pane that shows the selected one.
- * Settings and the account sit in the sidebar's bottom corner. The frame owns the Google account, Play's terms and the
- * one download, so the corner, the terms dialog, the profile header and Get the game share one of each.
+ * Settings and the account sit in the sidebar's bottom corner. The frame owns the Google account, Play's terms, the
+ * one download and the one game, so the corner, the terms dialog, the profile header and Get the game share one of
+ * each, and leaving a profile never ends its game.
  */
 export function Library() {
   const [place, setPlace] = useState<Place>("profile");
@@ -100,7 +103,7 @@ export function Library() {
   const terms = useGoogleTerms(hasAccount(account.state));
   const download = useLibraryDownload(terms.retry, installed.refetch);
   // Said once per press of the greyed Play, until the download moves on and has something to say.
-  const [playNotice, setPlayNotice] = useState<{ during: DownloadState } | null>(null);
+  const [playNotice, setPlayNotice] = useState<{ reason: string; during: DownloadState } | null>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const headerReview = useRef<HTMLButtonElement>(null);
   // Set when the header's Review terms opens the terms, so focus lands on the main action once they are accepted.
@@ -127,6 +130,8 @@ export function Library() {
   const selectedProfileId = place === "profile" ? (profile?.id ?? null) : null;
 
   const installedNames = installed.state.status === "ready" ? installed.state.value : null;
+  // A new version or a changed installed list can change whether the shown profile's game can start.
+  const game = useGameSession(profile?.id ?? null, `${profile?.version ?? ""}|${installedNames?.join(",") ?? ""}`);
   const version: VersionControl = {
     choices: versionChoices(installedNames, remote.state.status === "ready" ? remote.state.versions : null),
     loading: remote.state.status === "loading",
@@ -147,6 +152,7 @@ export function Library() {
       download: download.state,
       version: profile?.version ?? null,
       installed: installedNames,
+      game: profile ? gameView(profile.id, game.session, game.check) : { status: "checking" },
     }),
     running: running && profile !== null && running.name === profile.version ? running : null,
     onSignIn: account.signIn,
@@ -159,11 +165,17 @@ export function Library() {
       terms.review();
     },
     onRetrySetup: terms.retry,
-    onPlayOff: () => setPlayNotice({ during: download.state }),
+    onPlay: () => {
+      if (profile) game.launch(profile.id);
+    },
+    onPlayOff: (reason) => setPlayNotice({ reason, during: download.state }),
+    onStop: game.stop,
+    gameLine: profile !== null && game.notice?.profileId === profile.id ? game.notice.line : null,
+    refusal: profile !== null && game.refusal?.profileId === profile.id ? game.refusal.id : null,
   };
   const announcement =
     playNotice !== null && playNotice.during === download.state
-      ? PLAY_OFF
+      ? playNotice.reason
       : downloadAnnouncement(download.state, download.copied);
 
   const retryProfiles = () => {
@@ -193,6 +205,7 @@ export function Library() {
           <ProfileList
             view={view}
             selectedId={selectedProfileId}
+            playingId={playingProfile(game.session)}
             onSelect={(id) => {
               setProfileId(id);
               setPlace("profile");

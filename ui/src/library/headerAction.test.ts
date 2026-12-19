@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GoogleAccountState } from "../google/useGoogleAccount";
 import type { Terms } from "../versions/downloadBlock";
+import type { GameView } from "../game/gameView";
 import type { DownloadState } from "../versions/useDownload";
 import { mainAction } from "./headerAction";
 
@@ -14,9 +15,12 @@ function action({
   download = idle,
   version = "1.21.80.03" as string | null,
   installed = ["1.21.72.01"] as readonly string[] | null,
+  game = { status: "ready" } as GameView,
 } = {}) {
-  return mainAction({ account, terms, download, version, installed });
+  return mainAction({ account, terms, download, version, installed, game });
 }
+
+const play = { kind: "play", state: "on", reason: null };
 
 describe("mainAction", () => {
   it("asks to sign in while signed out or signing in, whatever the version", () => {
@@ -25,7 +29,7 @@ describe("mainAction", () => {
   });
 
   it("offers Play for an installed version and Download for one that isn't", () => {
-    expect(action({ version: "1.21.72.01" })).toEqual({ kind: "play" });
+    expect(action({ version: "1.21.72.01" })).toEqual(play);
     expect(action()).toMatchObject({ kind: "download", off: false, reason: null });
   });
 
@@ -69,7 +73,7 @@ describe("mainAction", () => {
     expect(action({ download: running })).toMatchObject({ kind: "download", running: true, busy: true, off: true });
     const finished: DownloadState = { status: "finished", name: "1.21.80.03", path: "/x", apksLeft: 0 };
     expect(action({ download: finished })).toMatchObject({ kind: "download", busy: true, off: true });
-    expect(action({ download: finished, installed: ["1.21.80.03"] })).toEqual({ kind: "play" });
+    expect(action({ download: finished, installed: ["1.21.80.03"] })).toEqual(play);
   });
 
   it("keeps Download on after a failure, with the failure in one line", () => {
@@ -83,8 +87,8 @@ describe("mainAction", () => {
 
   it("offers Play once a download is refused as already installed, before the installed list holds it", () => {
     const failed: DownloadState = { status: "failed", name: "1.21.80.03", kind: "already_installed" };
-    expect(action({ download: failed })).toEqual({ kind: "play" });
-    expect(action({ download: failed, installed: null })).toEqual({ kind: "play" });
+    expect(action({ download: failed })).toEqual(play);
+    expect(action({ download: failed, installed: null })).toEqual(play);
   });
 
   it("keeps Download for the profile's version when another version is refused as already installed", () => {
@@ -105,5 +109,43 @@ describe("mainAction", () => {
       off: false,
       reason: { tone: "danger", alert: true, text: "Couldn't save the game. Restart your Mac and try again." },
     });
+  });
+
+  it("greys Play, busy, while the game check runs, and with the check's reason when it refuses", () => {
+    const installed = { version: "1.21.72.01" };
+    expect(action({ ...installed, game: { status: "checking" } })).toEqual({
+      kind: "play",
+      state: "checking",
+      reason: null,
+    });
+    expect(action({ ...installed, game: { status: "blocked", reason: "This version can't be played yet" } })).toEqual({
+      kind: "play",
+      state: "off",
+      reason: "This version can't be played yet",
+    });
+  });
+
+  it("keeps T-040's rules ahead of the check: a missing version is still Download", () => {
+    expect(action({ game: { status: "blocked", reason: "Minecraft is already running" } })).toMatchObject({
+      kind: "download",
+    });
+  });
+
+  it("shows a busy Play while starting, then Stop, then a busy Stopping", () => {
+    expect(action({ version: "1.21.72.01", game: { status: "starting" } })).toEqual({
+      kind: "play",
+      state: "starting",
+      reason: null,
+    });
+    expect(action({ version: "1.21.72.01", game: { status: "playing" } })).toEqual({ kind: "stop", stopping: false });
+    expect(action({ version: "1.21.72.01", game: { status: "stopping" } })).toEqual({ kind: "stop", stopping: true });
+  });
+
+  it("keeps Stop while this profile's game runs, whatever the account or version", () => {
+    expect(action({ account: { status: "signed_out", failure: null }, game: { status: "playing" } })).toEqual({
+      kind: "stop",
+      stopping: false,
+    });
+    expect(action({ version: null, game: { status: "stopping" } })).toEqual({ kind: "stop", stopping: true });
   });
 });

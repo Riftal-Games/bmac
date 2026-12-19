@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { GameOutcome } from "../ipc/game";
 import type { DownloadErrorKind } from "../ipc/versions";
-import { downloadFailureLines, versionLine } from "./profileText";
+import { downloadFailureLines, gameEndLines, launchFailure, playOffReason, versionLine } from "./profileText";
 
 describe("versionLine", () => {
   it("names an installed version alone", () => {
@@ -22,6 +23,51 @@ describe("versionLine", () => {
   it("says Downloading while the profile's version downloads", () => {
     expect(versionLine("1.21.80.03", ["1.21.72.01"], "1.21.80.03")).toBe("1.21.80.03 · Downloading");
     expect(versionLine("1.21.72.01", ["1.21.72.01"], "1.21.80.03")).toBe("1.21.72.01");
+  });
+
+  it("says Playing while the profile's game runs", () => {
+    expect(versionLine("1.21.72.01", ["1.21.72.01"], null, true)).toBe("1.21.72.01 · Playing");
+    expect(versionLine("1.21.72.01", ["1.21.72.01"], null, false)).toBe("1.21.72.01");
+  });
+});
+
+describe("playOffReason", () => {
+  it("says a version bmac can't start can't be played yet", () => {
+    expect(playOffReason("no_recipe")).toBe("This version can't be played yet");
+  });
+
+  it.each(["engine_missing", "files_missing", "files_wrong", "no_version", "not_installed"] as const)(
+    "says playing isn't available yet for %s",
+    (state) => {
+      expect(playOffReason(state)).toBe("Playing isn't available yet");
+    },
+  );
+
+  it("says Minecraft is already running while a game runs", () => {
+    expect(playOffReason("playing")).toBe("Minecraft is already running");
+  });
+});
+
+describe("gameEndLines", () => {
+  const expectedEnds: Record<GameOutcome, string | null> = {
+    quit: null,
+    stopped: null,
+    crashed: "The game closed unexpectedly",
+    incompatible: "This version can't be played on this Mac",
+  };
+
+  it.each(Object.entries(expectedEnds))("gives %s the line %j", (outcome, line) => {
+    expect(gameEndLines[outcome as GameOutcome]).toBe(line);
+  });
+});
+
+describe("launchFailure", () => {
+  it("asks for another profile when this one is gone", () => {
+    expect(launchFailure("unknown_profile")).toBe("This profile no longer exists. Choose another profile.");
+  });
+
+  it.each(["disk", "forbidden", "unusable", "unknown"] as const)("asks to try again for %s", (kind) => {
+    expect(launchFailure(kind)).toBe("Couldn't start the game. Try again.");
   });
 });
 

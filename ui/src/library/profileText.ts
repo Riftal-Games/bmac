@@ -1,21 +1,28 @@
+import type { GameErrorKind, GameOutcome, GameState } from "../ipc/game";
 import type { ProfileErrorKind } from "../ipc/profiles";
 import type { DownloadErrorKind } from "../ipc/versions";
 
 export const NOT_DOWNLOADED = "Not downloaded";
 export const NO_VERSION = "No version";
 export const DOWNLOADING = "Downloading";
+export const PLAYING = "Playing";
 
 /** Whether `version` is missing from this Mac. An unknown installed list claims nothing. */
 export function notDownloaded(version: string | null, installed: readonly string[] | null): boolean {
   return version !== null && installed !== null && !installed.includes(version);
 }
 
-/** A profile's second line in the sidebar. `downloading` names the version being downloaded, if one is. */
+/**
+ * A profile's second line in the sidebar. `downloading` names the version being downloaded, if one is; `playing` is
+ * whether this profile's game runs.
+ */
 export function versionLine(
   version: string | null,
   installed: readonly string[] | null,
   downloading: string | null = null,
+  playing = false,
 ): string {
+  if (playing) return version === null ? PLAYING : `${version} · ${PLAYING}`;
   if (version === null) return NO_VERSION;
   if (version === downloading) return `${version} · ${DOWNLOADING}`;
   return notDownloaded(version, installed) ? `${version} · ${NOT_DOWNLOADED}` : version;
@@ -68,3 +75,40 @@ export const downloadFailureLines: Record<DownloadErrorKind, string> = {
   window: tryAgain,
   unknown: tryAgain,
 };
+
+/** Nasir's wording (2026-12-18) for a greyed Play whose reason the player can't fix from the launcher. */
+export const PLAY_OFF = "Playing isn't available yet";
+export const VERSION_NOT_PLAYABLE = "This version can't be played yet";
+export const ALREADY_RUNNING = "Minecraft is already running";
+
+export const STOP = "Stop";
+export const STOPPING = "Stopping";
+
+/** The tooltip of a greyed Play, for each state of the game check other than ready. */
+export function playOffReason(state: Exclude<GameState["state"], "ready">): string {
+  switch (state) {
+    case "playing":
+      return ALREADY_RUNNING;
+    case "no_recipe":
+      return VERSION_NOT_PLAYABLE;
+    default:
+      return PLAY_OFF;
+  }
+}
+
+/** The line shown when a game ends, or null when the player ended it. */
+export const gameEndLines: Record<GameOutcome, string | null> = {
+  quit: null,
+  stopped: null,
+  crashed: "The game closed unexpectedly",
+  incompatible: "This version can't be played on this Mac",
+};
+
+/** The line for a launch that failed for a reason the game check doesn't give. */
+export function launchFailure(kind: GameErrorKind): string {
+  return kind === "unknown_profile"
+    ? "This profile no longer exists. Choose another profile."
+    : "Couldn't start the game. Try again.";
+}
+
+export const STOP_FAILED = "Couldn't stop the game. Try again.";

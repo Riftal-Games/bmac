@@ -55,7 +55,13 @@ export type ActionControl = {
   onCancel: () => void;
   onReview: () => void;
   onRetrySetup: () => void;
-  onPlayOff: () => void;
+  onPlay: () => void;
+  onPlayOff: (reason: string) => void;
+  onStop: () => void;
+  /** How this profile's last game ended, or why starting or stopping it failed. */
+  gameLine: string | null;
+  /** Changes each time this profile's launch is refused. */
+  refusal: number | null;
 };
 
 const lineTones = {
@@ -208,7 +214,10 @@ function Header({
           describedBy={reason ? reasonId : undefined}
           onSignIn={control.onSignIn}
           onDownload={control.onDownload}
+          onPlay={control.onPlay}
           onPlayOff={control.onPlayOff}
+          onStop={control.onStop}
+          refusal={control.refusal}
         />
       </header>
       {reason && !reason.beside && <ReasonLine reason={reason} id={reasonId} control={control} reviewRef={reviewRef} />}
@@ -217,6 +226,7 @@ function Header({
           <DownloadProgress state={control.running} onCancel={control.onCancel} />
         </div>
       )}
+      {control.gameLine && <Line key={control.gameLine}>{control.gameLine}</Line>}
       {version.failure && <Line>{version.failure}</Line>}
       {version.listFailed && (
         <Line
