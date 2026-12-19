@@ -3,7 +3,7 @@ id: T-059
 title: Report whether a profile's game can start, checking the launch files by hash
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-058]
 e2e: false
 paths:
@@ -46,3 +46,11 @@ reason it cannot. The app's Play button uses that answer, and `bmac launch` runs
 - 2026-12-19 Main session, live on the real data folder: with PlayFab renamed, `bmac launch p2 --check` printed
   "a launch file is missing: PlayFab (libPlayFabMultiplayer.so); see docs/manual/M1-launch-files.md", exit 1;
   restored, it printed `ready`, exit 0.
+
+## Result
+Merged 1cdf593 (2026-12-19), full gate PASS. `launch::check(data_dir, engine_dir, id)` returns the `Launch` or one
+reason: a running game first, then no version, not installed, no recipe, engine not built, a launch file missing,
+the wrong build (size, then sha256), an unchecked graphics folder in the engine. Refusals name the file by role and
+name, never a path. `bmac launch <id> --check` prints `ready` or the reason. Debug-only `BMAC_LAUNCH_HASHES` lets
+tests use fixtures. Live: see Log. Note for T-062: map `BadRunningRecord`, `LinkedRunningRecord` and `Write` to an
+error kind without their text (it holds paths).

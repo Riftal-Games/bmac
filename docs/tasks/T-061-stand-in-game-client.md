@@ -3,7 +3,7 @@ id: T-061
 title: Let debug builds start a stand-in game client for tests
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-059]
 e2e: false
 paths:

@@ -3,7 +3,7 @@ id: T-060
 title: List 1.26.71.1 among the versions that run on this Mac
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-059]
 e2e: false
 paths:
