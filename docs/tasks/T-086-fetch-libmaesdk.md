@@ -7,6 +7,8 @@ status: in_progress
 depends_on: [T-081, T-084, T-085]
 e2e: false
 paths:
+  - crates/launcher-cli/tests/launch.rs
+  - crates/launcher-core/src/launch/tests.rs
   - crates/launcher-core/src/launch_files/**
   - crates/launcher-core/src/launch/recipe.rs
   - crates/launcher-core/src/launch/mod.rs
@@ -49,3 +51,4 @@ With the player's signed-in Google account, bmac fetches only `lib/arm64-v8a/lib
 - If Google Play serves a different build under 1.26.0.2, the hash refuses it (ADR-015, end of section 4).
 
 ## Log
+- 2026-12-19 Main session: paths widened to launch/tests.rs and launcher-cli/tests/launch.rs (they assert the refusal text item 4 changes). Fix the `WrongBuild` doc ("not an arm64 ELF") here too.
