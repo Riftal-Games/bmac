@@ -3,7 +3,7 @@ id: S-15
 title: Lay out how the files 1.26.71.1 needs beyond the engine reach a player's Mac (ADR-015)
 milestone: M1
 area: docs
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -62,3 +62,8 @@ copied or built during the spike.
 ## Log
 - 2026-12-19 Nasir allowed the local test copies in `<data dir>/launch-files/` (done by the main session). How the
   files reach other players is still his call after this spike.
+
+## Result
+Merged 7df910d (2026-12-19). ADR-015 (proposed) lays out, per file, fetch/build/user-supplies/bundle with the
+licence and terms question each raises, and ends with 8 questions for Nasir; nothing decided. The dev manual page
+`docs/manual/M1-launch-files.md` checks the local copies by hash (all seven OK on this Mac).

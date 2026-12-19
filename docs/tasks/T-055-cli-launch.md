@@ -3,7 +3,7 @@ id: T-055
 title: Start a profile's game from the CLI with bmac launch
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [S-15]
 e2e: false
 paths:

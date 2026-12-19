@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-053 (bbbefcc): the engine builds only from Riftal-Games repositories; sign-in and worlds work on it
-In progress: S-15 (launch files, ADR-015), T-040 (profile header's Play). Then T-055. M1 planned (S-15, T-055 to T-068).
+Last merged: S-15 (7df910d): ADR-015 lays out how 1.26.71.1's extra files could reach players (8 questions for Nasir)
+In progress: T-055 (bmac launch), T-040 (profile header's Play; review fixes). M1 planned (T-055 to T-068). T-069 queued.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -13,8 +13,8 @@ Waiting on Nasir (S-1):
 ## Task list
 | id | title | area | status |
 |---|---|---|---|
-| S-15 | Lay out how the files 1.26.71.1 needs beyond the engine reach a player's Mac (ADR-015) | docs | in_progress |
-| T-055 | Start a profile's game from the CLI with bmac launch | backend | todo |
+| S-15 | Lay out how the files 1.26.71.1 needs beyond the engine reach a player's Mac (ADR-015) | docs | done |
+| T-055 | Start a profile's game from the CLI with bmac launch | backend | in_progress |
 | T-056 | Stop a game bmac started | backend | todo |
 | T-057 | Capture each game's output in a log file bmac follows | backend | todo |
 | T-058 | One running game at a time; `bmac stop` | backend | todo |
