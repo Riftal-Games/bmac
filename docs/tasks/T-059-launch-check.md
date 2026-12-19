@@ -3,7 +3,7 @@ id: T-059
 title: Report whether a profile's game can start, checking the launch files by hash
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-058]
 e2e: false
 paths:

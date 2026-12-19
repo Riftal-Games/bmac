@@ -3,7 +3,7 @@ id: T-058
 title: Allow one running game at a time across every bmac process
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-057]
 e2e: false
 paths:
@@ -41,3 +41,11 @@ refused, and any bmac process can stop the running game.
   both fine. Name any new crate and its licence in your report.
 
 ## Log
+
+## Result
+Merged 470ec2b (2026-12-19), full gate PASS. `<data dir>/game-running.json` (0600, atomic, under an flock) records
+pid, start time, profile, log and owner; a record is live only while `ps` shows the same start time and argv[0];
+stale records are removed and never signalled. A second launch is refused naming the profile; `bmac stop` asks the
+owner to stop the game, or stops it itself if the owner is gone. Live (builder, p2 on 1.26.71.1): second launch
+refused, `bmac stop` stopped the game, record removed. Notes for later: T-061's stand-in must satisfy the argv[0]
+check; T-063 should hold a `Playing` and wait on it in a thread.

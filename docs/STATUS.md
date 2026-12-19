@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-071 (1bd0414): the game saves and quits by itself when bmac stops it (bmac-core a4498cf)
-In progress: T-058 (one game at a time; review fixes), T-072 (Cmd+Q saves). M1 then runs T-059 to T-068.
+Last merged: T-058 (470ec2b): one running game at a time; bmac stop
+In progress: T-059 (launch check), T-072 (Cmd+Q saves). M1 then runs T-060 to T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -17,8 +17,8 @@ Waiting on Nasir (S-1):
 | T-055 | Start a profile's game from the CLI with bmac launch | backend | done |
 | T-056 | Stop a game bmac started | backend | done |
 | T-057 | Capture each game's output in a log file bmac follows | backend | done |
-| T-058 | One running game at a time; `bmac stop` | backend | in_progress |
-| T-059 | Report whether a profile's game can start | backend | todo |
+| T-058 | One running game at a time; `bmac stop` | backend | done |
+| T-059 | Report whether a profile's game can start | backend | in_progress |
 | T-060 | List 1.26.71.1 among the versions that run | backend | todo |
 | T-061 | Stand-in game client for tests (debug builds) | backend | todo |
 | T-062 | Tauri command: launch check | backend | todo |
