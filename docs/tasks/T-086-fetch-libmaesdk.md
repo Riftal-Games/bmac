@@ -3,7 +3,7 @@ id: T-086
 title: Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-081, T-084, T-085]
 e2e: false
 paths:

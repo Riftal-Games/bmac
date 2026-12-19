@@ -3,7 +3,7 @@ id: T-085
 title: Keep the libmaesdk substitute in the launch-files folder instead of a version folder
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -44,3 +44,9 @@ so the launch needs no installed 1.26.0.2 and bmac never keeps a partial version
 
 ## Log
 - 2026-12-19 Main session: paths widened to src-tauri/src/game/tests.rs (its fixture installs 1.26.0.2 for the substitute; test-only change). Main session copies the real libmaesdk.so to launch-files/substitutes/1.26.0.2/ (copy, not move).
+
+## Result
+Merged cd231cc (2026-12-19), full gate PASS. The 1.26.71.1 recipe takes 1.26.0.2's libmaesdk.so from
+`launch-files/substitutes/1.26.0.2/libmaesdk.so` (`SUBSTITUTES_DIR`); an installed 1.26.0.2 no longer stands in.
+The main session copied the real file there (hash 2f0c734b…, matches). Live: `bmac launch --check p2` printed
+`ready`; `BMAC_SMOKE_PROFILE=p2 scripts/smoke-launch.sh` → "PASS smoke-launch: profile p2 rendered and stopped".

@@ -7,6 +7,7 @@ status: todo
 depends_on: [T-082, T-086]
 e2e: false
 paths:
+  - crates/launcher-core/src/launch/mod.rs
   - docs/manual/M1-launch-files.md
 ---
 
@@ -35,3 +36,4 @@ on the page copies from an installed upstream launcher or a spike's scratch fold
 - T-085 already moved the substitute's path on this page; T-086 changed the launch refusal to name the command.
 
 ## Log
+- 2026-12-19 From T-082: also update the mod rows (bmac-1, e86e24c3…, 1,002,672 bytes) and the `WrongBuild` doc in crates/launcher-core/src/launch/mod.rs ("not an arm64 ELF"); paths widened to that file.

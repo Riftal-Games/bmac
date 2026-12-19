@@ -3,7 +3,7 @@ id: T-082
 title: Fetch the compatibility mod from its Riftal-Games release and check it by hash
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-078, T-081]
 e2e: false
 paths:
@@ -41,3 +41,10 @@ Riftal-Games/mcpelauncher-updates, and the launch check accepts only that build.
 
 ## Log
 - 2026-12-19 From T-078: the live check loads a world with the fetched mod (T-078 reached the menu only).
+
+## Result
+Merged (2026-12-19), full gate PASS (second run; the first failed a UI wait under load, see T-096). Sources can be
+plain files (`file`); the table gains release bmac-1's asset. The recipe checks the mod by sha256 e86e24c3… and
+1,002,672 bytes; the arm64-ELF check is gone. Live fetch into a scratch folder placed the asset; a second run printed
+only `ready`. Still to fix (T-094): docs/manual/M1-launch-files.md still names S-11's mod, and the `WrongBuild` doc
+in launch/mod.rs still says "not an arm64 ELF" for the mod.
