@@ -3,7 +3,7 @@ id: T-081
 title: Fetch the graphics set from upstream's mvk-angle.zip by hash
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-080]
 e2e: false
 paths:

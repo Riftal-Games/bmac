@@ -3,7 +3,7 @@ id: T-080
 title: Fetch PlayFab 1.9.5 by hash with bmac launch-files fetch
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [S-16, T-079]
 e2e: false
 paths:
@@ -59,3 +59,12 @@ recipe expects.
 ## Log
 - 2026-12-19 Nasir: agents may download the mvk-angle and PlayFab 1.9.5 zips from GitHub for this work; mod window only up to 1.26.71.1 (2607102); remove the vendored Google-Play-API and protobuf if only validation uses them; if the zip graphics files differ, switch to them after a world-load check. Launch-files row label stays "Other files" in profileText.ts (Nasir can change it).
 - 2026-12-19 S-16: GitHub served both assets via release-assets.githubusercontent.com; also allow objects.githubusercontent.com (GitHub's other release-asset host). Nasir: proceed with PlayFab v1.9.5 (its tag has no licence file; show the repository's current MIT text in the notices).
+
+## Result
+Merged 2089c2b (2026-12-19), full gate PASS. New `launch_files` module and `bmac launch-files fetch`: a table of
+sources (archive URL, size, sha256, entry, target), allowed hosts github.com, release-assets.githubusercontent.com,
+objects.githubusercontent.com; up to 3 attempts with a 2 s pause, each resuming the `.part`; the entry is checked
+against the recipe's hash and size and renamed into place (temp opened create_new); the archive is deleted after.
+Recipes that disagree on a file's hash are refused. Debug-only `BMAC_LAUNCH_SOURCES` overrides the table. Live: the
+real PlayFab zip fetched into a scratch data folder gave 09265e74…; a second run printed only `ready`.
+src-tauri has no mapping for the new error yet (T-088).

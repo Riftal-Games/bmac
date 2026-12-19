@@ -3,7 +3,7 @@ id: T-095
 title: Make the restored-game poll test count only its own checks
 milestone: M1
 area: ui
-status: in_progress
+status: done
 depends_on: [T-076]
 e2e: false
 paths:
@@ -25,3 +25,12 @@ the test wait for the mount checks to settle before it counts.
 - [ ] No other test weakened; `scripts/gate.sh fast` passes.
 
 ## Log
+- 2026-12-19 Cause: the game check answers outside `act`; React shows Stop/Play at once but runs the effect that
+  sets or clears the 2 s poll slightly later, and the test advanced the fake clock inside that gap. Traced with a
+  wrapped setInterval/clearInterval over 32 loaded runs (13 failures): "expected 3, got 4" was a tick after Play
+  showed, before the clear; "expected 1 to be 2" was a clock move before the poll was set. The mount always ran one
+  check, so the T-076 key is not the cause and the app needs no fix.
+
+## Result
+Merged 911f2cb (2026-12-19), full gate PASS. Play.test.tsx waits for the poll to be set or cleared
+(`pollRunning`) before moving the clock, in three tests. 30/30 runs pass; still fails if the poll is never cleared.

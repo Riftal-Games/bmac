@@ -3,7 +3,7 @@ id: T-084
 title: Extract one entry of a remote zip by ranged reads
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-083]
 e2e: false
 paths:

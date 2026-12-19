@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-078: the mod released as Riftal-Games bmac-1, reproducible
-In progress: T-080 (review), T-083 (ranged reads), T-095 (flaky Play poll test). M3b launch files: T-081 to T-094 next.
+Last merged: T-080 (`bmac launch-files fetch` places PlayFab by hash), T-083 (ranged reads), T-095 (flaky poll test)
+In progress: T-081 (fetch the graphics set), T-084 (one entry of a remote zip by ranged reads). M3b launch files: T-082, T-085 to T-094 next.
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -41,11 +41,11 @@ Waiting on Nasir (S-1):
 | T-077 | Copy mcpelauncher-updates into Riftal-Games with a bmac branch for 1.26.71.1 | core | done |
 | T-078 | Build the compatibility mod reproducibly and publish it as a Riftal-Games release | core | done |
 | T-079 | Refuse download redirects to hosts outside a caller's list | backend | done |
-| T-080 | Fetch PlayFab 1.9.5 by hash with bmac launch-files fetch | backend | in_progress |
-| T-081 | Fetch the graphics set from upstream's mvk-angle.zip by hash | backend | todo |
+| T-080 | Fetch PlayFab 1.9.5 by hash with bmac launch-files fetch | backend | done |
+| T-081 | Fetch the graphics set from upstream's mvk-angle.zip by hash | backend | in_progress |
 | T-082 | Fetch the compatibility mod from its Riftal-Games release and check it by hash | backend | todo |
-| T-083 | Read a byte range of a remote file under the download rules | backend | in_progress |
-| T-084 | Extract one entry of a remote zip by ranged reads | backend | todo |
+| T-083 | Read a byte range of a remote file under the download rules | backend | done |
+| T-084 | Extract one entry of a remote zip by ranged reads | backend | in_progress |
 | T-085 | Keep the libmaesdk substitute in the launch-files folder instead of a version folder | backend | todo |
 | T-086 | Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads | backend | todo |
 | T-087 | Fetch a recipe version's launch files as part of its download | backend | todo |
@@ -56,7 +56,7 @@ Waiting on Nasir (S-1):
 | T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | todo |
 | T-093 | Drive the launch files' download and Play end to end against the mock | infra | todo |
 | T-094 | Point the developer manual at bmac launch-files fetch | docs | todo |
-| T-095 | Make the restored-game poll test count only its own checks | ui | in_progress |
+| T-095 | Make the restored-game poll test count only its own checks | ui | done |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |

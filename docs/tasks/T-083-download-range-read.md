@@ -3,7 +3,7 @@ id: T-083
 title: Read a byte range of a remote file under the download rules
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-079]
 e2e: false
 paths:
@@ -35,3 +35,9 @@ and https rules as a whole-file download, and learn the file's total size.
   own check.
 
 ## Log
+
+## Result
+Merged 542e8a2 (2026-12-19), full gate PASS (second run; the first failed unrelated E2E specs under load ~21).
+`download::read_range(http, &Remote, start, len, cancel) -> RangeRead { bytes, total }` shares the redirect loop
+(`follow`) with whole-file downloads. Strict Content-Range (no `*`, no leading zeros), refuses a 200 unread, stops a
+long body within one 64 KiB read past len. New `DownloadError::InvalidRange` for empty or overflowing ranges.
