@@ -24,6 +24,10 @@ bmac-core's changes sit as ordinary commits in those copies instead of patch fil
 - 2026-12-19 Nasir: bmac maintains its own engine; upstream is no longer maintained and no pull requests go back.
   Everything lives in Riftal-Games. Copy what is needed as standalone repositories (not linked to upstream, like
   PocketMine-MP), and do not point at upstream URLs.
+- 2026-12-19 Nasir, on the builder's licence stop: the two repositories holding FMOD binaries are not mirrored.
+  `mcpelauncher-mac-bin` becomes a new repository with only its non-FMOD files and no upstream history;
+  `mcpelauncher-linux-bin` (Linux only) is dropped. The nine repositories with no licence file become GitHub forks
+  in Riftal-Games (covered by GitHub's terms); the rest are standalone copies.
 
 ## Acceptance
 - [ ] Each submodule repository, nested ones included, exists in Riftal-Games as a standalone public repository
