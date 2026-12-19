@@ -38,3 +38,4 @@ again, all in the real app.
 ## Log
 - 2026-12-19 T-061: `fake_game` catches SIGTERM only after printing its first two lines (`Loaded Minecraft library`
   and the GL line); wait for them before sending a stop, or it ends by the signal instead of exit 0.
+- 2026-12-19 First full run: every Play/log/Stop/crash step passes, but Play stays greyed after picking a version in the header (race in T-065). Fixed in T-076; then drop the reload fallback here.

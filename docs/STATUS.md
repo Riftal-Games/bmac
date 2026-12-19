@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: T-066: the running game's log behind Details
-In progress: T-068 (Play end to end with the stand-in client), the last M1 task.
+In progress: T-076 (Play stays greyed after picking a version; found by T-068), then T-068 (Play end to end), the last M1 task.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -32,6 +32,7 @@ Waiting on Nasir (S-1):
 | T-073 | List only versions bmac can launch | backend | done |
 | T-074 | One launch sequence shared by the CLI and the app | backend | done |
 | T-075 | Stop the claim-release tests flaking | backend | done |
+| T-076 | Check the game again once a chosen version is saved | ui | in_progress |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | in_progress |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
