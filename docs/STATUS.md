@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-065: Play starts the game, Stop while it runs; T-075 claim test flake
-In progress: T-066 (game log behind Details). M1 then runs T-068.
+Last merged: T-066: the running game's log behind Details
+In progress: T-068 (Play end to end with the stand-in client), the last M1 task.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -25,14 +25,14 @@ Waiting on Nasir (S-1):
 | T-063 | Tauri commands: start and stop the game | backend | done |
 | T-064 | Typed UI wrappers for the game commands | ui | done |
 | T-065 | Play starts the profile's game, Stop while it runs | ui | done |
-| T-066 | Running game's log behind Details | ui | in_progress |
+| T-066 | Running game's log behind Details | ui | done |
 | T-067 | Smoke launch in the full gate | infra | done |
 | T-071 | Make the game quit cleanly when bmac stops it | core | done |
 | T-072 | Make Cmd+Q and the window's close button save the game | core | done |
 | T-073 | List only versions bmac can launch | backend | done |
 | T-074 | One launch sequence shared by the CLI and the app | backend | done |
 | T-075 | Stop the claim-release tests flaking | backend | done |
-| T-068 | Play, log and Stop end to end with the stand-in client | infra | todo |
+| T-068 | Play, log and Stop end to end with the stand-in client | infra | in_progress |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |

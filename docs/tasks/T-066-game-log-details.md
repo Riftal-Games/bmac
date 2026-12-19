@@ -3,7 +3,7 @@ id: T-066
 title: Show the running game's log behind Details
 milestone: M1
 area: ui
-status: in_progress
+status: done
 depends_on: [T-065]
 e2e: false
 paths:
@@ -35,3 +35,11 @@ game's log as it arrives.
 - The session state from T-065 owns the lines, so collapsing or switching profiles keeps them.
 
 ## Log
+
+## Result
+Merged (2026-12-19), full gate PASS. A collapsed "Details" (chevron, aria-expanded) under the header for the profile
+whose game runs or last ran; it appears on `started` (never for a refused launch) and goes at the next Play. Expanded:
+a monospace, selectable role=log region (aria-live off) with the newest 5000 lines, following the bottom unless the
+player scrolled up; trimmed lines keep the view in place. The lines live in a store owned by the session; each batch
+renders once (2000 lines in 20 batches draw 20 chunks). After a crash the crash line and Details share one row.
+Strings: "Details", "Game log", "No lines yet". T-042's download Details should match or share this component.

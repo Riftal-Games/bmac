@@ -3,7 +3,7 @@ id: T-068
 title: Drive Play, the log and Stop end to end with the stand-in client
 milestone: M1
 area: infra
-status: todo
+status: in_progress
 depends_on: [T-066]
 e2e: true
 paths:
