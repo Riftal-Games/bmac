@@ -2,7 +2,7 @@
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-068 (d19d055): Play, the log and Stop end to end with the stand-in client
 In progress: nothing
-Next: ADR-015's questions on delivering the launch files to players (Nasir), then the next milestone
+Next: plan the launch-files delivery tasks from ADR-015 (decided 2026-12-19)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.

@@ -2,7 +2,7 @@
 
 Flagged for Nasir. Not legal advice.
 
-Status: proposed (options only; nothing decided)
+Status: accepted 2026-12-19 (Nasir; see Decision)
 Date: 2026-12-19
 Spike: S-15 (docs/tasks/S-15-launch-files-delivery.md)
 
@@ -274,8 +274,23 @@ The manual page points to them first and gives a fallback for each:
 
 ## Decision
 
-None. This spike lays out the routes, and Nasir chooses. Until he does, the only copies are the local test copies he
-allowed, and `docs/manual/M1-launch-files.md` is the developer route for filling the folder.
+Nasir, 2026-12-19, answering the questions below (not legal advice):
+
+1. **Terms (Q1):** accepted. bmac may run 1.26.71.1 for players who own it with Microsoft's public PlayFab 1.9.5 and
+   1.26.0.2's `libmaesdk.so` in place of the game's protected copies, as with the Google Play download risk in
+   ADR-002. Nothing is faked.
+2. **The mod (Q2):** Riftal-Games keeps its own copy of mcpelauncher-updates: `main` plus `refs/pull/4/head` as a
+   branch, and a `bmac` branch with the window bound and the Google Play validation sources removed (not only
+   compiled out). Built `.so` files are published from it as release assets with their sha256.
+3. **Graphics (Q3, Q4):** bmac fetches upstream's `mvk-angle.zip` (minecraft-linux/angle `mvk-angle-exp1`) by hash at
+   setup, so bmac never hosts Microsoft's ANGLE. Before a signed app ships (M6), bmac builds its own ANGLE and
+   MoltenVK; the recipe repository waits until then.
+4. **`libmaesdk.so` (Q5, Q6):** fetched as part of the player's download of 1.26.71.1, with no extra prompt: only
+   that library from 1.26.0.2, by ranged reads of its native split, checked by hash. No second version is installed.
+5. **PlayFab and the mod (Q7):** fetched by hash at setup or first Play: PlayFab from Microsoft's GitHub release, the
+   mod from the Riftal-Games release. Bundling is revisited at M6.
+6. **Developer manual (Q8):** others may use `docs/manual/M1-launch-files.md`, but the graphics files come from
+   upstream's zip by hash, not copied from an installed upstream launcher.
 
 ## Consequences
 
