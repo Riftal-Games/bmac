@@ -31,6 +31,8 @@ bmac-core's changes sit as ordinary commits in those copies instead of patch fil
   `mcpelauncher-mac-bin` becomes a new repository with only its non-FMOD files and no upstream history;
   `mcpelauncher-linux-bin` (Linux only) is dropped. The nine repositories with no licence file become GitHub forks
   in Riftal-Games (covered by GitHub's terms); the rest are standalone copies.
+- 2026-12-19 Main session: three old upstream tags are not copied (engine-imgui `v1.84.1`, `v1.84b`; engine-SDL
+  `release-2.0.4`). A pre-push hook refused them and no pinned commit needs them; Nasir may push them by hand.
 
 ## Acceptance
 - [ ] Each submodule repository, nested ones included, exists in Riftal-Games as a standalone public repository
