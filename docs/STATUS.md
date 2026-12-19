@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-082 (the mod fetched from release bmac-1, checked by hash), T-085 (libmaesdk under launch-files/substitutes)
-In progress: T-086 (fetch libmaesdk by ranged reads), T-096 (UI test waits under load). M3b launch files: T-087 to T-094 next.
+Last merged: T-096 (UI test waits 5 s); live: 1.26.71.1 loaded a world on fetched launch files (T-082)
+In progress: T-086 (fetch libmaesdk by ranged reads). M3b launch files: T-087 to T-094 next (T-091 waits: same files as T-086).
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -57,7 +57,7 @@ Waiting on Nasir (S-1):
 | T-093 | Drive the launch files' download and Play end to end against the mock | infra | todo |
 | T-094 | Point the developer manual at bmac launch-files fetch | docs | todo |
 | T-095 | Make the restored-game poll test count only its own checks | ui | done |
-| T-096 | Give the UI tests' waits room on a loaded machine | ui | in_progress |
+| T-096 | Give the UI tests' waits room on a loaded machine | ui | done |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |

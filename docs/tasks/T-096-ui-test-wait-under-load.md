@@ -3,7 +3,7 @@ id: T-096
 title: Give the UI tests' waits room on a loaded machine
 milestone: M1
 area: ui
-status: in_progress
+status: done
 depends_on: [T-095]
 e2e: false
 paths:
@@ -27,3 +27,13 @@ slowing a passing run.
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Log
+- 2026-12-19 `vi.waitFor` keeps Vitest's fixed 1 s default (no shared option in 5.1.2); 79 calls rely on it. Timed
+  under load ~36: longest 258 ms (GameLogDetails.test.tsx:193); others at risk wait for the first load after render
+  (Download.test.tsx:76 `ready()`, Play.test.tsx:97 `enabledPlay()`, PlayTerms.test.tsx:170, MainAction.test.tsx
+  109/230/323), 58 to 137 ms each. Left unchanged.
+
+## Result
+Merged 947317b (2026-12-19), full gate PASS. setup.ts sets Testing Library's asyncUtilTimeout to 5 s; vite.config.ts
+sets testTimeout 15 s so a 5 s wait that runs out reports what it waited for. The whole suite passed 375/375 with
+12 `yes` processes loading every core; it also passed under that load without the change, so the 1015 ms failure
+was not reproduced.
