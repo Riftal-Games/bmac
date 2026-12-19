@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-068 (d19d055): Play, the log and Stop end to end with the stand-in client
-In progress: nothing
-Next: M3b launch files for players (S-16, T-077 to T-094, from ADR-015); 5 questions for Nasir first
+In progress: S-16 (launch-file archives), T-077 (Riftal-Games copy of the mod). M3b launch files: T-077 to T-094.
+Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -35,9 +35,9 @@ Waiting on Nasir (S-1):
 | T-075 | Stop the claim-release tests flaking | backend | done |
 | T-076 | Check the game again once a chosen version is saved | ui | done |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
-| S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | todo |
+| S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | in_progress |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | todo |
-| T-077 | Copy mcpelauncher-updates into Riftal-Games with a bmac branch for 1.26.71.1 | core | todo |
+| T-077 | Copy mcpelauncher-updates into Riftal-Games with a bmac branch for 1.26.71.1 | core | in_progress |
 | T-078 | Build the compatibility mod reproducibly and publish it as a Riftal-Games release | core | todo |
 | T-079 | Refuse download redirects to hosts outside a caller's list | backend | todo |
 | T-080 | Fetch PlayFab 1.9.5 by hash with bmac launch-files fetch | backend | todo |

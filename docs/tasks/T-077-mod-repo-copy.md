@@ -3,7 +3,7 @@ id: T-077
 title: Copy mcpelauncher-updates into Riftal-Games with a bmac branch for 1.26.71.1
 milestone: M3b
 area: core
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
@@ -54,3 +54,4 @@ Riftal-Games/mcpelauncher-updates is a standalone copy of upstream's mod with pu
 - No personal paths, names or e-mails in commits or docs. The repo is public.
 
 ## Log
+- 2026-12-19 Nasir: agents may download the mvk-angle and PlayFab 1.9.5 zips from GitHub for this work; mod window only up to 1.26.71.1 (2607102); remove the vendored Google-Play-API and protobuf if only validation uses them; if the zip graphics files differ, switch to them after a world-load check. Launch-files row label stays "Other files" in profileText.ts (Nasir can change it).

@@ -31,3 +31,4 @@ plain label and their bytes added up, instead of four rows of internal ids.
 - useDownload.ts keys rows by `file`; keep the raw ids in state so a later event finds its row.
 
 ## Log
+- 2026-12-19 Nasir: agents may download the mvk-angle and PlayFab 1.9.5 zips from GitHub for this work; mod window only up to 1.26.71.1 (2607102); remove the vendored Google-Play-API and protobuf if only validation uses them; if the zip graphics files differ, switch to them after a world-load check. Launch-files row label stays "Other files" in profileText.ts (Nasir can change it).
