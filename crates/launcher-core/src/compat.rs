@@ -2,14 +2,18 @@
 
 use std::cmp::Ordering;
 
+use crate::launch;
 use crate::versiondb::RemoteVersion;
 
 /// Game versions upstream supports on macOS arm64: 1.19.70 to 1.21.73.
 ///
 /// Source: the requirements table in the mcpelauncher-manifest README (docs/PLAN.md facts table;
 /// docs/upstream/client-cli.md, "Docs that differ from source"), confirmed by ADR-001
-/// (docs/decisions/ADR-001-core-base.md). ADR-001 leaves 1.26.x (OpenGL ES 3.1) open; a later ADR or spike
-/// may widen the range.
+/// (docs/decisions/ADR-001-core-base.md).
+///
+/// Versions past this range run only through a launch recipe, so [`runs_on_this_mac`] also counts each version
+/// the launch module has one for ([`launch::recipe_versions`]), such as 1.26.71.1, which loads a world on the
+/// pinned engine (ADR-013, T-050, T-053).
 pub const MACOS_ARM64: SupportedRange = SupportedRange {
     lowest: [1, 19, 70],
     highest: [1, 21, 73],
@@ -62,9 +66,13 @@ impl VersionNumber {
     }
 }
 
-/// Whether a game version of this name is inside [`MACOS_ARM64`]. A name that does not parse is not.
+/// Whether a game version of this name has a launch recipe or is inside [`MACOS_ARM64`]. A name that does not
+/// parse is in neither.
+///
+/// Recipe versions match by exact name, as the launch looks them up: `1.26.71.01` is not `1.26.71.1`.
 pub fn runs_on_this_mac(name: &str) -> bool {
-    VersionNumber::parse(name).is_some_and(|number| MACOS_ARM64.contains(&number))
+    launch::recipe_versions().contains(&name)
+        || VersionNumber::parse(name).is_some_and(|number| MACOS_ARM64.contains(&number))
 }
 
 /// Which versions to list.
@@ -160,6 +168,47 @@ mod tests {
         assert!(!runs_on_this_mac("1.21.74.0"));
         assert!(!runs_on_this_mac("1.21.80.3"));
         assert!(!runs_on_this_mac("1.26.0.2"));
+    }
+
+    #[test]
+    fn every_version_with_a_launch_recipe_runs_on_this_mac() {
+        let versions = launch::recipe_versions();
+        assert!(versions.contains(&"1.26.71.1"), "{versions:?}");
+        for name in versions {
+            assert!(runs_on_this_mac(name), "for {name:?}");
+        }
+    }
+
+    #[test]
+    fn release_outside_the_range_without_a_recipe_does_not_run_on_this_mac() {
+        for name in [
+            "1.26.0.2",
+            "1.26.70.26",
+            "1.26.71.2",
+            "1.26.72.1",
+            "1.26.80.1",
+        ] {
+            assert!(!runs_on_this_mac(name), "for {name:?}");
+        }
+    }
+
+    #[test]
+    fn recipe_version_matches_by_exact_name_as_the_launch_does() {
+        assert!(runs_on_this_mac("1.26.71.1"));
+        assert!(!runs_on_this_mac("1.26.71.01"));
+        assert!(!runs_on_this_mac("1.26.71"));
+    }
+
+    #[test]
+    fn default_selection_lists_the_recipe_version_first() {
+        let mut versions = mixed_list();
+        versions.push(version("1.26.71.1", 972607101, false));
+        versions.push(version("1.26.0.2", 972600002, false));
+        let selected = select(versions, Selection::ReleasesForThisMac);
+        assert_eq!(
+            names(&selected),
+            ["1.26.71.1", "1.21.72.01", "1.21.71.01", "1.20.70.06"]
+        );
     }
 
     #[test]

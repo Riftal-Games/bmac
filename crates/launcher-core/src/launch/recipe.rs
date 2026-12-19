@@ -214,6 +214,11 @@ pub(super) fn builtin() -> Vec<Recipe> {
     }]
 }
 
+/// The game versions [`builtin`] has a recipe for, by the exact name the launch looks them up by.
+pub fn versions() -> Vec<&'static str> {
+    builtin().iter().map(|recipe| recipe.version).collect()
+}
+
 /// [`builtin`], with `$BMAC_LAUNCH_HASHES` applied in a debug build.
 pub(super) fn for_this_build() -> Result<Vec<Recipe>, LaunchError> {
     recipes_from(std::env::var_os(LAUNCH_HASHES_ENV), ALLOW_OVERRIDE)

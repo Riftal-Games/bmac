@@ -47,6 +47,7 @@ use std::time::SystemTime;
 
 pub use game::{Crash, Game, INCOMPATIBLE_EXIT, Outcome, STOP_GRACE};
 pub use log::{FOLLOW_POLL, GameLog, KEEP_LOGS, follow};
+pub use recipe::versions as recipe_versions;
 pub use recipe::{LAUNCH_HASHES_ENV, Role};
 pub use running::{
     Claim, Playing, RUNNING_FILE, RunningGame, STOP_FILE, STOP_SLACK, claim, claim_waiting,

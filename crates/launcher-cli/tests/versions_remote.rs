@@ -9,7 +9,8 @@ use std::process::{Command, Output};
 // Hand-written list in the upstream format, in file order (oldest first). Not copied from the versiondb repo.
 const LIST: &str = concat!(
     r#"[[971906301,"1.19.63.01",0],[972107003,"1.21.70.03",0],[972107020,"1.21.70.20",1],"#,
-    r#"[972107201,"1.21.72.01",0],[972108003,"1.21.80.3",0,972108099],[972108020,"1.21.80.20",1]]"#,
+    r#"[972107201,"1.21.72.01",0],[972108003,"1.21.80.3",0,972108099],[972108020,"1.21.80.20",1],"#,
+    r#"[972600002,"1.26.0.2",0],[972607101,"1.26.71.1",0]]"#,
 );
 const LIST_PATH: &str = "/versions.arm64-v8a.json.min";
 
@@ -33,7 +34,11 @@ fn versions_remote_prints_only_releases_that_run_on_this_mac_newest_first() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         stdout(&output),
-        "1.21.72.01\t972107201\trelease\tin-range\n1.21.70.03\t972107003\trelease\tin-range\n"
+        concat!(
+            "1.26.71.1\t972607101\trelease\tin-range\n",
+            "1.21.72.01\t972107201\trelease\tin-range\n",
+            "1.21.70.03\t972107003\trelease\tin-range\n",
+        )
     );
     mock.assert();
 }
@@ -47,6 +52,8 @@ fn versions_remote_all_marks_betas_and_versions_outside_the_range() {
     assert_eq!(
         stdout(&output),
         concat!(
+            "1.26.71.1\t972607101\trelease\tin-range\n",
+            "1.26.0.2\t972600002\trelease\tout-of-range\n",
             "1.21.80.20\t972108020\tbeta\tout-of-range\n",
             "1.21.80.3\t972108003\trelease\tout-of-range\n",
             "1.21.72.01\t972107201\trelease\tin-range\n",
@@ -67,6 +74,7 @@ fn versions_remote_json_prints_releases_that_run_on_this_mac() {
     assert_eq!(
         printed,
         serde_json::json!([
+            { "name": "1.26.71.1", "code": 972607101, "beta": false, "runs_on_this_mac": true },
             { "name": "1.21.72.01", "code": 972107201, "beta": false, "runs_on_this_mac": true },
             { "name": "1.21.70.03", "code": 972107003, "beta": false, "runs_on_this_mac": true },
         ])
@@ -83,6 +91,8 @@ fn versions_remote_json_all_prints_every_version_with_runs_on_this_mac() {
     assert_eq!(
         printed,
         serde_json::json!([
+            { "name": "1.26.71.1", "code": 972607101, "beta": false, "runs_on_this_mac": true },
+            { "name": "1.26.0.2", "code": 972600002, "beta": false, "runs_on_this_mac": false },
             { "name": "1.21.80.20", "code": 972108020, "beta": true, "runs_on_this_mac": false },
             { "name": "1.21.80.3", "code": 972108003, "beta": false, "runs_on_this_mac": false },
             { "name": "1.21.72.01", "code": 972107201, "beta": false, "runs_on_this_mac": true },
