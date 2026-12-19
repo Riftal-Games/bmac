@@ -1,8 +1,8 @@
 # The compatibility mod's source: Riftal-Games/mcpelauncher-updates
 
 Where bmac's build of `libmcpelauncher-updates.so` comes from (ADR-015 decision 2, T-077). What the mod does is in
-latest-release.md, "What the public source does". The reproducible build and the release are T-078; nothing is
-released from the repository yet, and no built file is in it.
+latest-release.md, "What the public source does". The built library is a release asset of that repository (T-078,
+"Release `bmac-1`" below); no built file is in its tree, and none is in bmac's.
 
 Checked 2026-12-19 against both repositories with `git ls-remote`.
 
@@ -15,7 +15,7 @@ Checked 2026-12-19 against both repositories with `git ls-remote`.
 | Kind | copy (core-build.md, "Engine repositories"): standalone, not a GitHub fork, with upstream's `refs/heads/*`, `refs/tags/*` and history |
 | Default branch | `bmac` |
 | GitHub Actions | off, so upstream's `.github/workflows/cmake.yml` does not run |
-| Releases | none (T-078) |
+| Releases | `bmac-1` (below) |
 
 bmac maintains the copy on its own and sends nothing back upstream.
 
@@ -26,15 +26,16 @@ bmac maintains the copy on its own and sends nothing back upstream.
 | `main` | `72ea6fd62808c0fcf73655b2c457a8628a30f7bf` | Upstream's `main`, unchanged |
 | `enable-file-picking` | `d4d59cd8c0fa5a313d5be636826387bb6debb7f0` | Upstream's other branch, unchanged (2021, not used by bmac) |
 | `pr-4` | `145560d04678cbc9dc7e9ee21476f3be2bc8d501` | The head of upstream's open pull request 4 (`refs/pull/4/head`), five commits on `main`. Upstream has no branch for it; a copy of branches and tags does not bring it, so it was fetched by its ref and pushed as a branch |
-| `bmac` | `8d53e9c5a1baa2a19763f953248968fb25cdf87d` | `pr-4` plus the four commits below |
+| `bmac` | `fb40a9993cb9de5d7ae5b427e1b71d6ba4fb7fdd` | `pr-4` plus the six commits below |
 | tags `v0.0.2`, `v26.0.2`, `v26.10.4`, `v26.10.4.2` | `e85c26a` | Upstream's, unchanged |
 | tags `v26.30.0`, `v26.30.1`, `v26.40.0`, `v26.40.1`, `v27.0.22` | `72ea6fd` | Upstream's, unchanged |
+| tag `bmac-1` | `fb40a99` | bmac's, signed and annotated: the commit release `bmac-1` was built from |
 
 The pushing machine's pre-push hook refused nothing here (core-build.md, "What the copies leave out").
 
 ## bmac's commits
 
-On `bmac`, oldest first, one concern each. All four are signed and carry a GitHub noreply address.
+On `bmac`, oldest first, one concern each. All six are signed and carry a GitHub noreply address.
 
 | Commit | Files | What it changes and why |
 |---|---|---|
@@ -42,6 +43,8 @@ On `bmac`, oldest first, one concern each. All four are signed and carry a GitHu
 | `1fc6c17` | `src/validation.hpp` (removed), `src/main.cpp`, `CMakeLists.txt` | Removes the Google Play validation code: the header, the `MCPELAUNCHER_UPDATES_VALIDATE` option and the `ENABLE_VALIDATION` branches. That code asks the launcher for the player's Google credentials, checks a device in, uploads a device configuration, accepts Google Play's terms and downloads libraries of 1.26.0.2. bmac never built it; the commit takes it out of the branch instead of leaving it one CMake default away. `mod_init` and `mod_preinit` both call `add_symbols`, as they did with the option off |
 | `6c26001` | `Google-Play-API/`, `protobuf/`, `include/` (removed), `CMakeLists.txt`, `Makefile`, `.gitignore` | Removes the vendored Google-Play-API and protobuf, which only the validation header used, with `include/google/protobuf/runtime_version.h`, their CMake settings and link line, and the Makefile's host `protoc` step. 2,291 files. The mod is built from `src/main.cpp` and `src/types.hpp` alone |
 | `8d53e9c` | `README.md` | Adds "About this repository": credit to upstream, the MIT licence, and what the three branches are. Upstream's text above it is unchanged, including the "Untested" and anti-piracy lines |
+| `18f2f62` | `scripts/build-bmac.sh`, `README.md` | Adds the build script for bmac's releases and a README section on rebuilding one. A plain CMake build was unstripped and carried the build path, so two checkouts of one commit gave two hashes. The script refuses any NDK other than 27.1.12297006, sets `MCPELAUNCHER_UPDATES_STANDALONE=ON`, builds without debug information, strips, and maps the checkout's and the NDK's paths to fixed names (T-078) |
+| `fb40a99` | `scripts/build-bmac.sh` | The script stops when the checkout's or the NDK's path has a space in it. Both go to the compiler through `CMAKE_CXX_FLAGS`, which CMake splits at spaces, so such a path failed during configuration with an error that does not name the cause (T-078) |
 
 Not on the branch: S-11's instrumentation (the `S-11 preload` lines and the `patches/libmaesdk.so` preload) and its
 `2799999` bound. `git grep -n "S-11"` prints nothing.
@@ -57,8 +60,9 @@ Facts for whoever reads the copy, none of them decided here:
 - **`main`, `pr-4` and the tags still hold the validation code and both vendored libraries.** They are upstream's
   commits, kept as they are. Only `bmac` is without them.
 - **The PairIP bridge is still in `src/main.cpp`.** `JNI_OnLoad` registers `com/pairip/VMRunner.invoke` and loads
-  `libpairipcore.so` unless the mod is built with `MCPELAUNCHER_UPDATES_STANDALONE=ON`, which bmac always passes
-  (ADR-015 section 2). T-077 removes the validation code only. The option is off by default, as upstream set it.
+  `libpairipcore.so` unless the mod is built with `MCPELAUNCHER_UPDATES_STANDALONE=ON`, which
+  `scripts/build-bmac.sh` always passes (ADR-015 section 2). T-077 removes the validation code only. The option is
+  off by default, as upstream set it, so a plain CMake build of `bmac` has the bridge in it.
 - **Upstream's README paragraph on `MCPELAUNCHER_UPDATES_VALIDATE`** describes `pr-4`. On `bmac` the option does not
   exist; bmac's note below it says so.
 - **The `Makefile`** still has upstream's `playfab` target, which downloads PlayFab v1.9.0, too old for 1.26.71.1
@@ -84,40 +88,93 @@ What each file says; this decides nothing (ADR-005).
 | `Webserver/`, `libjnivm/` | their `LICENSE` files at `e85c26a` and on `enable-file-picking` | MIT, ChristopherHX (2020 and 2019). Only in the 2021 history |
 | The four OpenSSL files | `Webserver/deps/Windows/ARM/` in history | No licence file beside them |
 
-A binary built from `bmac` has `src/main.cpp` and the NDK's static C++ runtime in it and nothing else: its dynamic
-section needs only `libm.so`, `libdl.so` and `libc.so`. The Google-Play-API and protobuf notices that ADR-015's file
-table lists for S-11's build do not apply to it. The NDK runtime's own notice is a point for T-078.
+A binary built from `bmac` has `src/main.cpp` and parts of the NDK in it and nothing else: the static C++ runtime
+(libc++, libc++abi), the compiler's runtime and the C start-up objects. Its dynamic section needs only `libm.so`,
+`libdl.so` and `libc.so`. The Google-Play-API and protobuf notices that ADR-015's file table lists for S-11's build
+do not apply to it.
+
+Release `bmac-1` carries the mod's `LICENSE` and, for the NDK parts, the NDK's own two notice files unchanged:
+`NOTICE` (522,923 bytes, the notice file at the NDK's root) and `NOTICE.toolchain` (806,124 bytes; the toolchain's,
+where libc++ and libc++abi state "dual licensed under both the University of Illinois" licence and MIT, and the
+Apache-2.0 text with LLVM exceptions appears). They are the whole files, which cover far more than the linked
+parts. Not worked out here (ADR-005): which notices a binary with these parts has to carry, and which entries of
+`NOTICE` are the C start-up objects' (neither file names bionic).
 
 ## Build
 
-ADR-015 section 2 without the removed option and without the host `protoc`, since nothing uses protobuf. Android NDK
-27.1.12297006, CMake and Ninja, from the checkout's root:
+`scripts/build-bmac.sh` on `bmac`, from any checkout whose path has no space in it. It needs the Android NDK
+27.1.12297006, CMake and Ninja:
 
 ```sh
-cmake -S . -B android-arm64 -G Ninja -DANDROID_PLATFORM=21 -DANDROID_ABI=arm64-v8a \
-  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-  -DMCPELAUNCHER_UPDATES_STANDALONE=ON
-cmake --build android-arm64 --parallel
+ANDROID_NDK_ROOT=/path/to/ndk/27.1.12297006 scripts/build-bmac.sh
 ```
 
-Four build steps, a few seconds. The output is `android-arm64/libmcpelauncher-updates.so`, 1,850,312 bytes.
+It removes `android-arm64/` and `out/bmac/`, then runs ADR-015 section 2's arm64 step without the removed
+validation option and without the host `protoc`, since nothing uses protobuf:
 
-Checked on 2026-12-19 on a fresh clone of `bmac` at `8d53e9c`:
+| Setting | Why |
+|---|---|
+| `Pkg.Revision` in the NDK's `source.properties` must be `27.1.12297006` | Another compiler or runtime gives other bytes. Any other version, or no NDK, exits 2 before anything is built |
+| `-DANDROID_PLATFORM=21 -DANDROID_ABI=arm64-v8a -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5` | As ADR-015 section 2 |
+| `-DMCPELAUNCHER_UPDATES_STANDALONE=ON` | Leaves the PairIP bridge out |
+| `-g0` | The NDK's toolchain file always adds `-g`, and the linker's build id is computed over the debug information too |
+| `-ffile-prefix-map` for the checkout (`mcpelauncher-updates`) and for the NDK (`ndk`) | A header that uses `__FILE__` would put either path in the library. The current build has no such string, so today this is a guard |
+| `-Wl,--strip-all` | No symbol table beyond the dynamic one |
 
-- The build succeeds. So does the build of `1fc6c17`, which still has the vendored libraries and needs ADR-015's
-  `protoc` step.
-- `llvm-nm -a -C` and `llvm-nm -D -C` on the output show no symbol matching
-  `validat|playapi|protobuf|checkin|accept_?tos|tos_token|google|gplay|inflate|OnRequest` (8,007 symbols in all).
-  The only strings matching `google` are the three compiler identification lines that name the NDK's toolchain URL.
-- **The hash is not stable across checkouts.** Two builds of the same commit in two folders gave
-  `7495e89d…` and `0738fab4…`: the library is not stripped and carries debug information with the build path. A
-  hash to pin is T-078's job.
-- Launch: with the build in `launch-files/mods/` in place of S-11's, `scripts/smoke-launch.sh` passed for a
-  1.26.71.1 profile. The client's log shows the mod loaded and, right after it,
-  `launch-files/mods/patches/libPlayFabMultiplayer.so` mapped by the linker, which is the preload at the new bound.
-  S-11's copy was put back afterwards (`a8dc3c48…`), so the local test files are as the manual page lists them.
-  Not checked: a loaded world, sign-in, or any release other than 1.26.71.1.
+It copies the library, the repository's `LICENSE` and the NDK's `NOTICE` and `NOTICE.toolchain` (as `NDK-NOTICE`
+and `NDK-NOTICE.toolchain`) to `out/bmac/`, writes `SHA256SUMS` there and prints the library's size and sha256.
+
+Checked on 2026-12-19, macOS arm64, the NDK's macOS build (`darwin-x86_64` tools), CMake 4.3.1, Ninja 1.13.2:
+
+- **Two fresh clones of `fb40a99` at two paths gave the same library**, byte for byte (`cmp`), and the same
+  `SHA256SUMS`: 1,002,672 bytes, sha256 `e86e24c3118686da3c41cb2bfc9994ddfdb3076252d97274dd189ec3c3b3420b`,
+  build id `db934abd39c8f36913ab83ef5be302231dd8e7fd`. So did a build of `18f2f62` with a copy of the NDK at
+  another path. T-077's plain build was 1,850,312 bytes and differed between checkouts.
+- `file`: ELF 64-bit LSB shared object, ARM aarch64, dynamically linked, stripped. `NEEDED` is `libm.so`,
+  `libdl.so`, `libc.so`. The dynamic symbols still export `mod_preinit`, `mod_init` and `JNI_OnLoad`.
+- `strings -a` finds no `S-11`, nothing matching
+  `play\.google|android\.clients|googleapis|/fdfe|checkin|accounts\.google`, and no build path. The only strings
+  with `google` are the two compiler identification lines that name the NDK toolchain's source URL.
+- An NDK folder whose `source.properties` says 26.3.11579264 is refused, as is a checkout path with a space.
+
+Not checked: the NDK's Linux build, or another CMake or Ninja version. The script prints the versions it ran with.
+T-077's checks of its plain build (no validation symbols among 8,007, the build of `1fc6c17`) were not repeated.
+
+## Release `bmac-1`
+
+| | |
+|---|---|
+| Release | https://github.com/Riftal-Games/mcpelauncher-updates/releases/tag/bmac-1 |
+| Tag | `bmac-1`, on `fb40a9993cb9de5d7ae5b427e1b71d6ba4fb7fdd` |
+| Asset | https://github.com/Riftal-Games/mcpelauncher-updates/releases/download/bmac-1/libmcpelauncher-updates.so |
+| Size | 1,002,672 bytes |
+| sha256 | `e86e24c3118686da3c41cb2bfc9994ddfdb3076252d97274dd189ec3c3b3420b` |
+| Other assets | `SHA256SUMS` (331 bytes), `LICENSE` (1,078), `NDK-NOTICE` (522,923), `NDK-NOTICE.toolchain` (806,124) |
+
+The notes give the source commit, the NDK version, the command and the hash. Publishing it is ADR-015 decisions 2
+and 5. PlayFab is not in the release; bmac fetches it from Microsoft's (T-080).
+
+To check the release against the source: clone the repository, check out `bmac-1`, run the script as above and
+compare its last line with the asset's hash.
+
+```sh
+curl -sL https://github.com/Riftal-Games/mcpelauncher-updates/releases/download/bmac-1/libmcpelauncher-updates.so \
+  | shasum -a 256
+```
+
+Checked on 2026-12-19 after publishing:
+
+- The command above prints `e86e24c3…3b3420b`, and `shasum -a 256 -c SHA256SUMS` passes for the five downloaded
+  assets.
+- Launch: with the downloaded asset in `launch-files/mods/` in place of S-11's, `scripts/smoke-launch.sh` passed
+  for a 1.26.71.1 profile. The client's log has `[ModLoader] Loaded 1 mods` and, right after the mod,
+  `launch-files/mods/patches/libPlayFabMultiplayer.so` mapped by the linker. S-11's copy was put back afterwards
+  (`a8dc3c48…`), so the local test files are as the manual page lists them.
+- Not checked here: a loaded world (`Player Spawned`), sign-in, or any release other than 1.26.71.1. The smoke
+  launch stops the game once it has rendered. No screenshot: the shell has no Screen Recording permission.
+
+A release is never rebuilt in place. A change to the source or the build is a new commit, tag and release
+(`bmac-2`), and the hash bmac pins moves with it (T-082).
 
 ## Per release
 
