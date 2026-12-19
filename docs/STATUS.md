@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-054 (2cacc1f): the sign-in window ships beside the client; works windowed and full screen
-In progress: T-053 (all engine repos into Riftal-Games, decided by Nasir 2026-12-19). M3b paused at T-040.
+Last merged: T-053 (bbbefcc): the engine builds only from Riftal-Games repositories; sign-in and worlds work on it
+In progress: none. Next: M1 Play button (bmac launches the game itself), the token-location spike (ADR-003 decision 3). M3b paused at T-040.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):

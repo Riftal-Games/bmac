@@ -3,7 +3,7 @@ id: T-053
 title: Move every engine submodule into Riftal-Games and carry the patches as commits
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [T-051]
 e2e: false
 paths:
@@ -57,3 +57,12 @@ bmac-core's changes sit as ordinary commits in those copies instead of patch fil
 - T-050 and T-051 (patches and prepare script), docs/upstream/core-build.md (the URL rewrite it replaces).
 
 ## Log
+
+## Result
+Merged bbbefcc (2026-12-19), full gate PASS; bmac-core `ng` fast-forwarded to 78b6289. 32 repositories in
+Riftal-Games (22 standalone copies, 9 forks of the unlicensed ones, a new FMOD-free `mcpelauncher-mac-bin`);
+`linux-bin` dropped; a fresh recursive clone contacts only Riftal-Games. The patches are commits on `bmac`
+branches (client, core, libc-shim, android_bionic, linker); `patches/` and `bmac-prepare.sh` are gone. The client
+reads the sign-in result to EOF and no longer echoes it in errors; the helper's limit is 64 KiB. Live on
+78b6289: a Creative world loaded and Nasir signed in. Not checked: sound without the host FMOD library. Three old
+tags waived (Decided).
