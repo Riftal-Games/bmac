@@ -10,6 +10,7 @@ paths:
   - core.lock
   - docs/upstream/client-cli.md
   - docs/upstream/patches.md
+  - docs/upstream/core-build.md
 ---
 
 ## Goal
@@ -18,7 +19,7 @@ T-056's 10 s grace and the world is never saved.
 
 ## Acceptance
 - [ ] The engine (bmac-core, `bmac` branch of mcpelauncher-client) handles SIGTERM by asking the game to quit the way
-      Cmd+Q does; the change is a commit there, and core.lock pins it.
+      the game's own quit does (activity stop callbacks); the change is a commit there, and core.lock pins it.
 - [ ] Live, main session: `bmac launch <id>` on 1.26.71.1, then SIGTERM to bmac: the game exits on its own well
       inside 10 s (no SIGKILL), bmac exits 0, and a world changed before the stop shows the change after a relaunch.
 - [ ] docs/upstream/client-cli.md records the behaviour; patches.md lists the commit.
@@ -33,3 +34,7 @@ T-056's 10 s grace and the world is never saved.
 - Must land before the Stop button reaches players (T-065).
 
 ## Log
+- 2026-12-19 Main session, live on bmac-core 6c15999: in a Creative world, walked forward, then SIGTERM to `bmac
+  launch`; the game logged "SIGTERM: asking the game to quit" and "Application shutdown successfully" and was gone
+  5.1 s later, bmac exit 0. Relaunched: the player stood where the walk ended (screenshots matched), so the world
+  saved. Cmd+Q is `_Exit(0)` and does not save: follow-up.
