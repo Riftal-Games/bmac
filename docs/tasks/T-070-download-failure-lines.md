@@ -3,7 +3,7 @@ id: T-070
 title: Drop the "can't be used" stopgap and give unwritable folders their own line
 milestone: M3b
 area: ui
-status: in_progress
+status: done
 depends_on: [T-069]
 e2e: false
 paths:
@@ -31,3 +31,10 @@ reported as "Not enough space to download."
 - T-069 review finding 1; T-040 Result. Minimal-copy rule (ADR-008).
 
 ## Log
+
+## Result
+Merged f050bcc (2026-12-19) by `scripts/task-finish.sh`, which merges only after the full gate passes; the gate log
+was lost when the session's scratch folder was cleared. `already_installed` turns the action into Play; a linked
+folder or a write failure that is not out-of-space is `folder_unwritable` ("Couldn't save the game. Restart your
+Mac and try again."). Review notes left: a read-back failure after download also shows that line; extraction maps
+`QuotaExceeded` to `unusable`; Get the game's `folder_unwritable` text names a folder.

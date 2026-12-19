@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-055 (3cb5573): bmac launch starts 1.26.71.1 for a profile; a world loads
-In progress: T-056 (stop game), T-070 (download failure lines). M1 runs in order T-056 to T-068.
+Last merged: T-070 (f050bcc): download failure lines; unwritable folders have their own line
+In progress: T-056 (stop game; review and live check). M1 runs in order T-057 to T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
