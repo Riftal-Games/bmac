@@ -1,0 +1,108 @@
+//! Game commands over launcher-core's launch module, the same checks as `bmac launch`. Each command reads the data
+//! folder and the engine folder and passes them to a `*_from` function, which the tests call with temp folders.
+
+use std::path::PathBuf;
+
+use launcher_core::launch::{self, LaunchError};
+use launcher_core::paths;
+use serde::Serialize;
+use tauri::WebviewWindow;
+
+use crate::ipc::{self, ErrorKind};
+
+#[cfg(test)]
+mod tests;
+
+/// Whether a profile's game can start now, as a fixed state the UI turns into Play, Stop or a greyed Play.
+/// It names no file and no path: `bmac launch <id> --check` names the file for a developer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum GameState {
+    Ready,
+    NoVersion,
+    NotInstalled,
+    /// bmac does not know how to start this game version.
+    NoRecipe,
+    /// The engine is not built, or not the build bmac expects.
+    EngineMissing,
+    /// A launch file is missing.
+    FilesMissing,
+    /// A launch file is not the build bmac expects, or a file the launch must not find is there.
+    FilesWrong,
+    /// A game runs, this profile's or another's; one runs at a time.
+    Playing {
+        #[serde(rename = "profileId")]
+        profile_id: String,
+    },
+}
+
+/// The same answer as `bmac launch <profile_id> --check`, as a state.
+#[tauri::command]
+pub async fn game_check(window: WebviewWindow, profile_id: String) -> Result<GameState, ErrorKind> {
+    ipc::main_only(window.label())?;
+    let data_dir = paths::data_dir().map_err(|_| ErrorKind::Disk)?;
+    let engine_dir = match launch::engine_dir() {
+        Ok(dir) => dir,
+        Err(error) => return refusal(error),
+    };
+    game_check_from(data_dir, engine_dir, profile_id).await
+}
+
+/// Hashing the launch files takes a while, so the check runs on the blocking pool.
+async fn game_check_from(
+    data_dir: PathBuf,
+    engine_dir: PathBuf,
+    profile_id: String,
+) -> Result<GameState, ErrorKind> {
+    ipc::blocking(
+        move || match launch::check(&data_dir, &engine_dir, &profile_id) {
+            Ok(_) => Ok(GameState::Ready),
+            Err(error) => refusal(error),
+        },
+    )
+    .await
+}
+
+/// The state for a reason the game cannot start, or the error kind when the reason is not one the player acts on
+/// from the profile header. Many reasons hold a path, a file name or the system's text, and none of it passes on.
+fn refusal(error: LaunchError) -> Result<GameState, ErrorKind> {
+    use LaunchError as E;
+    let state = match error {
+        E::Playing { profile } => GameState::Playing {
+            profile_id: profile,
+        },
+        E::NoVersion { .. } => GameState::NoVersion,
+        E::NotInstalled { .. } => GameState::NotInstalled,
+        E::NoRecipe { .. } => GameState::NoRecipe,
+        // A graphics folder of the engine's own would be loaded in place of the checked graphics files, so the
+        // engine is not the build bmac expects.
+        E::EngineNotBuilt { .. } | E::SignInHelperMissing { .. } | E::UncheckedGraphicsFolder => {
+            GameState::EngineMissing
+        }
+        E::MissingFile { .. } => GameState::FilesMissing,
+        E::WrongBuild { .. } | E::StrayPatches => GameState::FilesWrong,
+        E::UnknownProfile { .. } => return Err(ErrorKind::UnknownProfile),
+        E::Profiles(error) => return Err(error.into()),
+        E::Versions(_)
+        | E::UnreadableFile { .. }
+        | E::SocketPathTooLong { .. }
+        | E::LinkedRunningRecord(_)
+        | E::BadRunningRecord { .. }
+        | E::Write { .. } => return Err(ErrorKind::Disk),
+        // A broken environment, or a debug build's override set wrong: nothing the player can act on.
+        E::RelativeCoreCache
+        | E::NoHome
+        | E::RelativeGameClient
+        | E::GameClientNotExecutable
+        | E::GameClientIsScript
+        | E::BadHashOverride { .. }
+        | E::ProcessCheck(_) => return Err(ErrorKind::Internal),
+        // Starting and stopping a game return these; a check never does.
+        E::AngleNotAFolder(_)
+        | E::LinkedLogFolder(_)
+        | E::Bundle(_)
+        | E::Start(_)
+        | E::StillRunning { .. } => return Err(ErrorKind::Internal),
+    };
+    Ok(state)
+}

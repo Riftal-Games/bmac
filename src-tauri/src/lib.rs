@@ -1,6 +1,7 @@
 //! Tauri commands. Thin wrappers over `launcher-core`; no logic lives here.
 
 mod download;
+mod game;
 mod google;
 mod ipc;
 mod profiles;
@@ -99,6 +100,7 @@ pub fn run() {
             profiles::profiles_rename,
             profiles::profiles_set_version,
             profiles::profiles_delete,
+            game::game_check,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the bmac app");

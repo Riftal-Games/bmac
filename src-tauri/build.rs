@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "profiles_rename",
     "profiles_set_version",
     "profiles_delete",
+    "game_check",
 ];
 
 fn main() {

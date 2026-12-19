@@ -108,11 +108,12 @@ fn every_profile_error_is_a_fixed_kind() {
 }
 
 /// The app's command sources, without their test files.
-const SOURCES: [(&str, &str); 4] = [
+const SOURCES: [(&str, &str); 5] = [
     ("lib.rs", include_str!("../lib.rs")),
     ("google.rs", include_str!("../google.rs")),
     ("download.rs", include_str!("../download.rs")),
     ("profiles.rs", include_str!("../profiles.rs")),
+    ("game.rs", include_str!("../game.rs")),
 ];
 
 /// Each `#[tauri::command]` function's name and the first line of its body.
@@ -152,7 +153,7 @@ fn names_between<'a>(text: &'a str, start: &str, end: &str) -> Vec<&'a str> {
 #[test]
 fn every_command_checks_the_window_before_anything_else() {
     let commands = commands();
-    assert!(commands.len() >= 15, "{commands:?}");
+    assert!(commands.len() >= 16, "{commands:?}");
     for (name, first) in &commands {
         assert!(
             first.starts_with("ipc::main_only(window.label())"),
