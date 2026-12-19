@@ -2,6 +2,10 @@
 //! the plan from [`delivery::plan`], each APK through [`download::download`] into
 //! `<data dir>/downloads/<versionName>/`, then [`extract::extract_version`], then the APKs are deleted.
 //!
+//! A version folder that is there but incomplete (see [`installed::is_complete`]) holds only partial game files:
+//! it is moved aside and deleted before Google is asked, and the version is downloaded again. A complete one is
+//! refused as already installed.
+//!
 //! A failed run leaves no version folder and no `.apk` file. When a download fails, finished APKs go back to
 //! `<file>.part`, which the next run checks again without fetching it, and a partly downloaded `.part` is resumed.
 //! When the files themselves are at fault (another version, or an extraction that refuses them), the whole
@@ -14,7 +18,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::apk::{self, extract::ExtractError, extract::Limits};
@@ -22,6 +26,7 @@ use crate::download::{self, Download, DownloadError, NoDigest};
 use crate::endpoints::Google;
 use crate::google::play::delivery::{self, DeliveryError, Plan};
 use crate::http::Http;
+use crate::installed;
 use crate::keychain::TokenStore;
 use crate::paths;
 use rustix::io::Errno;
@@ -68,8 +73,8 @@ pub enum Event<'a> {
 }
 
 /// Downloads `name`, the version list's name for `version_code`, and returns its folder, the one to pass as
-/// `-dg`. Refuses before asking Google if the folder exists, and fails with the terms message while Google asks
-/// for terms (never accepting them).
+/// `-dg`. Refuses before asking Google if the folder is complete, replaces it if it is not, and fails with the
+/// terms message while Google asks for terms (never accepting them).
 #[allow(clippy::too_many_arguments)]
 pub fn download_version(
     http: &Http,
@@ -124,11 +129,7 @@ pub fn download_version_with(
             return Err(InstallError::LinkedFolder { folder });
         }
     }
-    if fs::symlink_metadata(versions.join(name)).is_ok() {
-        return Err(InstallError::AlreadyInstalled {
-            version: name.to_owned(),
-        });
-    }
+    make_room(&versions, name)?;
     let plan = delivery::plan(http, google, store, version_code).map_err(InstallError::Plan)?;
     let apks: Vec<PathBuf> = plan.files().map(|file| folder.join(file.name())).collect();
     on_event(Event::Planned {
@@ -161,6 +162,69 @@ pub fn download_version_with(
         }
     }
     result
+}
+
+/// Refuses a complete or linked `versions/<name>`, and moves anything else there aside and deletes it, so the
+/// extraction finds the name free.
+///
+/// The aside name has the form of `apk::extract`'s temp folders, `.extract-<name>-<pid>-<n>`, so a folder that
+/// cannot be deleted now is removed by [`remove_stale_extractions`] in a later process. A failed delete is not an
+/// error, as the version's own name is already free.
+fn make_room(versions: &Path, name: &str) -> Result<(), InstallError> {
+    make_room_with(versions, name, &|_| {})
+}
+
+/// [`make_room`] with `before_rename` run on the version folder between its check and its move, so tests can
+/// change it in that gap.
+fn make_room_with(
+    versions: &Path,
+    name: &str,
+    before_rename: &dyn Fn(&Path),
+) -> Result<(), InstallError> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let target = versions.join(name);
+    let Ok(meta) = fs::symlink_metadata(&target) else {
+        return Ok(());
+    };
+    if meta.is_symlink() {
+        return Err(InstallError::LinkedFolder { folder: "version" });
+    }
+    if installed::is_complete(&target) {
+        return Err(InstallError::AlreadyInstalled {
+            version: name.to_owned(),
+        });
+    }
+    let pid = std::process::id();
+    let aside = loop {
+        let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let aside = versions.join(format!("{EXTRACT_PREFIX}{name}-{pid}-{count}"));
+        // rename(2) would replace an empty folder of that name, which may be a running extraction's.
+        if fs::symlink_metadata(&aside).is_err() {
+            break aside;
+        }
+    };
+    let write_error = |error| InstallError::Extract(ExtractError::Write(error));
+    before_rename(&target);
+    match fs::rename(&target, &aside) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(write_error(error)),
+    }
+    // Another process may have finished the version between the check and the rename.
+    if installed::is_complete(&aside) {
+        fs::rename(&aside, &target).map_err(write_error)?;
+        return Err(InstallError::AlreadyInstalled {
+            version: name.to_owned(),
+        });
+    }
+    // What was moved may differ from what was checked, so its type is read again. Neither `remove_dir_all` nor
+    // `remove_file` follows a link.
+    let _ = if fs::symlink_metadata(&aside).is_ok_and(|moved| moved.is_dir()) {
+        fs::remove_dir_all(&aside)
+    } else {
+        fs::remove_file(&aside)
+    };
+    Ok(())
 }
 
 fn part(apk: &Path) -> PathBuf {
@@ -355,7 +419,8 @@ pub enum InstallError {
     AlreadyInstalled {
         version: String,
     },
-    /// The data, versions or downloads folder is a symbolic link.
+    /// A folder bmac writes to is a symbolic link: `folder` is `data`, `versions`, `downloads`, `download` or
+    /// `version`.
     LinkedFolder {
         folder: &'static str,
     },

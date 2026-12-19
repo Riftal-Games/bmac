@@ -1,9 +1,9 @@
 //! The game versions installed in `<data dir>/versions/`, by name only, newest first.
 //!
 //! A version counts as installed when its folder is a real folder with a plain name and holds the manifest and
-//! the arm64 game library. `apk::extract` renames a folder into place only once every file is written, so these
-//! two checks skip only folders made by hand or copied in half. Its `.extract-*` temp folders start with a dot,
-//! which no plain name does.
+//! the arm64 game library ([`is_complete`]). `apk::extract` renames a folder into place only once every file is
+//! written, so these two checks skip only folders made by hand or copied in half; downloading that version
+//! replaces such a folder. Its `.extract-*` temp folders start with a dot, which no plain name does.
 
 #[cfg(test)]
 mod tests;
@@ -47,10 +47,8 @@ pub fn list(data_dir: &Path) -> Result<Vec<InstalledVersion>, InstalledError> {
     };
     let mut names: Vec<String> = entries
         .flatten()
-        // `DirEntry::file_type` does not follow a link, so a linked version folder is skipped.
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| plain_name(name) && complete(&versions.join(name)))
+        .filter(|name| plain_name(name) && is_complete(&versions.join(name)))
         .collect();
     names.sort_by(|a, b| newest_first(a, b));
     Ok(names
@@ -63,10 +61,13 @@ fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink())
 }
 
-fn complete(folder: &Path) -> bool {
-    [MANIFEST_ENTRY, GAME_LIBRARY]
-        .iter()
-        .all(|file| fs::symlink_metadata(folder.join(file)).is_ok_and(|meta| meta.is_file()))
+/// Whether `folder` holds an installed version: a real folder, not a link, with the manifest and the arm64 game
+/// library as files. `install` refuses to download over a folder that passes and replaces one that does not.
+pub(crate) fn is_complete(folder: &Path) -> bool {
+    fs::symlink_metadata(folder).is_ok_and(|meta| meta.is_dir())
+        && [MANIFEST_ENTRY, GAME_LIBRARY]
+            .iter()
+            .all(|file| fs::symlink_metadata(folder.join(file)).is_ok_and(|meta| meta.is_file()))
 }
 
 /// Compares dot-separated parts numerically, so `1.21.100.1` is newer than `1.21.9.0`. A part that is not a

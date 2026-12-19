@@ -130,3 +130,140 @@ fn apks_that_cannot_be_deleted_are_counted() {
     assert_eq!(remove_apks(&apks), 0);
     assert!(!apks[0].exists() && !apks[1].exists());
 }
+
+/// A version folder that passes `installed::is_complete`, with one more file of the player's.
+fn complete_folder(versions: &Path, name: &str) -> PathBuf {
+    let folder = versions.join(name);
+    let library = folder.join(apk::extract::GAME_LIBRARY);
+    fs::create_dir_all(library.parent().unwrap()).unwrap();
+    fs::write(&library, b"").unwrap();
+    fs::write(folder.join(apk::MANIFEST_ENTRY), b"").unwrap();
+    fs::write(folder.join("kept.txt"), b"kept").unwrap();
+    folder
+}
+
+fn names_in(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_complete_version_folder_is_already_installed_and_left_alone() {
+    let versions = scratch("complete").join("versions");
+    let folder = complete_folder(&versions, "1.0");
+
+    let result = make_room(&versions, "1.0");
+
+    assert!(
+        matches!(&result, Err(InstallError::AlreadyInstalled { version }) if version == "1.0"),
+        "{result:?}"
+    );
+    assert_eq!(fs::read(folder.join("kept.txt")).unwrap(), b"kept");
+    assert!(installed::is_complete(&folder));
+}
+
+#[test]
+fn an_incomplete_version_folder_is_moved_aside_and_deleted() {
+    let versions = scratch("incomplete").join("versions");
+    let no_manifest = complete_folder(&versions, "1.0");
+    fs::remove_file(no_manifest.join(apk::MANIFEST_ENTRY)).unwrap();
+    let no_library = complete_folder(&versions, "2.0");
+    fs::remove_file(no_library.join(apk::extract::GAME_LIBRARY)).unwrap();
+    fs::write(versions.join("3.0"), b"a file").unwrap();
+    complete_folder(&versions, "4.0");
+
+    for name in ["1.0", "2.0", "3.0"] {
+        make_room(&versions, name).unwrap();
+    }
+    make_room(&versions, "5.0").unwrap();
+
+    assert_eq!(names_in(&versions), ["4.0"]);
+}
+
+#[test]
+fn a_moved_aside_folder_that_cannot_be_deleted_is_left_for_a_later_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let versions = scratch("undeletable").join("versions");
+    let folder = complete_folder(&versions, "1.0");
+    fs::remove_file(folder.join(apk::MANIFEST_ENTRY)).unwrap();
+    let locked = folder.join("lib");
+    // A read-only folder lets no file in it be deleted.
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let result = make_room(&versions, "1.0");
+
+    let left = names_in(&versions);
+    for name in &left {
+        let path = versions.join(name).join("lib");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    result.unwrap();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(left[0].starts_with(".extract-1.0-"), "{left:?}");
+    assert_eq!(extraction_pid(&left[0]), Some(std::process::id()));
+}
+
+#[test]
+fn a_version_folder_that_cannot_be_moved_aside_is_a_write_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let versions = scratch("unmovable").join("versions");
+    fs::create_dir_all(versions.join("1.0")).unwrap();
+    fs::set_permissions(&versions, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let result = make_room(&versions, "1.0");
+
+    fs::set_permissions(&versions, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        matches!(result, Err(InstallError::Extract(ExtractError::Write(_)))),
+        "{result:?}"
+    );
+    assert_eq!(names_in(&versions), ["1.0"]);
+}
+
+#[test]
+fn a_linked_version_folder_is_refused_and_its_target_kept() {
+    let root = scratch("linked");
+    let versions = root.join("versions");
+    let elsewhere = complete_folder(&root, "elsewhere");
+    fs::create_dir_all(&versions).unwrap();
+    symlink(&elsewhere, versions.join("1.0")).unwrap();
+
+    let result = make_room(&versions, "1.0");
+
+    assert!(
+        matches!(
+            result,
+            Err(InstallError::LinkedFolder { folder: "version" })
+        ),
+        "{result:?}"
+    );
+    assert!(
+        fs::symlink_metadata(versions.join("1.0"))
+            .unwrap()
+            .is_symlink()
+    );
+    assert!(installed::is_complete(&elsewhere));
+}
+
+#[test]
+fn a_folder_completed_before_the_move_is_put_back_as_already_installed() {
+    let versions = scratch("completed_in_gap").join("versions");
+    let folder = complete_folder(&versions, "1.0");
+    fs::remove_file(folder.join(apk::MANIFEST_ENTRY)).unwrap();
+
+    let result = make_room_with(&versions, "1.0", &|target| {
+        fs::write(target.join(apk::MANIFEST_ENTRY), b"").unwrap();
+    });
+
+    assert!(
+        matches!(&result, Err(InstallError::AlreadyInstalled { version }) if version == "1.0"),
+        "{result:?}"
+    );
+    assert_eq!(names_in(&versions), ["1.0"]);
+    assert!(installed::is_complete(&folder));
+    assert_eq!(fs::read(folder.join("kept.txt")).unwrap(), b"kept");
+}

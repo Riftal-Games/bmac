@@ -138,3 +138,23 @@ fn a_version_serialises_to_its_name_only() {
         serde_json::json!([{ "name": "1.21.72.01" }])
     );
 }
+
+#[test]
+fn the_completeness_rule_needs_a_real_folder_with_both_files() {
+    let data = scratch("rule");
+    let versions = paths::versions_dir(&data);
+    assert!(is_complete(&complete(&versions, "1.0")));
+
+    let no_manifest = complete(&versions, "2.0");
+    fs::remove_file(no_manifest.join(MANIFEST_ENTRY)).unwrap();
+    let no_library = complete(&versions, "3.0");
+    fs::remove_file(no_library.join(GAME_LIBRARY)).unwrap();
+    let linked = versions.join("4.0");
+    symlink(versions.join("1.0"), &linked).unwrap();
+    let file = versions.join("5.0");
+    fs::write(&file, b"").unwrap();
+
+    for folder in [no_manifest, no_library, linked, file, versions.join("6.0")] {
+        assert!(!is_complete(&folder), "{folder:?}");
+    }
+}

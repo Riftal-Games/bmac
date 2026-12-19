@@ -454,7 +454,10 @@ mod install {
         let (base, split) = (scratch.offered(0), scratch.offered(1));
         let delivery = scratch.plan(&base, &split).expect(0);
         let kept = scratch.version().join("kept.txt");
-        fs::create_dir_all(scratch.version()).unwrap();
+        let library = scratch.version().join(GAME_LIBRARY);
+        fs::create_dir_all(library.parent().unwrap()).unwrap();
+        fs::write(&library, "").unwrap();
+        fs::write(scratch.version().join("AndroidManifest.xml"), "").unwrap();
         fs::write(&kept, "kept").unwrap();
 
         let (result, _) = scratch.run();
@@ -465,6 +468,36 @@ mod install {
         );
         assert_eq!(fs::read_to_string(&kept).unwrap(), "kept");
         delivery.assert();
+    }
+
+    #[test]
+    fn an_incomplete_version_folder_is_replaced_and_the_download_finishes() {
+        let mut scratch = Scratch::new("incomplete", &no_terms());
+        let (base, split) = (scratch.offered(0), scratch.offered(1));
+        let delivery = scratch.plan(&base, &split).expect(1);
+        let base_mock = scratch.serve(0).expect(1);
+        let split_mock = scratch.serve(1).expect(1);
+        let kept = scratch.version().join("kept.txt");
+        fs::create_dir_all(scratch.version()).unwrap();
+        fs::write(&kept, "partial").unwrap();
+
+        let (result, events) = scratch.run();
+
+        assert_eq!(result.unwrap(), scratch.version());
+        assert!(!kept.exists());
+        assert_eq!(
+            fs::read(scratch.version().join(GAME_LIBRARY)).unwrap(),
+            LIBRARY
+        );
+        let versions: Vec<String> = fs::read_dir(scratch.data.join("versions"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(versions, [NAME]);
+        assert_eq!(events.last().map(String::as_str), Some("extracting"));
+        delivery.assert();
+        base_mock.assert();
+        split_mock.assert();
     }
 
     #[test]

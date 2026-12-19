@@ -213,8 +213,11 @@ fn download_refuses_an_installed_version_and_leaves_it_alone() {
     let mut server = mockito::Server::new();
     let data = scratch("installed");
     serve(&mut server, &data.with_extension("apks"));
-    let kept = data.join("versions/1.21.72.01/kept.txt");
-    fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    let version = data.join("versions/1.21.72.01");
+    let kept = version.join("kept.txt");
+    fs::create_dir_all(version.join(GAME_LIBRARY).parent().unwrap()).unwrap();
+    fs::write(version.join(GAME_LIBRARY), "").unwrap();
+    fs::write(version.join("AndroidManifest.xml"), "").unwrap();
     fs::write(&kept, "kept").unwrap();
 
     let output = bmac(&server, &data, "1.21.72.01");
