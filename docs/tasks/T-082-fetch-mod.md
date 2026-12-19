@@ -3,7 +3,7 @@ id: T-082
 title: Fetch the compatibility mod from its Riftal-Games release and check it by hash
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-078, T-081]
 e2e: false
 paths:

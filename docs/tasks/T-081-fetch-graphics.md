@@ -3,7 +3,7 @@ id: T-081
 title: Fetch the graphics set from upstream's mvk-angle.zip by hash
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-080]
 e2e: false
 paths:
@@ -41,3 +41,12 @@ so no developer or player copies the graphics files from an installed upstream l
 
 ## Log
 - 2026-12-19 Nasir: agents may download the mvk-angle and PlayFab 1.9.5 zips from GitHub for this work; mod window only up to 1.26.71.1 (2607102); remove the vendored Google-Play-API and protobuf if only validation uses them; if the zip graphics files differ, switch to them after a world-load check. Launch-files row label stays "Other files" in profileText.ts (Nasir can change it).
+
+## Result
+Merged (2026-12-19), full gate PASS. The sources table gains upstream's mvk-angle.zip (9,464,213 bytes, 0749de0e…)
+with a `folder` field: all four files are written to `launch-files/.mvk-angle.fetch/`, checked against the recipe,
+then swapped with `launch-files/mvk-angle` atomically (RENAME_SWAP); a failure leaves the old set as it was, a link
+at either path is never followed, a leftover temp folder is cleared on every run, and a failed delete of the old set
+after the swap does not fail the fetch. Live: the real zip fetched into a scratch folder gave the recipe's four
+hashes; a second run printed only `ready`. Files are written 0644 (dlopen of a 0644 dylib checked by the reviewer).
+Not done: a game run with the fetched set (same hashes as today's).

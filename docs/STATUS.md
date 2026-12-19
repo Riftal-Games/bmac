@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-080 (`bmac launch-files fetch` places PlayFab by hash), T-083 (ranged reads), T-095 (flaky poll test)
-In progress: T-081 (fetch the graphics set), T-084 (one entry of a remote zip by ranged reads). M3b launch files: T-082, T-085 to T-094 next.
+Last merged: T-081 (graphics set fetched from upstream's zip), T-084 (one zip entry by ranged reads)
+In progress: T-082 (fetch the mod by hash), T-085 (libmaesdk under launch-files/substitutes). M3b launch files: T-086 to T-094 next.
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -42,11 +42,11 @@ Waiting on Nasir (S-1):
 | T-078 | Build the compatibility mod reproducibly and publish it as a Riftal-Games release | core | done |
 | T-079 | Refuse download redirects to hosts outside a caller's list | backend | done |
 | T-080 | Fetch PlayFab 1.9.5 by hash with bmac launch-files fetch | backend | done |
-| T-081 | Fetch the graphics set from upstream's mvk-angle.zip by hash | backend | in_progress |
-| T-082 | Fetch the compatibility mod from its Riftal-Games release and check it by hash | backend | todo |
+| T-081 | Fetch the graphics set from upstream's mvk-angle.zip by hash | backend | done |
+| T-082 | Fetch the compatibility mod from its Riftal-Games release and check it by hash | backend | in_progress |
 | T-083 | Read a byte range of a remote file under the download rules | backend | done |
-| T-084 | Extract one entry of a remote zip by ranged reads | backend | in_progress |
-| T-085 | Keep the libmaesdk substitute in the launch-files folder instead of a version folder | backend | todo |
+| T-084 | Extract one entry of a remote zip by ranged reads | backend | done |
+| T-085 | Keep the libmaesdk substitute in the launch-files folder instead of a version folder | backend | in_progress |
 | T-086 | Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads | backend | todo |
 | T-087 | Fetch a recipe version's launch files as part of its download | backend | todo |
 | T-088 | Send launch-file progress through the app's download command | backend | todo |

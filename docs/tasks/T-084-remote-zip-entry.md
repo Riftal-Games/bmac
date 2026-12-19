@@ -3,7 +3,7 @@ id: T-084
 title: Extract one entry of a remote zip by ranged reads
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-083]
 e2e: false
 paths:
@@ -37,3 +37,11 @@ reading the end of central directory, the central directory, the entry's local h
 - Progress counts uncompressed bytes written, so it ends at the entry's size.
 
 ## Log
+
+## Result
+Merged 9697d01 (2026-12-19), full gate PASS. `apk::remote::extract_entry(source, name, max_size, target, progress,
+cancel)` over a `RangeSource` trait, with `HttpSource` on `download::read_range`: one 1-byte read for the size, the
+last 64 KiB for the end record (and usually the directory), then the entry in 1 MiB reads. Central directory capped
+at 4 MiB; zip64, multi-disk, encrypted, other methods, mismatched local headers and leftover directory bytes refused;
+data descriptors (bit 3) take sizes and CRC from the directory; CRC and size checked before the rename; the `.part`
+is removed on every error and on cancel. Not yet wired to the CLI (T-086); real-split transfer size unmeasured.
