@@ -140,9 +140,32 @@ The fork reads every upstream variable above the same way ([bcli] `src/window_ca
 
 | Code | When | Source |
 |---|---|---|
-| 0 | Game quit; `-v`; file-send mode | [cli] `src/main.cpp:138,174,693` |
+| 0 | Game quit, SIGTERM included ("Signals" below); `-v`; file-send mode | [cli] `src/main.cpp:138,174,693` |
 | 1 | Bad or unknown argument, `-h`, compat `libc.so`/`liblog.so` not found, game not found when no `-dg` is given, `--free-only` with a full game | [cli] `src/main.cpp:170-171,427-434,441-444,591-594` |
 | 51 | `libminecraftpe.so` failed to load (missing, or unsupported version). The upstream UI maps 51 to "Incompatible Minecraft installation" | [cli] `src/main.cpp:538-541`; [ui] `gamelauncher.cpp:268` |
+
+## Signals
+
+Measured on 1.26.71.1 with bmac-core `a4498cf` (T-071, 2026-12-19); line numbers are in the patched
+`mcpelauncher-client/src`.
+
+| Signal | What the client does | Source |
+|---|---|---|
+| SIGTERM | Asks the game to quit and exits 0. The handler only records the signal (`quit_signal.cpp:9-16`); the looper sees it the next time the game polls for events and calls `JniSupport::requestExitGame`, the call behind the game's own `ANativeActivity_finish` (`fake_looper.cpp:128-133`, `jni/jni_support.cpp:466-477`). That runs the activity's pause, stop and destroy callbacks, the game logs `Application shutdown successfully`, its main function returns and the client ends with `_Exit(0)` (`main.cpp:731-738`) | [patches.md](patches.md) `48b9d7d`, `ad61496`, `5ad2096` |
+| SIGINT | Not handled by the client. Read from source, not measured: once audio has started, SDL's handler takes it and nothing reads SDL's event queue, so it is dropped. `bmac launch` turns its own SIGINT into SIGTERM for the game (T-056) | SDL `src/events/SDL_quit.c` |
+
+- **Timing.** From SIGTERM to `bmac launch` to the game process being gone: 0.7 s at the start screen and 0.7 s when
+  sent 4 s after the start, while the game was still loading. bmac printed `bmac: stopping the game` and exited 0
+  without using T-056's kill.
+- **Why it was dropped before.** SDL is started for audio only (`jni/sdl3audio.cpp:7`, `fake_audio.cpp:20`). Starting it installs
+  SDL's SIGINT and SIGTERM handlers wherever no handler is set; they queue a quit event that only SDL's event pump
+  delivers, and the window is GLFW's, so nothing pumps it. The client sets its handler before SDL starts
+  (`main.cpp:142`), and SDL leaves a handler that is already set alone.
+- **A game that is not polling.** The request is acted on from the game's event poll. A game stuck outside it never
+  sees the signal, and bmac's kill after the grace period (T-056) still applies.
+- **Cmd+Q and the window's close button are a different path.** GLFW's close callback reaches
+  `WindowCallbacks::onClose`, which is `_Exit(0)` at once (`window_callbacks.cpp:81-83`): exit status 0, but the
+  activity's callbacks do not run, so the game is not told to save.
 
 ## The game folder (`-dg`)
 

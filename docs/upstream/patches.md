@@ -5,7 +5,7 @@ Every change bmac's engine carries on top of its upstream base (minecraft-linux/
 
 The submodules are Riftal-Games repositories (core-build.md, "Engine repositories"). A change to one is a commit on
 that repository's `bmac` branch, and bmac-core pins the branch's head. The commits in bmac-core itself are on its
-branch `task/T-053`.
+default branch `ng`.
 
 ## Changes in the submodules
 
@@ -22,6 +22,9 @@ branch `task/T-053`.
 | mcpelauncher-client | `a9ffdf2` | `src/xal_webview_qt.cpp` | The sign-in window's stdout was read once, 1024 bytes at most, so a longer result or one in two writes was cut. stdout and stderr are read together to end of file (T-053; xbox-sign-in.md) |
 | mcpelauncher-client | `1c3a3ec` | `src/xal_webview_qt.cpp` | A `poll` error other than an interrupted call ended the read loop and the partial output was taken for the result. It raises an error with the reason, after stopping and reaping the helper (T-053 review) |
 | mcpelauncher-client | `17d59f7` | `src/xal_webview_qt.cpp` | Error text that reaches the game log quoted the helper's stdout, which is the sign-in result. It gives the exit status and stderr only; an interrupted `waitpid` is retried, a helper killed by a signal is a failure, and a failed `execv` reports on stderr (T-053 review) |
+| mcpelauncher-client | `5ad2096` | `src/jni/jni_support.cpp` | A second request to exit the game is ignored. The game answers the activity's stop callbacks by finishing its activity, which requests the exit again; when the first request did not come from the game, a second round of pause, stop and destroy callbacks reached an activity that was already destroyed (T-071) |
+| mcpelauncher-client | `48b9d7d` | `src/quit_signal.h`, `src/quit_signal.cpp`, `src/main.cpp`, `src/fake_looper.cpp`, `CMakeLists.txt` | SIGTERM quits the game. SDL's audio start-up takes SIGTERM for its event queue when no handler is set and nothing reads that queue, so the signal was dropped and bmac's Stop was always a kill. The client's own handler records the signal and the looper requests the exit between frames: the activity's pause, stop and destroy callbacks run and the client exits 0 (T-071; client-cli.md, "Signals") |
+| mcpelauncher-client | `ad61496` | `src/quit_signal.cpp` | The SIGTERM request is taken with an atomic exchange, so two looper threads polling at once cannot both ask the game to quit (T-071 review) |
 | mcpelauncher-core | `bc95ecb` | `src/minecraft_utils.cpp` | 1.26.71.1 renamed `rtc::` to `webrtc::`; the `getifaddrs`/`freeifaddrs` replacement goes by mangled name and was dropped without an error. ADR-013 |
 | libc-shim | `89cbdd5` | `src/pthreads.cpp` | macOS has no `pthread_condattr_setclock`: a `CLOCK_MONOTONIC` condition variable compared its deadline with the wall clock, so every bounded wait returned at once. Affects every game version on macOS. ADR-013 |
 
@@ -54,6 +57,9 @@ README note about where the repository comes from.
 | `3861317` | bmac-core (submodule pin) | `mcpelauncher-client` to `17d59f7` | The two review fixes to the sign-in window reader above (T-053 review) |
 | `b44f5d9` | bmac-core (submodule pin) | `mcpelauncher-mac-bin` to `8ed0b07` | Its README says that it replaces upstream's; no library changes (T-053 review) |
 | `78b6289` | bmac-core | `README.md` | "No submodule is fetched from the upstream owners": configuring the build still downloads the GLFW archive (T-053 review) |
+| `7a465a5` | bmac-core (submodule pin) | `mcpelauncher-client` to `48b9d7d` | The two changes above that make SIGTERM quit the game (T-071) |
+| `6c15999` | bmac-core | `README.md` | Lists the SIGTERM quit among the client's changes (T-071) |
+| `a4498cf` | bmac-core (submodule pin) | `mcpelauncher-client` to `ad61496` | The atomic SIGTERM request above (T-071 review) |
 
 The rows from `1ae00fa` to `47d4314` that name `bmac-prepare.sh` or a file under `patches/` are the history of
 those changes as patch files; `65d4b9f` removes both.
