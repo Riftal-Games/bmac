@@ -853,3 +853,446 @@ fn play_digest_without_a_usable_field_says_why_without_the_value() {
         "no usable hash: sha256 field absent; signature field absent"
     );
 }
+
+fn remote<'a>(
+    url: &'a str,
+    http_origins: &'a [&'a str],
+    allowed_hosts: Option<&'a [&'a str]>,
+) -> Remote<'a> {
+    Remote {
+        url,
+        user_agent: UA,
+        headers: &[("cookie", COOKIE)],
+        http_origins,
+        allowed_hosts,
+    }
+}
+
+/// Reads `[start, start + len)` with plain http allowed to the first URL's origin.
+fn ranged(url: &str, start: u64, len: u64) -> Result<RangeRead, DownloadError> {
+    read_range(
+        &Http::new(),
+        &remote(url, &[url], None),
+        start,
+        len,
+        &AtomicBool::new(false),
+    )
+}
+
+/// A `206` answer to `bytes=<start>-<start + len - 1>` of [`body`], with the matching `Content-Range`.
+#[cfg(debug_assertions)]
+fn partial(server: &mut Server, path: &str, start: usize, len: usize) -> mockito::Mock {
+    let body = body();
+    let last = start + len - 1;
+    mock(server, path)
+        .match_header("range", format!("bytes={start}-{last}").as_str())
+        .with_status(206)
+        .with_header(
+            "content-range",
+            &format!("bytes {start}-{last}/{}", body.len()),
+        )
+        .with_body(&body[start..=last])
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_returns_the_bytes_asked_for_and_the_total() {
+    let body = body();
+    for (start, count) in [(1000, 70_000), (0, 1), (body.len() - 10, 10)] {
+        let mut server = Server::new();
+        let file = partial(&mut server, "/file", start, count)
+            .match_header("user-agent", UA)
+            .match_header("cookie", COOKIE)
+            .match_header("accept-encoding", "identity")
+            .create();
+        let url = url(&server, "/file");
+        let read = ranged(&url, start as u64, count as u64).unwrap();
+        file.assert();
+        assert_eq!(read.bytes, &body[start..start + count], "{start}+{count}");
+        assert_eq!(read.total, len(&body));
+    }
+}
+
+/// Answers one request with `head` and then nothing, holding the connection open until the client closes it.
+#[cfg(debug_assertions)]
+fn held_server(head: &'static [u8]) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut byte = [0u8; 1];
+        while !request.ends_with(b"\r\n\r\n") && socket.read(&mut byte).unwrap() == 1 {
+            request.push(byte[0]);
+        }
+        socket.write_all(head).unwrap();
+        while matches!(socket.read(&mut byte), Ok(1)) {}
+    });
+    format!("http://{address}/file?token={TOKEN}")
+}
+
+/// The 200 announces a large body and sends none of it, so reading it would wait out the read timeout.
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_refuses_a_200_without_reading_its_body() {
+    let url = held_server(b"HTTP/1.1 200 OK\r\nContent-Length: 100000000\r\n\r\n");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(ranged(&url, 1000, 1000).map(|read| read.total)));
+    let result = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the 200's body was read");
+    let error = result.unwrap_err();
+    assert_eq!(error, DownloadError::BadRange);
+    assert_no_leak(&error);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_refuses_a_content_range_other_than_the_one_asked_for() {
+    let body = body();
+    let total = body.len();
+    for content_range in [
+        format!("bytes 999-1998/{total}"),
+        format!("bytes 1000-1998/{total}"),
+        format!("bytes 1000-2000/{total}"),
+        format!("bytes 1000-{}/{total}", total - 1),
+        "bytes 1000-1999/*".to_owned(),
+        "bytes 1000-1999/1500".to_owned(),
+    ] {
+        let mut server = Server::new();
+        mock(&mut server, "/file")
+            .match_header("range", "bytes=1000-1999")
+            .with_status(206)
+            .with_header("content-range", &content_range)
+            .with_body(&body[1000..2000])
+            .create();
+        let url = url(&server, "/file");
+        let error = ranged(&url, 1000, 1000).unwrap_err();
+        assert_eq!(error, DownloadError::BadRange, "{content_range}");
+        assert_no_leak(&error);
+    }
+}
+
+#[test]
+fn bounded_content_range_must_be_exactly_the_one_asked_for() {
+    assert_eq!(
+        check_bounded_range(Some("bytes 1000-1999/5000"), 1000, 1999),
+        Ok(5000)
+    );
+    assert_eq!(
+        check_bounded_range(Some("bytes 1000-1999/2000"), 1000, 1999),
+        Ok(2000)
+    );
+    for bad in [
+        None,
+        Some(""),
+        Some("bytes 1000-1999/1999"),
+        Some("bytes 1000-1999/*"),
+        Some("bytes */5000"),
+        Some("bytes 999-1999/5000"),
+        Some("bytes 1000-1998/5000"),
+        Some("bytes 1000-4999/5000"),
+        Some("bytes 1000-1999"),
+        Some("items 1000-1999/5000"),
+        Some("bytes +1000-1999/5000"),
+        Some("bytes 1000-1999/+5000"),
+        Some("bytes 1000-1999/5000 "),
+        Some("bytes 01000-1999/5000"),
+        Some("bytes 1000-01999/5000"),
+        Some("bytes 1000-1999/05000"),
+    ] {
+        assert_eq!(
+            check_bounded_range(bad, 1000, 1999),
+            Err(DownloadError::BadRange),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn content_range_numbers_have_no_leading_zero() {
+    assert_eq!(check_bounded_range(Some("bytes 0-0/1"), 0, 0), Ok(1));
+    assert_eq!(
+        check_content_range(Some("bytes 0-4999/5000"), 0, 5000),
+        Ok(())
+    );
+    for (bad, offset) in [
+        ("bytes 01000-4999/5000", 1000),
+        ("bytes 1000-04999/5000", 1000),
+        ("bytes 1000-4999/05000", 1000),
+        ("bytes 00-4999/5000", 0),
+    ] {
+        assert_eq!(
+            check_content_range(Some(bad), offset, 5000),
+            Err(DownloadError::BadRange),
+            "{bad}"
+        );
+    }
+}
+
+/// Answers one request with a correct `206` head, then sends bytes until the client closes the connection.
+#[cfg(debug_assertions)]
+fn endless_server(head: &'static [u8]) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut byte = [0u8; 1];
+        while !request.ends_with(b"\r\n\r\n") && socket.read(&mut byte).unwrap() == 1 {
+            request.push(byte[0]);
+        }
+        socket.write_all(head).unwrap();
+        let chunk = [7u8; 64 * 1024];
+        while socket.write_all(&chunk).is_ok() {}
+    });
+    format!("http://{address}/file?token={TOKEN}")
+}
+
+/// Holds at most `len` bytes plus one read in memory, however much the server sends.
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_stops_a_body_that_never_ends() {
+    let url = endless_server(
+        b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 1000-1999/5000\r\n\
+          Connection: close\r\n\r\n",
+    );
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(ranged(&url, 1000, 1000).map(|read| read.total)));
+    let error = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the endless body was read on")
+        .unwrap_err();
+    assert!(
+        matches!(error, DownloadError::SizeMismatch { expected: 1000, actual } if actual <= 1000 + 64 * 1024),
+        "{error:?}"
+    );
+    assert_no_leak(&error);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_refuses_a_short_or_long_body() {
+    let body = body();
+    let content_range = format!("bytes 1000-1999/{}", body.len());
+    for (sent, expected) in [
+        (
+            999,
+            DownloadError::Http(HttpError::Io(io::ErrorKind::UnexpectedEof)),
+        ),
+        (1001, size_mismatch(1000, 1001)),
+    ] {
+        let mut server = Server::new();
+        mock(&mut server, "/file")
+            .with_status(206)
+            .with_header("content-range", &content_range)
+            .with_body(&body[1000..1000 + sent])
+            .create();
+        let url = url(&server, "/file");
+        let error = ranged(&url, 1000, 1000).unwrap_err();
+        assert_eq!(error, expected, "{sent} bytes sent");
+        assert_no_leak(&error);
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_refuses_a_body_cut_short_of_its_length() {
+    let mut response = b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 1000-1999/5000\r\n\
+        Content-Length: 1000\r\nConnection: close\r\n\r\n"
+        .to_vec();
+    response.extend_from_slice(&[7; 400]);
+    let url = raw_server(response);
+    let error = ranged(&url, 1000, 1000).unwrap_err();
+    assert!(matches!(error, DownloadError::Http(_)), "{error:?}");
+    assert_no_leak(&error);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_past_the_end_is_the_servers_refusal() {
+    let mut server = Server::new();
+    mock(&mut server, "/file")
+        .match_header("range", "bytes=5000-5999")
+        .with_status(416)
+        .with_header("content-range", "bytes */5000")
+        .create();
+    let url = url(&server, "/file");
+    let error = ranged(&url, 5000, 1000).unwrap_err();
+    assert_eq!(error, DownloadError::Http(HttpError::Status(416)));
+}
+
+#[test]
+fn empty_or_overflowing_range_sends_no_request() {
+    let mut server = Server::new();
+    let none = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    for (start, len) in [(0, 0), (1000, 0), (u64::MAX, 2), (1, u64::MAX)] {
+        assert_eq!(
+            ranged(&url, start, len).unwrap_err(),
+            DownloadError::InvalidRange,
+            "{start}+{len}"
+        );
+    }
+    none.assert();
+}
+
+#[test]
+fn range_read_cancelled_before_a_request_sends_none() {
+    let mut server = Server::new();
+    let none = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    let error = read_range(
+        &Http::new(),
+        &remote(&url, &[&url], None),
+        0,
+        10,
+        &AtomicBool::new(true),
+    )
+    .unwrap_err();
+    assert_eq!(error, DownloadError::Cancelled);
+    none.assert();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_redirect_to_same_host_keeps_cookie_and_range() {
+    let mut server = Server::new();
+    mock(&mut server, "/start")
+        .match_header("range", "bytes=1000-1999")
+        .match_header("cookie", COOKIE)
+        .with_status(302)
+        .with_header("location", "/file")
+        .create();
+    let file = partial(&mut server, "/file", 1000, 1000)
+        .match_header("cookie", COOKIE)
+        .create();
+    let url = url(&server, "/start");
+    let read = ranged(&url, 1000, 1000).unwrap();
+    file.assert();
+    assert_eq!(read.bytes, &body()[1000..2000]);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_redirect_to_other_host_drops_cookie_and_keeps_range() {
+    let mut other = Server::new();
+    let file = partial(&mut other, "/file", 1000, 1000)
+        .match_header("cookie", Matcher::Missing)
+        .match_header("user-agent", UA)
+        .create();
+    let mut server = Server::new();
+    mock(&mut server, "/start")
+        .with_status(302)
+        .with_header("location", &format!("{}/file", other.url()))
+        .create();
+    let url = url(&server, "/start");
+    let other_url = other.url();
+    let read = read_range(
+        &Http::new(),
+        &remote(&url, &[&url, &other_url], Some(&["127.0.0.1"])),
+        1000,
+        1000,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    file.assert();
+    assert_eq!(read.bytes, &body()[1000..2000]);
+}
+
+/// As in the whole-file test, the target is the other server named `localhost`, with plain http allowed to it.
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_redirect_outside_the_allowed_hosts_sends_no_request_there() {
+    let mut other = Server::new();
+    let none = other.mock("GET", Matcher::Any).expect(0).create();
+    let other_url = format!("http://localhost:{}", other.socket_address().port());
+    let mut server = Server::new();
+    let start = mock(&mut server, "/start")
+        .with_status(302)
+        .with_header("location", &format!("{other_url}/file?token={TOKEN}"))
+        .create();
+    let url = url(&server, "/start");
+    let error = read_range(
+        &Http::new(),
+        &remote(&url, &[&url, &other_url], Some(&["127.0.0.1"])),
+        0,
+        10,
+        &AtomicBool::new(false),
+    )
+    .unwrap_err();
+    assert_eq!(error, DownloadError::HostNotAllowed);
+    assert_no_leak(&error);
+    start.assert();
+    none.assert();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_redirect_to_plain_http_elsewhere_is_refused() {
+    let mut other = Server::new();
+    let none = other.mock("GET", Matcher::Any).expect(0).create();
+    let mut server = Server::new();
+    mock(&mut server, "/start")
+        .with_status(302)
+        .with_header("location", &format!("{}/file", other.url()))
+        .create();
+    let url = url(&server, "/start");
+    let error = ranged(&url, 0, 10).unwrap_err();
+    assert_eq!(error, DownloadError::NotHttps);
+    assert_no_leak(&error);
+    none.assert();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn range_read_redirects_stop_after_five() {
+    let mut server = Server::new();
+    let looped = mock(&mut server, "/loop")
+        .with_status(302)
+        .with_header("location", "/loop")
+        .expect(6)
+        .create();
+    let url = url(&server, "/loop");
+    assert_eq!(
+        ranged(&url, 0, 10).unwrap_err(),
+        DownloadError::TooManyRedirects
+    );
+    looped.assert();
+}
+
+#[test]
+fn range_read_over_plain_http_is_refused_without_an_override() {
+    let mut server = Server::new();
+    let none = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    let error = read_range(
+        &Http::new(),
+        &remote(&url, &[], None),
+        0,
+        10,
+        &AtomicBool::new(false),
+    )
+    .unwrap_err();
+    assert_eq!(error, DownloadError::NotHttps);
+    assert_no_leak(&error);
+    none.assert();
+}
+
+#[test]
+fn range_read_first_url_outside_the_allowed_hosts_sends_no_request() {
+    let mut server = Server::new();
+    let none = server.mock("GET", Matcher::Any).expect(0).create();
+    let url = url(&server, "/file");
+    let error = read_range(
+        &Http::new(),
+        &remote(&url, &[&url], Some(&["github.com"])),
+        0,
+        10,
+        &AtomicBool::new(false),
+    )
+    .unwrap_err();
+    assert_eq!(error, DownloadError::HostNotAllowed);
+    assert_no_leak(&error);
+    none.assert();
+}

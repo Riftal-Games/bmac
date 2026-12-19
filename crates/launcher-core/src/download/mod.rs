@@ -1,11 +1,13 @@
-//! Downloads one file: progress, `Range` resume, then size and hash checks (ADR-006 decisions 6 and 8).
+//! Downloads one file: progress, `Range` resume, then size and hash checks (ADR-006 decisions 6 and 8). Also
+//! reads one byte range of a remote file into memory ([`read_range`]).
 //!
 //! Bytes go to `<file>.part` next to the target, which is renamed only once size and hash match. A failed check
 //! deletes the `.part`; a network error or a cancel keeps it, so the next call resumes from it.
 //!
-//! Redirects are followed here: ureq would drop the caller's headers on every redirect. Those headers (Play's
-//! download cookie) are sent only while scheme, host and port stay those of the first URL, as libcurl does. A
-//! caller's list of allowed hosts is checked before each request, the first URL's included.
+//! Redirects are followed here, for whole files and ranges alike: ureq would drop the caller's headers on every
+//! redirect. Those headers (Play's download cookie) are sent only while scheme, host and port stay those of the
+//! first URL, as libcurl does. A caller's list of allowed hosts is checked before each request, the first URL's
+//! included.
 //! Errors hold no URL, header or body text, because download URLs and cookies carry tokens.
 
 use std::fmt;
@@ -106,6 +108,65 @@ pub struct Download<'a> {
     pub allowed_hosts: Option<&'a [&'a str]>,
 }
 
+impl<'a> Download<'a> {
+    fn remote(&self) -> Remote<'a> {
+        Remote {
+            url: self.url,
+            user_agent: self.user_agent,
+            headers: self.headers,
+            http_origins: self.http_origins,
+            allowed_hosts: self.allowed_hosts,
+        }
+    }
+}
+
+/// A remote file to read a range of, under the same redirect, header, host and https rules as a [`Download`].
+pub struct Remote<'a> {
+    pub url: &'a str,
+    pub user_agent: &'a str,
+    /// Sent only while a redirect keeps the first URL's scheme, host and port.
+    pub headers: &'a [(&'a str, &'a str)],
+    /// Debug builds only, as [`Download::http_origins`].
+    pub http_origins: &'a [&'a str],
+    /// As [`Download::allowed_hosts`].
+    pub allowed_hosts: Option<&'a [&'a str]>,
+}
+
+/// The bytes of one range and the size of the whole file, from `Content-Range`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeRead {
+    pub bytes: Vec<u8>,
+    pub total: u64,
+}
+
+/// Reads bytes `[start, start + len)` of `remote` into memory. The answer must be a `206` for exactly that range
+/// with exactly `len` bytes. A failed read is not retried. Setting `cancel` stops the read.
+pub fn read_range(
+    http: &Http,
+    remote: &Remote,
+    start: u64,
+    len: u64,
+    cancel: &AtomicBool,
+) -> Result<RangeRead, DownloadError> {
+    let end = start
+        .checked_add(len)
+        .filter(|_| len > 0)
+        .ok_or(DownloadError::InvalidRange)?;
+    let last = end - 1;
+    let range = format!("bytes={start}-{last}");
+    let mut stream = follow(http, remote, Some(&range), cancel)?;
+    let total = match stream.status() {
+        206 => check_bounded_range(stream.header("content-range"), start, last)?,
+        // The server ignored `Range` and is sending the whole file, which may be gigabytes, so its body is left
+        // unread.
+        200 => return Err(DownloadError::BadRange),
+        status => return Err(DownloadError::Http(HttpError::Status(status))),
+    };
+    let mut bytes = Vec::new();
+    copy(&mut stream, &mut bytes, 0, len, &mut |_| {}, cancel)?;
+    Ok(RangeRead { bytes, total })
+}
+
 /// Downloads to `target`, resuming from `<target>.part` if one exists. `progress` gets the bytes on disk so far,
 /// never decreasing, the last value equal to the size. Setting `cancel` stops the download and keeps the `.part`.
 pub fn download(
@@ -182,9 +243,44 @@ fn fetch(
     progress: &mut dyn FnMut(u64),
     cancel: &AtomicBool,
 ) -> Result<(), DownloadError> {
-    let first = origin(download.url)?;
+    let range = (offset > 0).then(|| format!("bytes={offset}-"));
+    let mut stream = follow(http, &download.remote(), range.as_deref(), cancel)?;
+    let (file, start) = match stream.status() {
+        206 if offset > 0 => {
+            check_content_range(stream.header("content-range"), offset, download.size)?;
+            (OpenOptions::new().append(true).open(part), offset)
+        }
+        200 => {
+            let length = stream.header("content-length").and_then(|v| v.parse().ok());
+            if let Some(actual) = length.filter(|length| *length != download.size) {
+                return Err(size_mismatch(download.size, actual));
+            }
+            (File::create(part), 0)
+        }
+        status => return Err(DownloadError::Http(HttpError::Status(status))),
+    };
+    let mut file = file.map_err(disk)?;
+    copy(
+        &mut stream,
+        &mut file,
+        start,
+        download.size,
+        progress,
+        cancel,
+    )
+}
+
+/// GETs `remote.url` and each redirect in turn, and returns the first answer that is not a redirect, its body
+/// unread. `range` goes on every request; the caller's headers only on those to the first URL's origin.
+fn follow(
+    http: &Http,
+    remote: &Remote,
+    range: Option<&str>,
+    cancel: &AtomicBool,
+) -> Result<Stream, DownloadError> {
+    let first = origin(remote.url)?;
     let http_origins = if ALLOW_HTTP_OVERRIDE {
-        download
+        remote
             .http_origins
             .iter()
             .map(|url| origin(url))
@@ -192,55 +288,38 @@ fn fetch(
     } else {
         Vec::new()
     };
-    let range = format!("bytes={offset}-");
-    let mut url = download.url.to_owned();
+    let mut url = remote.url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
         if cancel.load(Ordering::Relaxed) {
             return Err(DownloadError::Cancelled);
         }
         let here = origin(&url)?;
-        if !host_allowed(&here.1, download.allowed_hosts) {
+        if !host_allowed(&here.1, remote.allowed_hosts) {
             return Err(DownloadError::HostNotAllowed);
         }
         if here.0 != "https" && !http_origins.contains(&here) {
             return Err(DownloadError::NotHttps);
         }
         let mut headers = vec![
-            ("user-agent", download.user_agent),
+            ("user-agent", remote.user_agent),
             ("accept-encoding", "identity"),
         ];
-        if offset > 0 {
-            headers.push(("range", &range));
+        if let Some(range) = range {
+            headers.push(("range", range));
         }
         if here == first {
-            headers.extend_from_slice(download.headers);
+            headers.extend_from_slice(remote.headers);
         }
-        let mut stream = http
+        let stream = http
             .get_stream(&url, &headers)
             .map_err(DownloadError::Http)?;
-        let (file, start) = match stream.status() {
-            300..=399 => {
-                let location = stream
-                    .header("location")
-                    .ok_or(DownloadError::BadResponse)?;
-                url = resolve(&url, location)?;
-                continue;
-            }
-            206 if offset > 0 => {
-                check_content_range(stream.header("content-range"), offset, download.size)?;
-                (OpenOptions::new().append(true).open(part), offset)
-            }
-            200 => {
-                let length = stream.header("content-length").and_then(|v| v.parse().ok());
-                if let Some(actual) = length.filter(|length| *length != download.size) {
-                    return Err(size_mismatch(download.size, actual));
-                }
-                (File::create(part), 0)
-            }
-            status => return Err(DownloadError::Http(HttpError::Status(status))),
-        };
-        let file = file.map_err(disk)?;
-        return copy(&mut stream, file, start, download.size, progress, cancel);
+        if !(300..=399).contains(&stream.status()) {
+            return Ok(stream);
+        }
+        let location = stream
+            .header("location")
+            .ok_or(DownloadError::BadResponse)?;
+        url = resolve(&url, location)?;
     }
     Err(DownloadError::TooManyRedirects)
 }
@@ -252,29 +331,53 @@ fn host_allowed(host: &str, allowed: Option<&[&str]>) -> bool {
 
 /// Accepts only `Content-Range: bytes <offset>-<size - 1>/<size>`, every number plain digits.
 fn check_content_range(value: Option<&str>, offset: u64, size: u64) -> Result<(), DownloadError> {
-    let (span, total) = value
-        .and_then(|value| value.strip_prefix("bytes "))
-        .and_then(|value| value.split_once('/'))
-        .ok_or(DownloadError::BadRange)?;
-    let total = digits(total).ok_or(DownloadError::BadRange)?;
+    let (span, total) = content_range(value)?;
     if total != size {
         return Err(size_mismatch(size, total));
     }
-    let (start, end) = span.split_once('-').ok_or(DownloadError::BadRange)?;
-    if digits(start) != Some(offset) || digits(end) != size.checked_sub(1) {
+    if !span_is(span, offset, size.checked_sub(1)) {
         return Err(DownloadError::BadRange);
     }
     Ok(())
 }
 
+/// Accepts only `Content-Range: bytes <start>-<last>/<total>` with `total` past `last`, every number plain digits,
+/// and returns `total`.
+fn check_bounded_range(value: Option<&str>, start: u64, last: u64) -> Result<u64, DownloadError> {
+    let (span, total) = content_range(value)?;
+    if !span_is(span, start, Some(last)) || total <= last {
+        return Err(DownloadError::BadRange);
+    }
+    Ok(total)
+}
+
+/// Splits `bytes <span>/<total>`, `total` plain digits.
+fn content_range(value: Option<&str>) -> Result<(&str, u64), DownloadError> {
+    let (span, total) = value
+        .and_then(|value| value.strip_prefix("bytes "))
+        .and_then(|value| value.split_once('/'))
+        .ok_or(DownloadError::BadRange)?;
+    let total = digits(total).ok_or(DownloadError::BadRange)?;
+    Ok((span, total))
+}
+
+fn span_is(span: &str, first: u64, last: Option<u64>) -> bool {
+    span.split_once('-')
+        .is_some_and(|(start, end)| digits(start) == Some(first) && digits(end) == last)
+}
+
+/// A `Content-Range` number: ASCII digits, no sign, and no leading zero unless the number is 0.
 fn digits(text: &str) -> Option<u64> {
     let all_digits = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    all_digits.then(|| text.parse().ok()).flatten()
+    let leading_zero = text.len() > 1 && text.starts_with('0');
+    (all_digits && !leading_zero)
+        .then(|| text.parse().ok())
+        .flatten()
 }
 
 fn copy(
     stream: &mut Stream,
-    mut file: File,
+    file: &mut dyn Write,
     mut done: u64,
     size: u64,
     progress: &mut dyn FnMut(u64),
@@ -422,8 +525,10 @@ pub enum DownloadError {
     TooManyRedirects,
     /// A redirect without a usable `Location`.
     BadResponse,
-    /// A `206` whose `Content-Range` is not the range asked for.
+    /// A `206` whose `Content-Range` is not the range asked for, or a `200` to a [`read_range`].
     BadRange,
+    /// A [`read_range`] of no bytes, or one ending past the largest offset a `u64` holds.
+    InvalidRange,
     NoSpace {
         needed: u64,
         available: u64,
@@ -462,6 +567,9 @@ impl fmt::Display for DownloadError {
             }
             Self::Disk(kind) => write!(f, "could not write the download: {kind}"),
             Self::BadRange => f.write_str("the download server sent a different part of the file"),
+            Self::InvalidRange => {
+                f.write_str("the part of the file asked for is empty or too large")
+            }
             Self::FreeSpaceUnknown => f.write_str("could not read the free disk space"),
             Self::Cancelled => f.write_str("the download was cancelled"),
         }
