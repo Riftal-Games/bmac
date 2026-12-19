@@ -43,3 +43,6 @@ reason it cannot. The app's Play button uses that answer, and `bmac launch` runs
 - Record the recipe's file list and hashes in client-cli.md, near "Graphics libraries for game 1.26.10+".
 
 ## Log
+- 2026-12-19 Main session, live on the real data folder: with PlayFab renamed, `bmac launch p2 --check` printed
+  "a launch file is missing: PlayFab (libPlayFabMultiplayer.so); see docs/manual/M1-launch-files.md", exit 1;
+  restored, it printed `ready`, exit 0.
