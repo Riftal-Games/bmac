@@ -19,7 +19,7 @@ bmac *args:
 gate:
     scripts/gate.sh fast
 
-# Full gate: adds builds, E2E and (with BMAC_GAME_DIR) the smoke launch
+# Full gate: adds builds, E2E and (with BMAC_SMOKE_PROFILE) the smoke launch
 gate-full:
     scripts/gate.sh full
 
@@ -27,7 +27,7 @@ gate-full:
 core:
     scripts/fetch-core.sh
 
-# Launch the game and wait for it to render (needs BMAC_GAME_DIR)
+# Launch BMAC_SMOKE_PROFILE's game, wait for it to render, screenshot it and stop it
 smoke:
     scripts/smoke-launch.sh
 

@@ -32,10 +32,7 @@ if [ "$mode" = "full" ]; then
   pnpm -C ui build
   cargo build -p launcher-cli
   pnpm -C e2e test
-  if [ -n "${BMAC_GAME_DIR:-}" ]; then
-    scripts/smoke-launch.sh
-  else
-    echo "SKIP smoke-launch: BMAC_GAME_DIR not set"
-  fi
+  # Prints SKIP and succeeds unless BMAC_SMOKE_PROFILE names a profile to launch.
+  scripts/smoke-launch.sh
 fi
 echo "GATE $mode PASS"
