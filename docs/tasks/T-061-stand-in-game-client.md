@@ -10,6 +10,8 @@ paths:
   - crates/launcher-core/src/launch/**
   - crates/launcher-core/examples/fake_game.rs
   - crates/launcher-cli/tests/launch.rs
+  - crates/launcher-core/Cargo.toml
+  - Cargo.lock
 ---
 
 ## Goal
@@ -41,3 +43,5 @@ variable.
   folder path.
 
 ## Log
+- 2026-12-19 Paths widened: launcher-core gets `signal-hook` as a dev-dependency (already in the workspace via
+  T-056, MIT OR Apache-2.0) so `examples/fake_game.rs` can handle SIGTERM without unsafe code.
