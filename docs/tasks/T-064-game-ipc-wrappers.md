@@ -3,7 +3,7 @@ id: T-064
 title: Add typed UI wrappers for the game commands
 milestone: M1
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-063]
 e2e: false
 paths:

@@ -3,7 +3,7 @@ id: T-074
 title: One launch sequence shared by the CLI and the app
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-063]
 e2e: false
 paths:

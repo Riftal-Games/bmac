@@ -3,7 +3,7 @@ id: T-063
 title: Expose starting and stopping the game as Tauri commands
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-061, T-062]
 e2e: false
 paths:
@@ -47,3 +47,13 @@ are thin wrappers over launcher-core's launch, follow and stop.
 - 2026-12-19 Nasir: quitting bmac leaves a running game running.
 - 2026-12-19 T-056 review: a dropped `Game` is never reaped, so a game that exits after bmac drops the handle stays a
   zombie until bmac exits. Keep the `Game` for the app's lifetime or reap it on a thread.
+
+## Result
+Merged 6d6e39d (2026-12-19), full gate PASS. `game_launch(profileId)` runs check, claim, prepare, open_log and start,
+emits `started`, then `log {lines}` batched (first line at once, then at most one per 100 ms), then exactly one
+`exited {outcome: quit|stopped|incompatible|crashed}`; a refused launch fails with the check's state as its error
+kind and emits nothing. A thread holds `Playing` and retries `wait` until it returns Ok, so the game is always reaped.
+`game_stop()` runs `stop_running` on the blocking pool and resolves after the stop (up to the 10 s grace) with
+true/false or an error kind; the UI shows Stopping meanwhile. Quitting bmac leaves the game running. New error kinds:
+no_version, not_installed, no_recipe, engine_missing, files_missing, files_wrong, playing. Follow-up: T-074 (shared
+launch sequence). Known gap: a foreign reaper (ECHILD) would loop the wait forever; nothing reaps children today.
