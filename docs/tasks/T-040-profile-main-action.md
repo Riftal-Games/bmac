@@ -3,7 +3,7 @@ id: T-040
 title: Make the profile header's main action Download, Play or Sign in to play
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-039]
 e2e: true
 paths:

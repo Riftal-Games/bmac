@@ -3,7 +3,7 @@ id: S-15
 title: Lay out how the files 1.26.71.1 needs beyond the engine reach a player's Mac (ADR-015)
 milestone: M1
 area: docs
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
@@ -60,3 +60,5 @@ copied or built during the spike.
 - The repo is public: no personal paths or names.
 
 ## Log
+- 2026-12-19 Nasir allowed the local test copies in `<data dir>/launch-files/` (done by the main session). How the
+  files reach other players is still his call after this spike.

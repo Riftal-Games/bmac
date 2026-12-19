@@ -73,3 +73,5 @@ returns when the game exits.
 - No personal paths in code, tests or docs.
 
 ## Log
+- 2026-12-19 Nasir allowed the main session to copy the earlier test copies (ANGLE/MoltenVK set, the mod built from
+  source, PlayFab 1.9.5) into `<data dir>/launch-files/` for local testing; done. 1.26.0.2 stays installed.

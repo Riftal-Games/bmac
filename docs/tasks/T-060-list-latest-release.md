@@ -35,3 +35,5 @@ group then offers 1.26.71.1.
 - Read the recipe list from the launch module, so a version is offered only when bmac can start it.
 
 ## Log
+- 2026-12-19 Nasir: versions without a launch recipe (1.19.70 to 1.21.73) are hidden from the version list, not
+  shown greyed. Only versions that can play are listed.

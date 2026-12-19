@@ -44,3 +44,4 @@ are thin wrappers over launcher-core's launch, follow and stop.
   Details (T-066).
 
 ## Log
+- 2026-12-19 Nasir: quitting bmac leaves a running game running.
