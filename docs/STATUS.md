@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-062 (470f1f5): game_check Tauri command
-In progress: T-063 (game start/stop commands), T-067 (smoke launch; review fixes). M1 then runs T-064 to T-068.
+Last merged: T-067 (9fa8764): smoke launch in the full gate (BMAC_SMOKE_PROFILE)
+In progress: T-063 (game start/stop commands). M1 then runs T-064 to T-066 and T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -26,7 +26,7 @@ Waiting on Nasir (S-1):
 | T-064 | Typed UI wrappers for the game commands | ui | todo |
 | T-065 | Play starts the profile's game, Stop while it runs | ui | todo |
 | T-066 | Running game's log behind Details | ui | todo |
-| T-067 | Smoke launch in the full gate | infra | in_progress |
+| T-067 | Smoke launch in the full gate | infra | done |
 | T-071 | Make the game quit cleanly when bmac stops it | core | done |
 | T-072 | Make Cmd+Q and the window's close button save the game | core | done |
 | T-073 | List only versions bmac can launch | backend | done |

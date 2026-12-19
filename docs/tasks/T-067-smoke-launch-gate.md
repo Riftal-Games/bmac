@@ -3,7 +3,7 @@ id: T-067
 title: Run the smoke launch in the full gate
 milestone: M1
 area: infra
-status: in_progress
+status: done
 depends_on: [T-059, T-061]
 e2e: false
 paths:
@@ -43,3 +43,11 @@ With `BMAC_SMOKE_PROFILE` set to a profile id, `scripts/gate.sh full` starts tha
 ## Log
 - 2026-12-19 T-061: `fake_game` catches SIGTERM only after printing its first two lines (`Loaded Minecraft library`
   and the GL line); wait for them before sending a stop, or it ends by the signal instead of exit 0.
+
+## Result
+Merged 9fa8764 (2026-12-19), full gate PASS (smoke skipped without the variable). `BMAC_SMOKE_PROFILE=<id>
+scripts/smoke-launch.sh` runs `--check`, launches, waits for `Loaded Minecraft library` and an OpenGL ES 3.1 line
+(`BMAC_SMOKE_TIMEOUT`, default 90 s), stops with SIGTERM, requires exit 0 and the client gone; it cleans up on
+HUP/INT/TERM and runs `bmac stop` only for its own client pid. Output goes to a folder under $TMPDIR. Live run by
+the main session on p2 (1.26.71.1): "PASS smoke-launch: profile p2 rendered and stopped". The screenshot is skipped:
+the agent shell has no Screen Recording permission.
