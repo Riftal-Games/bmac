@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-040 (8d111e7): the profile header's action is Sign in to play, Download or Play
-In progress: T-055 (bmac launch), T-069 (incomplete version folders). M1 planned (T-055 to T-068).
+Last merged: T-069 (c73292f): a half-written version folder no longer blocks Download
+In progress: T-055 (bmac launch; live check passed, review fixes), T-070 (download failure lines). M1 runs in order T-056 to T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
