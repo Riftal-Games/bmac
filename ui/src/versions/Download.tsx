@@ -2,7 +2,6 @@ import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { Spinner } from "../google/Spinner";
 import { danger, enter, primary, quiet } from "../google/styles";
-import { VERSION_UNUSABLE } from "../library/profileText";
 import { downloadFailures, downloadsFolder, formatBytes, type CopyResult } from "./downloadText";
 import type { DownloadState, FileProgress } from "./useDownload";
 
@@ -123,7 +122,7 @@ function Outcome({
   tone: "accent" | "warning" | "danger" | "muted";
   icon: string;
   title: string;
-  children?: ReactNode;
+  children: ReactNode;
 }) {
   const marks = {
     accent: "bg-accent/15 text-accent",
@@ -153,12 +152,6 @@ function Ending({ state, copied, retry, onCopy }: { state: Ended; copied: CopyRe
       <Outcome tone="muted" icon="–" title="Download cancelled">
         <span className="text-text-muted">The part already downloaded is kept, so the next download resumes it.</span>
       </Outcome>
-    );
-  }
-  // Shown only once the installed list says the version isn't there; one that is needs no panel.
-  if (state.status === "failed" && state.kind === "already_installed") {
-    return (
-      <Outcome tone="danger" icon="!" title={VERSION_UNUSABLE} />
     );
   }
   if (state.status === "failed") {

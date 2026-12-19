@@ -1,8 +1,7 @@
 import type { GoogleAccountState } from "../google/useGoogleAccount";
 import { downloadBlock, type Terms } from "../versions/downloadBlock";
-import type { Refusal } from "../versions/downloadText";
 import type { DownloadState } from "../versions/useDownload";
-import { CHOOSE_VERSION, downloadFailureLines, VERSION_UNUSABLE } from "./profileText";
+import { CHOOSE_VERSION, downloadFailureLines } from "./profileText";
 
 /** Nasir's wording (2026-12-18) for the greyed Play until launching exists. */
 export const PLAY_OFF = "Playing isn't available yet";
@@ -50,15 +49,12 @@ export function mainAction({
   download,
   version,
   installed,
-  refusal = null,
 }: {
   account: GoogleAccountState;
   terms: Terms;
   download: DownloadState;
   version: string | null;
   installed: readonly string[] | null;
-  /** How the last download, if refused as already installed, turned out. */
-  refusal?: Refusal | null;
 }): MainAction {
   if (account.status === "loading") return { kind: "checking" };
   if (account.status === "signed_out" || account.status === "signing_in") {
@@ -71,6 +67,8 @@ export function mainAction({
 
   const mine = download.status !== "idle" && download.name === version ? download : null;
   if (mine?.status === "running") return downloadAction(true, { busy: true, running: true });
+  // Refused because the version is complete on this Mac; the installed list read again soon holds it too.
+  if (mine?.status === "failed" && mine.kind === "already_installed") return { kind: "play" };
   // Finished, but the installed list that turns this into Play hasn't answered yet. An unreadable list never will.
   if (mine?.status === "finished") {
     return installed === null ? { kind: "play" } : downloadAction(true, { busy: true });
@@ -89,13 +87,6 @@ export function mainAction({
   }
 
   if (mine?.status === "failed") {
-    // Until the installed list answers it may yet hold the version, which makes this Play. If it doesn't, the folder
-    // is there but unusable, and downloading again is refused the same way.
-    if (mine.kind === "already_installed") {
-      return refusal === "unusable"
-        ? downloadAction(true, { reason: line(VERSION_UNUSABLE, "danger", { alert: true }) })
-        : downloadAction(true, { busy: true });
-    }
     // Terms failures are read again by the frame, and the terms' own reason replaces this one.
     if (mine.kind !== "terms_not_accepted" && mine.kind !== "terms_changed") {
       return downloadAction(false, { reason: line(downloadFailureLines[mine.kind], "danger", { alert: true }) });

@@ -30,7 +30,8 @@ const expected: Record<DownloadErrorKind, string> = {
   network: "Couldn't download. Check your connection.",
   timed_out: "Couldn't download. Check your connection.",
   no_space: "Not enough space to download.",
-  disk: "Not enough space to download.",
+  disk: "Download failed. Try again.",
+  folder_unwritable: "Couldn't save the game. Restart your Mac and try again.",
   not_signed_in: "Sign in again to download.",
   store: "Sign in again to download.",
   not_offered: "Use the Google account that owns the game.",
@@ -40,7 +41,7 @@ const expected: Record<DownloadErrorKind, string> = {
   terms_changed: "Accept Google Play's terms to download.",
   unknown_version: "Choose another version.",
   bad_name: "Choose another version.",
-  already_installed: "This version can't be used. Choose another version.",
+  already_installed: "Download failed. Try again.",
   check_failed: "Download failed. Try again.",
   not_checked_in: "Download failed. Try again.",
   unusable: "Download failed. Try again.",
@@ -59,5 +60,14 @@ describe("downloadFailureLines", () => {
   it.each(Object.values(downloadFailureLines))("keeps %j short, with nothing technical and no retry", (line) => {
     expect(line.length).toBeLessThanOrEqual(60);
     expect(line).not.toMatch(/folder|token|keychain|file|bmac|retry|then/i);
+  });
+
+  it("claims a full disk only for the out-of-space kind", () => {
+    const full = Object.entries(downloadFailureLines).filter(([, line]) => /space|full/i.test(line));
+    expect(full.map(([kind]) => kind)).toEqual(["no_space"]);
+  });
+
+  it("never says a version can't be used", () => {
+    expect(Object.values(downloadFailureLines).join(" ")).not.toMatch(/can't be used/);
   });
 });

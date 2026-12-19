@@ -247,7 +247,8 @@ describe("Downloading a game version", () => {
     ["unknown_version", "This version isn't in the list any more"],
     ["not_offered", "Google Play doesn't offer this version"],
     ["busy", "Another download is running"],
-    ["disk", "Couldn't save the files"],
+    ["disk", "Couldn't check the disk"],
+    ["folder_unwritable", "Couldn't save the files"],
     ["unusable", "Google Play sent something bmac can't use"],
     ["internal", "The download stopped unexpectedly"],
     ["unknown", "The download didn't finish"],
@@ -304,16 +305,17 @@ describe("Downloading a game version", () => {
     },
   );
 
-  it("says the refused version can't be used once the installed list lacks it, without offering Retry", async () => {
+  it("shows no panel and says nothing when a download is refused as already installed", async () => {
     backend();
     await startDownload();
     send({ event: "failed", kind: "already_installed" });
 
-    const line = "This version can't be used. Choose another version.";
-    expect(await within(row("1.21.72.01")).findByText(line)).toBeInTheDocument();
-    expect(announcer()).toHaveTextContent(line);
+    await vi.waitFor(() => expect(calls("versions_installed").length).toBeGreaterThan(1));
+    // The installed list here never holds the version, so its answer must not bring a panel back.
+    await act(async () => {});
+    expect(announcer()).toHaveTextContent(/^$/);
     expect(within(row("1.21.72.01")).queryByRole("button", { name: "Retry download" })).toBeNull();
-    expect(within(row("1.21.72.01")).queryByText(/already downloaded/)).toBeNull();
+    expect(within(row("1.21.72.01")).queryByText(/can't be used|already downloaded/)).toBeNull();
   });
 
   it("ends as an internal failure when the backend returns without a last event", async () => {

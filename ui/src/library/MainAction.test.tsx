@@ -304,42 +304,40 @@ describe("The profile header's main action", () => {
     expect(calls("google_accept_terms")).toHaveLength(0);
   });
 
-  it("says one thing everywhere when a refused version still isn't installed", async () => {
-    backend({ download: async () => Promise.reject("already_installed") });
-    render(<Library />);
-    const download = await findMainButton("Download");
-    await vi.waitFor(() => expect(download).not.toHaveAttribute("aria-disabled"));
-    const before = calls("versions_installed").length;
-
-    await userEvent.click(download);
-
-    const line = "This version can't be used. Choose another version.";
-    await vi.waitFor(() => expect(mainButton("Download")).toHaveAccessibleDescription(line));
-    expect(mainButton("Download")).toHaveAttribute("aria-disabled", "true");
-    expect(calls("versions_installed")).toHaveLength(before + 1);
-    expect(screen.getByTestId("download-announcer")).toHaveTextContent(line);
-    await userEvent.click(sidebarItem("Get the game"));
-    const row = screen.getByText("1.21.80.03", { selector: '[data-testid="version-name"]' }).closest("li")!;
-    expect(within(row).getByText(line)).toBeVisible();
-    expect(within(row).queryByRole("button")).toBeNull();
-  });
-
-  it("shows Play and says nothing when a refused version turns out installed", async () => {
+  it("turns a refusal as already installed into Play and reads the installed list again", async () => {
     let installed = [{ name: "1.21.72.01" }];
     backend({ installed: async () => installed, download: async () => Promise.reject("already_installed") });
     render(<Library />);
     const download = await findMainButton("Download");
     await vi.waitFor(() => expect(download).not.toHaveAttribute("aria-disabled"));
+    const before = calls("versions_installed").length;
     installed = [{ name: "1.21.80.03" }, { name: "1.21.72.01" }];
 
     await userEvent.click(download);
 
     await vi.waitFor(() => expect(mainButton("Play")).toHaveAttribute("aria-disabled", "true"));
+    await vi.waitFor(() => expect(calls("versions_installed")).toHaveLength(before + 1));
+    await vi.waitFor(() => expect(sidebarItem("Survival")).toHaveAccessibleDescription("1.21.80.03"));
     expect(screen.getByTestId("download-announcer")).toHaveTextContent(/^$/);
     expect(within(main()).queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/can't be used/)).toBeNull();
     await userEvent.click(sidebarItem("Get the game"));
     const row = screen.getByText("1.21.80.03", { selector: '[data-testid="version-name"]' }).closest("li")!;
     expect(within(row).queryByText(/version/i)).toBeNull();
+  });
+
+  it("says the game couldn't be saved when the version folder can't be written, and offers Download again", async () => {
+    backend();
+    render(<Library />);
+    const download = await findMainButton("Download");
+    await vi.waitFor(() => expect(download).not.toHaveAttribute("aria-disabled"));
+    await userEvent.click(download);
+    send({ event: "failed", kind: "folder_unwritable" });
+
+    const alert = await within(main()).findByRole("alert");
+    expect(alert).toHaveTextContent(/^Couldn't save the game\. Restart your Mac and try again\.$/);
+    expect(alert).not.toHaveTextContent(/space/i);
+    expect(mainButton("Download")).not.toHaveAttribute("aria-disabled");
   });
 
   it("puts focus on the main action once terms reviewed from the header are accepted", async () => {

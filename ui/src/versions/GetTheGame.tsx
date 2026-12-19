@@ -6,7 +6,6 @@ import type { GoogleAccountState } from "../google/useGoogleAccount";
 import type { RemoteVersion } from "../ipc/versions";
 import { DownloadButton, DownloadPanel } from "./Download";
 import { downloadBlock, type Block, type Terms } from "./downloadBlock";
-import type { Refusal } from "./downloadText";
 import { rowDelay } from "./motion";
 import type { useDownload } from "./useDownload";
 import { useRemoteVersions, type RemoteVersionsState } from "./useRemoteVersions";
@@ -38,7 +37,6 @@ function Badge({ tone, children }: { tone: "accent" | "warning" | "danger"; chil
 type Downloads = ReturnType<typeof useDownload> & {
   blocked: string | null;
   reasonId: string;
-  refusal: Refusal | null;
 };
 
 function VersionRow({
@@ -54,10 +52,10 @@ function VersionRow({
 }) {
   const series = version.name.split(".").slice(0, 2).join(".");
   const reduced = useReducedMotion() ?? false;
-  const { state, copied, start, cancel, copyPath, blocked, reasonId, refusal } = downloads;
+  const { state, copied, start, cancel, copyPath, blocked, reasonId } = downloads;
   const mine = state.status !== "idle" && state.name === version.name ? state : null;
-  // A refused download shows a panel only once the installed list says the version isn't there.
-  const hidePanel = mine?.status === "failed" && mine.kind === "already_installed" && refusal !== "unusable";
+  // A version refused as already there is on this Mac, which needs no panel.
+  const hidePanel = mine?.status === "failed" && mine.kind === "already_installed";
   // Once a version has downloaded or failed its panel offers the next step, so the row's own button goes.
   const offer = version.runsOnThisMac && (mine === null || mine.status === "cancelled");
   const item = useRef<HTMLLIElement>(null);
@@ -337,15 +335,12 @@ export function GetTheGame({
   account,
   terms,
   download,
-  refusal = null,
   reviewRef,
   headingRef,
 }: {
   account: GoogleAccountState;
   terms: Terms;
   download: ReturnType<typeof useDownload>;
-  /** How a download refused as already installed turned out, if the last one was. */
-  refusal?: Refusal | null;
   reviewRef?: Ref<HTMLButtonElement>;
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
@@ -353,7 +348,7 @@ export function GetTheGame({
   const switchId = useId();
   const block = downloadBlock(account, terms, download.state);
   const blocked = block?.text ?? null;
-  const downloads: Downloads = { ...download, blocked, reasonId: `${switchId}-download-reason`, refusal };
+  const downloads: Downloads = { ...download, blocked, reasonId: `${switchId}-download-reason` };
   const count = state.status === "ready" ? state.versions.length : null;
   const offersDownload = state.status === "ready" && state.versions.some((version) => version.runsOnThisMac);
 

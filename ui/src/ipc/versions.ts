@@ -74,6 +74,7 @@ const downloadKinds = [
   "no_space",
   "check_failed",
   "disk",
+  "folder_unwritable",
   "unusable",
   "internal",
 ] as const;

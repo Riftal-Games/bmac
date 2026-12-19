@@ -36,9 +36,6 @@ export function versionFailure(kind: ProfileErrorKind): string {
   }
 }
 
-/** Said everywhere for a version the backend refuses as already there while the installed list doesn't hold it. */
-export const VERSION_UNUSABLE = "This version can't be used. Choose another version.";
-
 const tryAgain = "Download failed. Try again.";
 
 /**
@@ -49,7 +46,8 @@ export const downloadFailureLines: Record<DownloadErrorKind, string> = {
   network: "Couldn't download. Check your connection.",
   timed_out: "Couldn't download. Check your connection.",
   no_space: "Not enough space to download.",
-  disk: "Not enough space to download.",
+  folder_unwritable: "Couldn't save the game. Restart your Mac and try again.",
+  disk: tryAgain,
   not_signed_in: "Sign in again to download.",
   store: "Sign in again to download.",
   not_offered: "Use the Google account that owns the game.",
@@ -59,7 +57,8 @@ export const downloadFailureLines: Record<DownloadErrorKind, string> = {
   terms_changed: "Accept Google Play's terms to download.",
   unknown_version: "Choose another version.",
   bad_name: "Choose another version.",
-  already_installed: VERSION_UNUSABLE,
+  // Never shown: the header turns this into Play.
+  already_installed: tryAgain,
   check_failed: tryAgain,
   not_checked_in: tryAgain,
   unusable: tryAgain,

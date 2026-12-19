@@ -98,7 +98,7 @@ export function Library() {
   );
   const account = useGoogleAccount();
   const terms = useGoogleTerms(hasAccount(account.state));
-  const download = useLibraryDownload(terms.retry, installed);
+  const download = useLibraryDownload(terms.retry, installed.refetch);
   // Said once per press of the greyed Play, until the download moves on and has something to say.
   const [playNotice, setPlayNotice] = useState<{ during: DownloadState } | null>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
@@ -147,7 +147,6 @@ export function Library() {
       download: download.state,
       version: profile?.version ?? null,
       installed: installedNames,
-      refusal: download.refusal,
     }),
     running: running && profile !== null && running.name === profile.version ? running : null,
     onSignIn: account.signIn,
@@ -165,7 +164,7 @@ export function Library() {
   const announcement =
     playNotice !== null && playNotice.during === download.state
       ? PLAY_OFF
-      : downloadAnnouncement(download.state, download.copied, download.refusal);
+      : downloadAnnouncement(download.state, download.copied);
 
   const retryProfiles = () => {
     profiles.retry();
@@ -232,7 +231,6 @@ export function Library() {
             account={account.state}
             terms={terms}
             download={download}
-            refusal={download.refusal}
             reviewRef={reviewButton}
             headingRef={heading}
           />

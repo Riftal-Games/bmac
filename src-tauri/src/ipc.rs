@@ -1,6 +1,7 @@
 //! What every command shares: the main-window check, the token store held in app state, and the fixed error
 //! kinds the UI sees. An error kind is a fixed string: never Google's text, a URL, a cookie, a token or an id.
 
+use std::io;
 use std::sync::Arc;
 
 use launcher_core::apk::extract::ExtractError;
@@ -59,6 +60,9 @@ pub enum ErrorKind {
     /// A downloaded file is not the one Google Play described.
     CheckFailed,
     Disk,
+    /// bmac cannot write a game version's files: a folder it writes to is a symbolic link, or a write failed for a
+    /// reason other than a full disk.
+    FolderUnwritable,
     /// Google's answer, a downloaded file, or the profiles file cannot be used. A profiles file from a newer bmac
     /// is this kind too.
     Unusable,
@@ -204,14 +208,16 @@ impl From<InstallError> for ErrorKind {
         match error {
             InstallError::BadName => Self::BadName,
             InstallError::AlreadyInstalled { .. } => Self::AlreadyInstalled,
-            InstallError::LinkedFolder { .. } | InstallError::FreeSpace(_) => Self::Disk,
+            InstallError::LinkedFolder { .. } => Self::FolderUnwritable,
+            InstallError::FreeSpace(_) => Self::Disk,
             InstallError::Plan(error) => error.into(),
             InstallError::Download { error, .. } => match error {
                 DownloadError::NoSpace { .. } => Self::NoSpace,
                 DownloadError::SizeMismatch { .. } | DownloadError::HashMismatch => {
                     Self::CheckFailed
                 }
-                DownloadError::FreeSpaceUnknown | DownloadError::Disk(_) => Self::Disk,
+                DownloadError::FreeSpaceUnknown => Self::Disk,
+                DownloadError::Disk(kind) => write_failure(kind),
                 DownloadError::Cancelled => Self::Cancelled,
                 // Google's plan gives https addresses, so a plain http one comes from a redirect on the way, such
                 // as a captive portal's.
@@ -229,9 +235,9 @@ impl From<InstallError> for ErrorKind {
                 ExtractError::TooLarge { .. } => Self::NoSpace,
                 ExtractError::VersionExists { .. } => Self::AlreadyInstalled,
                 // `Open` reads an APK bmac itself just wrote and checked.
-                ExtractError::Open { .. }
-                | ExtractError::LinkedFolder { .. }
-                | ExtractError::Write(_) => Self::Disk,
+                ExtractError::Open { .. } => Self::Disk,
+                ExtractError::LinkedFolder { .. } => Self::FolderUnwritable,
+                ExtractError::Write(error) => write_failure(error.kind()),
                 ExtractError::Zip { .. }
                 | ExtractError::Manifest { .. }
                 | ExtractError::DuplicateNames { .. }
@@ -250,5 +256,14 @@ impl From<InstallError> for ErrorKind {
                 ExtractError::NoApks => Self::Internal,
             },
         }
+    }
+}
+
+/// A failed write is `no_space` only when the disk or the user's quota is full; anything else is a folder bmac
+/// cannot write to.
+fn write_failure(kind: io::ErrorKind) -> ErrorKind {
+    match kind {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => ErrorKind::NoSpace,
+        _ => ErrorKind::FolderUnwritable,
     }
 }

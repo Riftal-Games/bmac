@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { GoogleAccountState } from "../google/useGoogleAccount";
 import type { Terms } from "../versions/downloadBlock";
 import type { DownloadState } from "../versions/useDownload";
-import type { Refusal } from "../versions/downloadText";
 import { mainAction } from "./headerAction";
 
 const signedIn: GoogleAccountState = { status: "signed_in", email: "player@example.com", failure: null };
@@ -15,9 +14,8 @@ function action({
   download = idle,
   version = "1.21.80.03" as string | null,
   installed = ["1.21.72.01"] as readonly string[] | null,
-  refusal = null as Refusal | null,
 } = {}) {
-  return mainAction({ account, terms, download, version, installed, refusal });
+  return mainAction({ account, terms, download, version, installed });
 }
 
 describe("mainAction", () => {
@@ -83,19 +81,29 @@ describe("mainAction", () => {
     });
   });
 
-  it("waits for the installed list after a refusal as already installed, then never offers that Download", () => {
+  it("offers Play once a download is refused as already installed, before the installed list holds it", () => {
     const failed: DownloadState = { status: "failed", name: "1.21.80.03", kind: "already_installed" };
-    expect(action({ download: failed, refusal: "pending" })).toMatchObject({
+    expect(action({ download: failed })).toEqual({ kind: "play" });
+    expect(action({ download: failed, installed: null })).toEqual({ kind: "play" });
+  });
+
+  it("keeps Download for the profile's version when another version is refused as already installed", () => {
+    const failed: DownloadState = { status: "failed", name: "1.21.70.03", kind: "already_installed" };
+    expect(action({ download: failed })).toEqual({
       kind: "download",
-      off: true,
-      busy: true,
+      off: false,
+      busy: false,
+      running: false,
       reason: null,
     });
-    expect(action({ download: failed, refusal: "unusable" })).toMatchObject({
+  });
+
+  it("says the game couldn't be saved when its folder can't be written", () => {
+    const failed: DownloadState = { status: "failed", name: "1.21.80.03", kind: "folder_unwritable" };
+    expect(action({ download: failed })).toMatchObject({
       kind: "download",
-      off: true,
-      reason: { text: "This version can't be used. Choose another version." },
+      off: false,
+      reason: { tone: "danger", alert: true, text: "Couldn't save the game. Restart your Mac and try again." },
     });
-    expect(action({ download: failed, refusal: "installed", installed: ["1.21.80.03"] })).toEqual({ kind: "play" });
   });
 });

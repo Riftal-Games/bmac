@@ -1,10 +1,13 @@
 use std::fs;
+use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use launcher_core::apk::MANIFEST_ENTRY;
-use launcher_core::apk::extract::GAME_LIBRARY;
+use launcher_core::apk::extract::{ExtractError, GAME_LIBRARY};
+use launcher_core::download::DownloadError;
 use launcher_core::endpoints::Endpoints;
+use launcher_core::install::InstallError;
 use launcher_core::paths;
 use serde_json::json;
 
@@ -130,6 +133,62 @@ fn an_unreadable_versions_folder_is_the_disk_kind() {
     fs::set_permissions(&versions, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(
         serde_json::to_value(result.unwrap_err()).unwrap(),
+        json!("disk")
+    );
+}
+
+fn install_kind(error: InstallError) -> serde_json::Value {
+    serde_json::to_value(ErrorKind::from(error)).unwrap()
+}
+
+fn download_failure(error: DownloadError) -> InstallError {
+    InstallError::Download {
+        file: "base.apk".into(),
+        error,
+    }
+}
+
+#[test]
+fn a_linked_folder_is_the_folder_unwritable_kind() {
+    let linked = InstallError::LinkedFolder { folder: "versions" };
+    assert_eq!(install_kind(linked), json!("folder_unwritable"));
+    let extract = InstallError::Extract(ExtractError::LinkedFolder { folder: "data" });
+    assert_eq!(install_kind(extract), json!("folder_unwritable"));
+}
+
+#[test]
+fn a_write_failure_that_is_not_out_of_space_is_the_folder_unwritable_kind() {
+    let part = download_failure(DownloadError::Disk(io::ErrorKind::PermissionDenied));
+    assert_eq!(install_kind(part), json!("folder_unwritable"));
+    let version_folder = InstallError::Extract(ExtractError::Write(io::Error::from(
+        io::ErrorKind::ReadOnlyFilesystem,
+    )));
+    assert_eq!(install_kind(version_folder), json!("folder_unwritable"));
+}
+
+#[test]
+fn a_write_failure_from_a_full_disk_stays_the_no_space_kind() {
+    let part = download_failure(DownloadError::Disk(io::ErrorKind::StorageFull));
+    assert_eq!(install_kind(part), json!("no_space"));
+    let quota = download_failure(DownloadError::Disk(io::ErrorKind::QuotaExceeded));
+    assert_eq!(install_kind(quota), json!("no_space"));
+    // ENOSPC, as the OS reports a full disk while the version folder is written.
+    let version_folder =
+        InstallError::Extract(ExtractError::Write(io::Error::from_raw_os_error(28)));
+    assert_eq!(install_kind(version_folder), json!("no_space"));
+    let checked = download_failure(DownloadError::NoSpace {
+        needed: 2,
+        available: 1,
+    });
+    assert_eq!(install_kind(checked), json!("no_space"));
+}
+
+#[test]
+fn an_unreadable_free_space_stays_the_disk_kind() {
+    let free_space = InstallError::FreeSpace(io::Error::from(io::ErrorKind::PermissionDenied));
+    assert_eq!(install_kind(free_space), json!("disk"));
+    assert_eq!(
+        install_kind(download_failure(DownloadError::FreeSpaceUnknown)),
         json!("disk")
     );
 }
