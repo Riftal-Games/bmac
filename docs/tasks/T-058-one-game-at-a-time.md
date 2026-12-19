@@ -3,7 +3,7 @@ id: T-058
 title: Allow one running game at a time across every bmac process
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-057]
 e2e: false
 paths:

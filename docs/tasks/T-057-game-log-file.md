@@ -3,7 +3,7 @@ id: T-057
 title: Capture each game's output in a log file that bmac follows line by line
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-056]
 e2e: false
 paths:
@@ -39,3 +39,10 @@ each new line to a callback, which is the source of the app's live log.
 - Put the logs folder name beside `VERSIONS_DIR` in paths.rs.
 
 ## Log
+
+## Result
+Merged a64af83 (2026-12-19), full gate PASS. The client's stdout and stderr go to one 0600 file
+`<data dir>/logs/<id>/<UTC stamp>[_NN].log`; the newest 10 per profile are kept (never the new one; linked log
+folders refused); `Game::wait_following` hands on lines in order (64 KiB cap). `bmac launch` prints `log: <path>`
+then the lines. Live (builder, p2 on 1.26.71.1, before the review fixes): stdout and the log were byte-identical
+(3110 lines). Untested: whether the game library writes sign-in material to its own output during a real sign-in.
