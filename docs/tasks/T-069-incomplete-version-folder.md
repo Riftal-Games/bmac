@@ -3,7 +3,7 @@ id: T-069
 title: Treat an incomplete version folder as not installed, and let Download replace it
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-040]
 e2e: false
 paths:

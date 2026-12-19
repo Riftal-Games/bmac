@@ -3,7 +3,7 @@ id: T-040
 title: Make the profile header's main action Download, Play or Sign in to play
 milestone: M3b
 area: ui
-status: in_progress
+status: done
 depends_on: [T-039]
 e2e: true
 paths:
@@ -47,3 +47,10 @@ or Play (drawn but off until launching exists).
 - 2026-12-18 Nasir: the off Play looks like Play but greyed, with no line shown at rest. Clicking it (or Enter/Space) shows "Playing isn't available yet" under it for a few seconds. So the button stays focusable and clickable: `aria-disabled="true"`, not `disabled`; the line is announced through the existing live region. This replaces the always-visible reason for Play only; the other reasons stay as written.
 - 2026-12-18 Nasir: the reason shows in a tooltip (Radix Tooltip) on the greyed Play: on hover, on keyboard focus, and on click/Enter/Space. It replaces the line under the button.
 - 2026-12-18 from T-031 review: a version folder that exists but is incomplete is not listed as installed, yet `install` refuses it with `already_installed`. Give that error kind a message the player can act on (e.g. remove the broken version) or raise a backend follow-up; don't show a dead-end Download.
+
+## Result
+Merged 8d111e7 (2026-12-19), full gate PASS. The header's action is Sign in to play, Download or Play (greyed,
+"Playing isn't available yet") with one download shared with Get the game; failures show one short player line
+per kind (`downloadFailureLines`). `already_installed` on a folder the list does not show reads "This version can't
+be used. Choose another version." until T-069. Not seen in the real app: the header's progress panel, that line,
+focus after Accept.
