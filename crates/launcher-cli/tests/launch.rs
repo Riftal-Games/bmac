@@ -6,8 +6,11 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use launcher_core::apk::MANIFEST_ENTRY;
 use launcher_core::apk::extract::GAME_LIBRARY;
@@ -72,6 +75,17 @@ fn script(path: &Path, body: &str) {
 /// drops `DYLD_*` variables when it starts a protected binary such as `/bin/sh`, so their removal is tested in
 /// launcher-core instead.
 fn setup(test: &str) -> Setup {
+    setup_with(
+        test,
+        "for a in \"$@\"; do echo \"arg $a\"; done\n\
+         echo \"XDG_DATA_HOME=$XDG_DATA_HOME\"\n\
+         echo \"cwd $(pwd -P)\"\n\
+         exit 3\n",
+    )
+}
+
+/// [`setup`] with a client that runs `body`.
+fn setup_with(test: &str, body: &str) -> Setup {
     let scratch = scratch(test);
     let root = scratch.0.clone();
     let data = root.join("data");
@@ -95,13 +109,7 @@ fn setup(test: &str) -> Setup {
         _scratch: scratch,
     };
     let client = setup.engine().join(CLIENT);
-    script(
-        &client,
-        "for a in \"$@\"; do echo \"arg $a\"; done\n\
-         echo \"XDG_DATA_HOME=$XDG_DATA_HOME\"\n\
-         echo \"cwd $(pwd -P)\"\n\
-         exit 3\n",
-    );
+    script(&client, body);
     script(
         &client.with_file_name(launcher_core::gamebundle::SIGN_IN_HELPER),
         "",
@@ -215,9 +223,178 @@ fn launch_starts_the_client_through_the_bundle_and_returns_its_exit_code() {
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("bmac: game started, pid "), "{stderr}");
-    assert!(stderr.contains("exited with code 3"), "{stderr}");
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line == "bmac: crashed: the game exited with code 3"),
+        "{stderr}"
+    );
     assert_eq!(
         fs::read_link(s.engine().join("build/Frameworks/mvk-angle")).unwrap(),
         s.data.join("launch-files/mvk-angle")
     );
+}
+
+/// A client for the stop tests. It writes its pid to `pid` once its traps are set, appends the name of each
+/// signal it gets to `signals`, and on SIGTERM takes 300 ms before writing `done` and exiting 0, so a launcher that
+/// returned early would find no `done`. It sleeps in short steps, because `sh` runs a trap only once the command
+/// in front of it returns.
+const STOPPABLE: &str = "trap 'echo INT >> signals' INT\n\
+     trap 'echo TERM >> signals; sleep 0.3; touch done; exit 0' TERM\n\
+     echo $$ > pid\n\
+     while :; do sleep 0.05; done\n";
+
+/// A running `bmac launch`, its stderr file, and its client's pid. Kills the client when the test ends, so a bmac
+/// that exits before its client leaves nothing behind.
+struct Running {
+    bmac: Child,
+    stderr: PathBuf,
+    client: u32,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = Command::new("kill")
+            .args(["-KILL", &self.client.to_string()])
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// Starts `bmac launch p2` in a process group of its own, as a shell starts a foreground job, and waits until the
+/// client has written its pid. Its stderr goes to a file: a client that outlived bmac would hold a pipe open.
+fn launch_in_background(setup: &Setup) -> Running {
+    let stderr = setup.data.with_file_name("bmac-stderr");
+    let bmac = Command::new(env!("CARGO_BIN_EXE_bmac"))
+        .args(["launch", "p2"])
+        .env(paths::DATA_DIR_ENV, &setup.data)
+        .env(launch::CORE_CACHE_ENV, &setup.cache)
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&stderr).unwrap())
+        .process_group(0)
+        .spawn()
+        .expect("run bmac");
+    let pid_file = client_dir(setup).join("pid");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let client_pid = loop {
+        if let Some(pid) = fs::read_to_string(&pid_file)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+        {
+            break pid;
+        }
+        assert!(Instant::now() < deadline, "the client never started");
+        thread::sleep(Duration::from_millis(10));
+    };
+    Running {
+        bmac,
+        stderr,
+        client: client_pid,
+    }
+}
+
+/// The client's working directory, where it writes its files.
+fn client_dir(setup: &Setup) -> PathBuf {
+    setup.data.join("profile-data/p2")
+}
+
+fn kill(args: &[&str]) {
+    let status = Command::new("kill").args(args).status().unwrap();
+    assert!(status.success(), "kill {args:?}");
+}
+
+fn running(pid: u32) -> bool {
+    Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+/// Waits for bmac to exit, killing it after 15 s.
+fn finish(running: &mut Running) -> (ExitStatus, String) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = running.bmac.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = running.bmac.kill();
+            panic!("bmac did not exit");
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    (status, fs::read_to_string(&running.stderr).unwrap())
+}
+
+#[test]
+fn sigterm_stops_the_game_and_bmac_exits_0_only_once_the_client_is_gone() {
+    let s = setup_with("sigterm", STOPPABLE);
+    let mut game = launch_in_background(&s);
+    kill(&["-TERM", &game.bmac.id().to_string()]);
+    let (status, stderr) = finish(&mut game);
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert!(client_dir(&s).join("done").exists(), "bmac exited first");
+    assert!(!running(game.client), "the client is still running");
+    assert_eq!(
+        fs::read_to_string(client_dir(&s).join("signals")).unwrap(),
+        "TERM\n"
+    );
+    assert!(stderr.contains("bmac: stopping the game\n"), "{stderr}");
+}
+
+#[test]
+fn ctrl_c_in_the_terminal_reaches_only_bmac_which_stops_the_game() {
+    let s = setup_with("sigint", STOPPABLE);
+    let mut game = launch_in_background(&s);
+    kill(&["-INT", "--", &format!("-{}", game.bmac.id())]);
+    let (status, stderr) = finish(&mut game);
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert!(!running(game.client), "the client is still running");
+    assert_eq!(
+        fs::read_to_string(client_dir(&s).join("signals")).unwrap(),
+        "TERM\n"
+    );
+}
+
+/// bmac's own lines on stderr, after the one that gives the pid.
+fn closing_lines(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .filter(|line| line.starts_with("bmac: ") && !line.starts_with("bmac: game started"))
+        .collect()
+}
+
+#[test]
+fn exit_51_ends_bmac_non_zero_with_one_line_naming_incompatible() {
+    let s = setup_with("incompatible", "exit 51\n");
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(51), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        closing_lines(&stderr),
+        ["bmac: incompatible: the game library did not load (exit code 51)"]
+    );
+}
+
+#[test]
+fn a_client_ended_by_a_signal_ends_bmac_non_zero_with_one_line_naming_crashed() {
+    let s = setup_with("killed", "kill -KILL $$\n");
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        closing_lines(&stderr),
+        ["bmac: crashed: the game was ended by signal 9"]
+    );
+}
+
+#[test]
+fn a_client_that_quits_ends_bmac_with_0_and_no_closing_line() {
+    let s = setup_with("quit", "exit 0\n");
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(closing_lines(&stderr).is_empty(), "{stderr}");
 }

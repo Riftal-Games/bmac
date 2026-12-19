@@ -30,8 +30,12 @@ flate2 = "1.1.11"
 security-framework = { version = "3.7.0", default-features = false }
 # Hand-written protobuf structs for Play and check-in messages; no build.rs or protoc (ADR-006 decision 1).
 prost = { version = "0.14.6", default-features = false, features = ["derive", "std"] }
-# Free disk space through statfs(2), and whether a process still runs through kill(2) with signal 0, as safe Rust.
+# Free disk space through statfs(2), and kill(2), as safe Rust: whether a process still runs (signal 0), and the
+# SIGTERM and SIGKILL that stop the game.
 rustix = { version = "1.1.6", features = ["fs", "process"] }
+# SIGINT and SIGTERM in `bmac launch`, which stops the game before it exits. Only its flag API, so neither the
+# iterator nor the channel feature.
+signal-hook = { version = "0.4.6", default-features = false }
 # The sign-in window (crates/signin-window) uses the webview stack Tauri 2.12.7 already locks, so the workspace
 # builds one wry, tao and muda. Move these with tauri in src-tauri/Cargo.toml.
 wry = { version = "0.57.4", default-features = false }

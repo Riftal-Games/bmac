@@ -1,7 +1,10 @@
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use launcher_core::apk;
@@ -16,10 +19,11 @@ use launcher_core::http::Http;
 use launcher_core::install::{self, Event};
 use launcher_core::installed;
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
-use launcher_core::launch::{self, Launch};
+use launcher_core::launch::{self, Crash, Game, Launch, Outcome};
 use launcher_core::paths;
 use launcher_core::profiles::{self, Profile};
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
+use signal_hook::consts::{SIGINT, SIGTERM};
 
 #[derive(Parser)]
 #[command(name = "bmac", version = launcher_core::app_version(), about = "Mac launcher for Minecraft Bedrock")]
@@ -55,7 +59,9 @@ enum Command {
         client: PathBuf,
     },
     /// Start a profile's game on the pinned engine, in a window titled with the profile's name, and wait for it
-    /// to exit. The game's output goes to this terminal. Prints the game's pid on stderr once it starts.
+    /// to exit. The game's output goes to this terminal. Prints the game's pid on stderr once it starts. Ctrl+C or
+    /// SIGTERM stops the game, killing it if it has not quit after 10 s. Exits 0 when the player quits or the game
+    /// is stopped; otherwise prints one "incompatible" or "crashed" line and exits non-zero.
     Launch {
         /// The profile's id, as "bmac profiles list" prints it.
         profile: String,
@@ -216,39 +222,57 @@ fn launch_profile(profile: &str, dry_run: bool) -> ExitCode {
     if dry_run {
         return write_stdout(&dry_run_text(&planned));
     }
-    let started = launch::prepare(&planned)
-        .map_err(|error| error.to_string())
-        .and_then(|()| {
-            planned
-                .command()
-                .spawn()
-                .map_err(|error| format!("could not start the game: {error}"))
-        });
-    let mut child = match started {
-        Ok(child) => child,
+    let stop = Arc::new(AtomicBool::new(false));
+    for signal in [SIGINT, SIGTERM] {
+        if let Err(error) = signal_hook::flag::register(signal, Arc::clone(&stop)) {
+            eprintln!("bmac: could not watch for Ctrl+C: {error}");
+            return ExitCode::FAILURE;
+        }
+    }
+    if let Err(error) = launch::prepare(&planned) {
+        eprintln!("bmac: {error}");
+        return ExitCode::FAILURE;
+    }
+    if stop.load(Ordering::SeqCst) {
+        return ExitCode::SUCCESS;
+    }
+    let started = Game::start(planned.command(), launch::STOP_GRACE)
+        .map_err(|error| format!("could not start the game: {error}"));
+    let game = match started {
+        Ok(game) => game,
         Err(error) => {
             eprintln!("bmac: {error}");
             return ExitCode::FAILURE;
         }
     };
-    eprintln!("bmac: game started, pid {}", child.id());
-    match child.wait() {
-        Ok(status) => match status.code() {
-            Some(0) => ExitCode::SUCCESS,
-            Some(code) => {
-                eprintln!("bmac: the game exited with code {code}");
-                ExitCode::from(u8::try_from(code).unwrap_or(1))
-            }
-            None => {
-                eprintln!("bmac: the game was ended by a signal");
-                ExitCode::FAILURE
-            }
-        },
+    eprintln!("bmac: game started, pid {}", game.pid());
+    announce_stop(Arc::clone(&stop));
+    match game.wait(&stop) {
+        Ok(Outcome::Quit | Outcome::Stopped) => ExitCode::SUCCESS,
+        Ok(outcome) => {
+            eprintln!("bmac: {outcome}");
+            let code = match outcome {
+                Outcome::Incompatible => launch::INCOMPATIBLE_EXIT,
+                Outcome::Crashed(Crash::Code(code)) => code,
+                _ => 1,
+            };
+            ExitCode::from(u8::try_from(code).ok().filter(|&c| c != 0).unwrap_or(1))
+        }
         Err(error) => {
             eprintln!("bmac: could not wait for the game: {error}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Says once that the game is being stopped, as a stop can take up to [`launch::STOP_GRACE`].
+fn announce_stop(stop: Arc<AtomicBool>) {
+    thread::spawn(move || {
+        while !stop.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(50));
+        }
+        eprintln!("bmac: stopping the game");
+    });
 }
 
 fn dry_run_text(planned: &Launch) -> String {

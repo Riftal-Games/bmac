@@ -3,7 +3,7 @@
 //! [`plan`] reads the profile, checks that the game version, its launch recipe, the engine build and the launch
 //! files are all there, and works out the executable, arguments, environment and working directory. It writes
 //! nothing, so `bmac launch --dry-run` can print it. [`prepare`] then lays out what the client needs on disk, and
-//! [`Launch::command`] is the process to start.
+//! [`Launch::command`] is the process to start, which [`Game::start`] starts and [`Game::stop`] stops.
 //!
 //! The client is started through the helper bundle ([`gamebundle`]), so macOS shows it as "bmac". It gets:
 //!
@@ -20,6 +20,7 @@
 //! launch removes `ANGLE_DEFAULT_PLATFORM` and every `DYLD_*` variable from the client's environment. Where the launch files come from is open
 //! (ADR-015); docs/manual/M1-launch-files.md fills them on a developer's Mac.
 
+mod game;
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +32,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+pub use game::{Crash, Game, INCOMPATIBLE_EXIT, Outcome, STOP_GRACE};
 
 use crate::gamebundle::{self, GameBundleError};
 use crate::installed::{self, InstalledError};
