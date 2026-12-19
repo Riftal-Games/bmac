@@ -3,7 +3,7 @@ id: T-080
 title: Fetch PlayFab 1.9.5 by hash with bmac launch-files fetch
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [S-16, T-079]
 e2e: false
 paths:

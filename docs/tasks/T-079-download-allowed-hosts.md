@@ -3,7 +3,7 @@ id: T-079
 title: Refuse download redirects to hosts outside a caller's list
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -22,7 +22,7 @@ whether it is the first URL or a redirect.
       expects 0 requests), a redirect inside it.
 - [ ] `HostNotAllowed`'s `Display` and `Debug` hold no URL or host (the existing no-leak assertion style).
 - [ ] Without a list, behaviour is unchanged: install's Play downloads pass none, and
-      `cargo test -p launcher-core download:: install::` passes untouched.
+      `cargo test -p launcher-core -- download:: install::` passes untouched.
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Out of scope
@@ -35,3 +35,10 @@ whether it is the first URL or a redirect.
 
 ## Log
 - 2026-12-19 S-16: GitHub served both assets via release-assets.githubusercontent.com; also allow objects.githubusercontent.com (GitHub's other release-asset host). Nasir: proceed with PlayFab v1.9.5 (its tag has no licence file; show the repository's current MIT text in the notices).
+
+## Result
+Merged (2026-12-19), full gate PASS. `Download.allowed_hosts: Option<&[&str]>`: when set, every request (first URL,
+each redirect, each resume) must go to a listed host (exact, case ignored, no subdomains), else
+`DownloadError::HostNotAllowed` ("the download address is not on a server bmac downloads from"), sent before any
+request. `None` keeps the old behaviour (install passes None). Ports are not checked: the files are hash-checked and
+the mock servers use other ports. src-tauri has no arm for HostNotAllowed yet (falls to internal).
