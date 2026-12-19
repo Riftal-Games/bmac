@@ -7,8 +7,9 @@ status: in_progress
 depends_on: [T-040]
 e2e: false
 paths:
-  - crates/launcher-core/src/versions/**
-  - crates/launcher-core/src/google/download/**
+  - crates/launcher-core/src/install/**
+  - crates/launcher-core/src/installed/**
+  - crates/launcher-core/src/apk/extract/**
 ---
 
 ## Goal
@@ -17,9 +18,10 @@ A version folder left half-written (a stopped or failed download, a deleted file
 failing with `already_installed`.
 
 ## Acceptance
-- [ ] `versions_installed` lists a version only when its folder passes the same completeness check the download
-      writes at the end (test with a folder missing its marker or a split).
-- [ ] Downloading a version whose folder is incomplete resumes or replaces it and ends `finished` (test).
+- [ ] One completeness rule (manifest plus `lib/arm64-v8a/libminecraftpe.so`, as `installed` uses today) is shared by
+      `installed` and `install` (test).
+- [ ] Downloading a version whose folder is incomplete moves it aside to a dot-named folder, deletes it, extracts
+      fresh and ends `finished`; extraction no longer refuses that case (test).
 - [ ] `already_installed` is returned only for a complete folder (test).
 - [ ] `scripts/gate.sh fast` passes.
 
@@ -29,3 +31,6 @@ failing with `already_installed`.
   UI after merge). T-021 and T-031 logs.
 
 ## Log
+- 2026-12-19 Rescoped (builder found the paths wrong; no completeness marker exists). Option A: no marker, so a
+  folder missing only a split still counts as installed. Deleting an incomplete folder needs no prompt: it holds
+  only partial game files. A marker is left for later.
