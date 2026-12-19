@@ -271,6 +271,36 @@ pub(super) fn with_hashes(mut recipes: Vec<Recipe>, text: &str) -> Result<Vec<Re
     Ok(recipes)
 }
 
+/// A file under [`LAUNCH_FILES_DIR`] that a recipe checks by hash: what a fetch must place there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HashedFile {
+    pub role: Role,
+    /// The path under [`LAUNCH_FILES_DIR`], `/`-separated.
+    pub file: &'static str,
+    /// Lowercase hex.
+    pub sha256: String,
+    /// `None` when `$BMAC_LAUNCH_HASHES` replaced the hash, as its lines carry no size.
+    pub size: Option<u64>,
+}
+
+/// Every file under [`LAUNCH_FILES_DIR`] that `recipes` check by hash, once per recipe naming it. Recipes may
+/// disagree on a file's build; [`crate::launch_files`] refuses to fetch such a file.
+pub(super) fn hashed_launch_files(recipes: &[Recipe]) -> Vec<HashedFile> {
+    recipes
+        .iter()
+        .flat_map(|recipe| &recipe.files)
+        .filter_map(|file| match (&file.location, &file.expect) {
+            (Location::LaunchFiles(path), Expect::Sha256 { hex, size }) => Some(HashedFile {
+                role: file.role,
+                file: path,
+                sha256: hex.clone(),
+                size: *size,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Refuses the first file of `recipe` that is missing, then the first that is not the expected build. Every file
 /// is looked for before any is read, so a missing file is reported without hashing the others.
 pub(super) fn verify(data_dir: &Path, recipe: &Recipe) -> Result<(), LaunchError> {
@@ -309,7 +339,7 @@ pub(super) fn verify(data_dir: &Path, recipe: &Recipe) -> Result<(), LaunchError
     Ok(())
 }
 
-fn sha256_hex(path: &Path) -> io::Result<String> {
+pub(crate) fn sha256_hex(path: &Path) -> io::Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 64 * 1024];

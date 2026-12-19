@@ -20,6 +20,7 @@ use launcher_core::install::{self, Event};
 use launcher_core::installed;
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
 use launcher_core::launch::{self, Crash, GameLog, Launch, Outcome};
+use launcher_core::launch_files::{self, Sources};
 use launcher_core::paths;
 use launcher_core::profiles::{self, Profile};
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
@@ -77,9 +78,21 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// The files a launch needs beyond the engine and the game version.
+    #[command(subcommand)]
+    LaunchFiles(LaunchFilesCommand),
     /// Stop the running game, whichever bmac process started it: SIGTERM, then SIGKILL if it has not quit after
     /// 10 s. Prints "stopped" once it has ended, or "no game is running"; both exit 0.
     Stop,
+}
+
+#[derive(Subcommand)]
+enum LaunchFilesCommand {
+    /// Download the launch files bmac fetches from fixed release archives (PlayFab 1.9.5) into the data folder,
+    /// each archive checked by size and sha256 and each file by the hash its launch recipe expects. A file already
+    /// in place and matching is not fetched again, and an interrupted download resumes. Prints a progress line per
+    /// archive at most every 500 ms, then "ready". On failure prints the reason, never a URL, and exits 1.
+    Fetch,
 }
 
 #[derive(Subcommand)]
@@ -222,7 +235,37 @@ fn main() -> ExitCode {
             ..
         } => launch_check(&profile),
         Command::Launch { profile, .. } => launch_profile(&profile),
+        Command::LaunchFiles(LaunchFilesCommand::Fetch) => launch_files_fetch(),
         Command::Stop => stop(),
+    }
+}
+
+fn launch_files_fetch() -> ExitCode {
+    let mut on_event = |event: launch_files::Event<'_>| {
+        let launch_files::Event::Progress {
+            archive,
+            done,
+            size,
+        } = event;
+        let _ = writeln!(io::stdout(), "{}", progress_line(archive, done, size));
+    };
+    let mut fetched = || -> CliResult<()> {
+        let data_dir = paths::data_dir()?;
+        let sources = Sources::for_this_build()?;
+        Ok(launch_files::fetch(
+            &Http::new(),
+            &data_dir,
+            &sources,
+            &mut on_event,
+            &AtomicBool::new(false),
+        )?)
+    };
+    match fetched() {
+        Ok(()) => write_stdout("ready\n"),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -708,10 +751,7 @@ fn versions_download(name: &str) -> ExitCode {
                 ..
             } => format!("{name}: size check only ({why})"),
             Event::File { .. } => return,
-            Event::Progress { name, done, size } => {
-                let percent = done.saturating_mul(100) / size.max(1);
-                format!("{name}: {percent}% of {:.1} MB", size as f64 / 1_000_000.0)
-            }
+            Event::Progress { name, done, size } => progress_line(name, done, size),
             Event::Extracting => "extracting".to_owned(),
             Event::NotDeleted { files, folder } => {
                 eprintln!(
@@ -745,6 +785,12 @@ fn versions_download(name: &str) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `base.apk: 42% of 22.8 MB`: how far one file's download is.
+fn progress_line(name: &str, done: u64, size: u64) -> String {
+    let percent = done.saturating_mul(100) / size.max(1);
+    format!("{name}: {percent}% of {:.1} MB", size as f64 / 1_000_000.0)
 }
 
 /// `12 files, 770.1 MB`: what a download fetches, once Google's plan is known.
@@ -787,7 +833,7 @@ fn write_stdout(text: &str) -> ExitCode {
 mod tests {
     use clap::Parser;
 
-    use super::{Cli, Command, planned_line};
+    use super::{Cli, Command, LaunchFilesCommand, planned_line, progress_line};
 
     #[test]
     fn game_bundle_takes_the_client_path() {
@@ -831,6 +877,26 @@ mod tests {
         let cli = Cli::try_parse_from(["bmac", "stop"]).unwrap();
         assert!(matches!(cli.command, Command::Stop));
         assert!(Cli::try_parse_from(["bmac", "stop", "p2"]).is_err());
+    }
+
+    #[test]
+    fn launch_files_fetch_takes_no_arguments() {
+        let cli = Cli::try_parse_from(["bmac", "launch-files", "fetch"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::LaunchFiles(LaunchFilesCommand::Fetch)
+        ));
+        assert!(Cli::try_parse_from(["bmac", "launch-files"]).is_err());
+        assert!(Cli::try_parse_from(["bmac", "launch-files", "fetch", "x"]).is_err());
+    }
+
+    #[test]
+    fn the_progress_line_gives_percent_and_megabytes() {
+        assert_eq!(
+            progress_line("a.zip", 10_276_272, 20_552_544),
+            "a.zip: 50% of 20.6 MB"
+        );
+        assert_eq!(progress_line("empty", 0, 0), "empty: 0% of 0.0 MB");
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub mod install;
 pub mod installed;
 pub mod keychain;
 pub mod launch;
+pub mod launch_files;
 pub mod paths;
 pub mod profiles;
 pub mod versiondb;

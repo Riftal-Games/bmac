@@ -58,8 +58,9 @@ use std::time::SystemTime;
 
 pub use game::{Crash, Game, INCOMPATIBLE_EXIT, Outcome, STOP_GRACE};
 pub use log::{FOLLOW_POLL, GameLog, KEEP_LOGS, follow};
+pub(crate) use recipe::sha256_hex;
 pub use recipe::versions as recipe_versions;
-pub use recipe::{LAUNCH_HASHES_ENV, Role};
+pub use recipe::{HashedFile, LAUNCH_HASHES_ENV, Role};
 pub use running::{
     Claim, Playing, RUNNING_FILE, RunningGame, STOP_FILE, STOP_SLACK, claim, claim_waiting,
     running, stop_running,
@@ -452,6 +453,12 @@ fn plan_with(
         program,
         substitutes,
     ))
+}
+
+/// The files under [`LAUNCH_FILES_DIR`] that bmac's recipes check by hash, with `$BMAC_LAUNCH_HASHES` applied in a
+/// debug build, once per recipe naming each: what [`crate::launch_files`] fetches must match these.
+pub fn hashed_launch_files() -> Result<Vec<HashedFile>, LaunchError> {
+    Ok(recipe::hashed_launch_files(&recipe::for_this_build()?))
 }
 
 /// The arguments, environment and folders every launch of `profile` on `version` gets, whichever program it starts.

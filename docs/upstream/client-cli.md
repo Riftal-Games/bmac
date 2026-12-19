@@ -326,6 +326,37 @@ Debug builds only: `BMAC_LAUNCH_HASHES` names a file of `shasum -a 256` lines (`
 folder>`) that replaces the expected hash of each file it names. The CLI tests point it at hashes of their fixture
 files. A line naming a file the recipe does not hash is refused.
 
+### Fetching them: `bmac launch-files fetch` (T-080)
+
+`bmac launch-files fetch` (crates/launcher-core/src/launch_files) downloads the launch files bmac can fetch from
+fixed release archives (ADR-015 decision 5, ADR-016). Its compiled sources table:
+
+| Archive (downloaded as) | URL | Bytes | sha256 | Entry | Placed at, checked against the recipe |
+|---|---|---|---|---|---|
+| `PlayFabMultiplayer-1.9.5-android.zip` | `https://github.com/PlayFab/PlayFabMultiplayer/releases/download/v1.9.5/Microsoft.PlayFab.PlayFabMultiplayer.Cpp.AndroidRelease.zip` | 20,552,544 | `e70add39aac064af3f0d73844091d4ac60fea114256748ddd09e1e5ea0221541` | `bin/arm64-v8a/libPlayFabMultiplayer.so` | `launch-files/mods/patches/libPlayFabMultiplayer.so` (PlayFab row above) |
+
+- The table holds archive hashes only. The hash and size an extracted file must have come from the recipe table
+  above, so they live in one place.
+- An archive whose files are all in place with the recipe's hash is skipped without a request. Otherwise it goes to
+  `<data dir>/downloads/.launch-files/<archive>.part`, through the same download code as game versions: a later run
+  resumes the `.part` with `Range`, and a dropped or stalled connection, or a 5xx answer, is retried twice in the
+  same run, 2 s apart. If every attempt fails, the error is reported and the `.part` kept. The archive's size and
+  sha256 are checked before it is opened, and a mismatch deletes the `.part`.
+- Two recipes that expect different builds of one file are refused before anything is fetched.
+- Only the named entry is read, capped at the recipe's size. It is written to a temp file beside its target, checked
+  against the recipe's sha256 and size, then renamed into place. The archive is deleted afterwards, whether the
+  entry matched or not. Nothing is written outside `launch-files/` and `downloads/.launch-files/`, and never
+  `launch-files/mods/patches/v1.26.0.2/`.
+- Requests go only to `github.com`, `release-assets.githubusercontent.com` and `objects.githubusercontent.com`
+  (ADR-016, T-080 Log), over https; a redirect to any other host fails before it is followed.
+- Output: a progress line per archive at most every 500 ms (`<archive>: <percent>% of <size> MB`), then `ready`. On
+  failure, `bmac: <reason>` on stderr, never a URL, and exit 1.
+
+Debug builds only: `BMAC_LAUNCH_SOURCES`, an absolute path to a JSON array in the table's shape, replaces it. Each
+item is `{"name", "url", "size", "sha256", "entries": [{"entry", "file"}]}`, `file` being the path under
+`launch-files/` of a file the recipe checks by hash. Its URLs' hosts become the allowed hosts, and their origins may
+be plain http. The CLI tests point it at a mock server, with `BMAC_LAUNCH_HASHES` at their fixture library's hash.
+
 ## bmac's launch (T-055)
 
 `bmac launch <profile id>` (crates/launcher-core/src/launch) starts the helper bundle's executable with
