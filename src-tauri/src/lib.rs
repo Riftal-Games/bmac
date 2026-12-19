@@ -101,6 +101,8 @@ pub fn run() {
             profiles::profiles_set_version,
             profiles::profiles_delete,
             game::game_check,
+            game::game_launch,
+            game::game_stop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the bmac app");

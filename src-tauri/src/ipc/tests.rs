@@ -67,6 +67,13 @@ fn error_kinds_are_fixed_snake_case_strings() {
         ),
         (ErrorKind::from(ProfileError::LastProfile), "last_profile"),
         (ErrorKind::TimedOut, "timed_out"),
+        (ErrorKind::NoVersion, "no_version"),
+        (ErrorKind::NotInstalled, "not_installed"),
+        (ErrorKind::NoRecipe, "no_recipe"),
+        (ErrorKind::EngineMissing, "engine_missing"),
+        (ErrorKind::FilesMissing, "files_missing"),
+        (ErrorKind::FilesWrong, "files_wrong"),
+        (ErrorKind::Playing, "playing"),
     ];
     for (kind, text) in kinds {
         assert_eq!(serde_json::to_value(kind).unwrap(), json!(text));

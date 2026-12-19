@@ -66,6 +66,20 @@ pub enum ErrorKind {
     /// Google's answer, a downloaded file, or the profiles file cannot be used. A profiles file from a newer bmac
     /// is this kind too.
     Unusable,
+    /// The profile has no game version.
+    NoVersion,
+    /// The profile's game version is not installed.
+    NotInstalled,
+    /// bmac does not know how to start the profile's game version.
+    NoRecipe,
+    /// The engine is not built, or not the build bmac expects.
+    EngineMissing,
+    /// A launch file is missing.
+    FilesMissing,
+    /// A launch file is not the build bmac expects, or a file the launch must not find is there.
+    FilesWrong,
+    /// A game runs, started by this app or another bmac process; one runs at a time.
+    Playing,
     /// The work stopped unexpectedly.
     Internal,
 }

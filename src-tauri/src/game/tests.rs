@@ -4,7 +4,10 @@ use std::ops::Deref;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use launcher_core::apk::MANIFEST_ENTRY;
 use launcher_core::apk::extract::GAME_LIBRARY;
@@ -18,7 +21,10 @@ use launcher_core::paths;
 use launcher_core::profiles::{self, PROFILES_FILE, ProfileError};
 use serde_json::{Value, json};
 
-use super::{GameState, game_check_from, refusal};
+use super::{
+    GameEvent, GameOutcome, GameState, LOG_INTERVAL, batch, game_check_from, game_launch_from,
+    game_stop_from, launch_error, refusal,
+};
 use crate::ipc::ErrorKind;
 
 /// The version 1.26.71.1's recipe takes its `libmaesdk.so` from.
@@ -132,10 +138,18 @@ impl Drop for Unreadable {
 /// Names the test that a copy of this test binary runs, in that copy's environment.
 const CHILD_ENV: &str = "BMAC_APP_GAME_CHECK_CHILD";
 
-/// Runs `body` in a copy of this test binary whose environment has no launch overrides, except `client` as
-/// `BMAC_GAME_CLIENT` when given. A check reads both overrides, and this binary forbids `unsafe`, so it cannot
-/// change its own environment; the shell's would otherwise decide the answer.
-fn in_child(test: &str, client: Option<&Path>, body: fn()) {
+/// The stand-in's own variables, which a launch passes on to it.
+const FAKE_GAME_ENV: [&str; 3] = [
+    "FAKE_GAME_EXIT",
+    "FAKE_GAME_IGNORE_TERM",
+    "FAKE_GAME_SILENT",
+];
+
+/// Runs `body` in a copy of this test binary whose environment has no launch overrides and no stand-in variables,
+/// except `client` as `BMAC_GAME_CLIENT` when given and the variables in `env`. A check reads both overrides, a
+/// started stand-in reads its own, and this binary forbids `unsafe`, so it cannot change its own environment; the
+/// shell's would otherwise decide the answer.
+fn in_child(test: &str, client: Option<&Path>, env: &[(&str, &str)], body: fn()) {
     if std::env::var_os(CHILD_ENV).is_some_and(|name| name == *test) {
         return body();
     }
@@ -146,6 +160,10 @@ fn in_child(test: &str, client: Option<&Path>, body: fn()) {
         .env_remove(launch::GAME_CLIENT_ENV)
         .env_remove(launch::LAUNCH_HASHES_ENV)
         .stdin(Stdio::null());
+    for name in FAKE_GAME_ENV {
+        command.env_remove(name);
+    }
+    command.envs(env.iter().copied());
     if let Some(client) = client {
         command.env(launch::GAME_CLIENT_ENV, client);
     }
@@ -186,7 +204,7 @@ fn shown(result: Result<GameState, ErrorKind>) -> Value {
 
 #[test]
 fn a_profile_with_no_version_is_no_version() {
-    in_child("a_profile_with_no_version_is_no_version", None, || {
+    in_child("a_profile_with_no_version_is_no_version", None, &[], || {
         let root = scratch("no-version");
         let data = data_folder(&root);
         assert_eq!(
@@ -201,6 +219,7 @@ fn a_profile_whose_version_is_gone_is_not_installed() {
     in_child(
         "a_profile_whose_version_is_gone_is_not_installed",
         None,
+        &[],
         || {
             let root = scratch("not-installed");
             let data = data_folder(&root);
@@ -215,16 +234,21 @@ fn a_profile_whose_version_is_gone_is_not_installed() {
 
 #[test]
 fn a_version_bmac_cannot_start_is_no_recipe() {
-    in_child("a_version_bmac_cannot_start_is_no_recipe", None, || {
-        let root = scratch("no-recipe");
-        let data = root.join("data");
-        install(&data, "1.21.72.01");
-        profiles::list(&data).unwrap();
-        assert_eq!(
-            check(&data, &engine(&root), "p1"),
-            json!({"state": "no_recipe"})
-        );
-    });
+    in_child(
+        "a_version_bmac_cannot_start_is_no_recipe",
+        None,
+        &[],
+        || {
+            let root = scratch("no-recipe");
+            let data = root.join("data");
+            install(&data, "1.21.72.01");
+            profiles::list(&data).unwrap();
+            assert_eq!(
+                check(&data, &engine(&root), "p1"),
+                json!({"state": "no_recipe"})
+            );
+        },
+    );
 }
 
 #[test]
@@ -232,6 +256,7 @@ fn an_engine_not_built_or_not_as_expected_is_engine_missing() {
     in_child(
         "an_engine_not_built_or_not_as_expected_is_engine_missing",
         None,
+        &[],
         || {
             let root = scratch("engine-missing");
             let data = data_folder(&root);
@@ -262,7 +287,7 @@ fn an_engine_not_built_or_not_as_expected_is_engine_missing() {
 
 #[test]
 fn no_launch_files_is_files_missing() {
-    in_child("no_launch_files_is_files_missing", None, || {
+    in_child("no_launch_files_is_files_missing", None, &[], || {
         let root = scratch("files-missing");
         let data = data_folder(&root);
         assert_eq!(
@@ -277,6 +302,7 @@ fn launch_files_of_another_build_are_files_wrong() {
     in_child(
         "launch_files_of_another_build_are_files_wrong",
         None,
+        &[],
         || {
             let root = scratch("files-wrong");
             let data = data_folder(&root);
@@ -291,7 +317,7 @@ fn launch_files_of_another_build_are_files_wrong() {
 
 #[test]
 fn an_unknown_profile_is_an_error() {
-    in_child("an_unknown_profile_is_an_error", None, || {
+    in_child("an_unknown_profile_is_an_error", None, &[], || {
         let root = scratch("unknown-profile");
         let data = data_folder(&root);
         assert_eq!(
@@ -313,7 +339,7 @@ fn an_unknown_profile_is_an_error() {
 
 #[test]
 fn an_unreadable_data_folder_is_disk() {
-    in_child("an_unreadable_data_folder_is_disk", None, || {
+    in_child("an_unreadable_data_folder_is_disk", None, &[], || {
         let root = scratch("disk");
         let data = data_folder(&root);
         let engine = engine(&root);
@@ -333,11 +359,11 @@ fn an_unreadable_data_folder_is_disk() {
     });
 }
 
-#[test]
-fn every_refusal_is_a_fixed_state_or_kind_without_its_paths() {
+/// Every launch error, with the check's answer for it: a state, or `{"error": kind}`.
+fn refusals() -> Vec<(LaunchError, Value)> {
     let path = || PathBuf::from("/private/tmp/bmac-data/launch-files/mvk-angle/libEGL.dylib");
     let io = || io::Error::other("/private/tmp/bmac-data/game-running.json: denied");
-    let cases = [
+    vec![
         (LaunchError::RelativeCoreCache, json!({"error": "internal"})),
         (
             LaunchError::RelativeGameClient,
@@ -485,10 +511,23 @@ fn every_refusal_is_a_fixed_state_or_kind_without_its_paths() {
             },
             json!({"error": "disk"}),
         ),
-    ];
-    for (error, expected) in cases {
+    ]
+}
+
+#[test]
+fn every_refusal_is_a_fixed_state_or_kind_without_its_paths() {
+    for (error, expected) in refusals() {
         let reason = error.to_string();
         assert_eq!(shown(refusal(error)), expected, "{reason}");
+    }
+}
+
+#[test]
+fn a_launch_that_cannot_start_fails_with_the_checks_state_as_its_kind() {
+    for (error, expected) in refusals() {
+        let reason = error.to_string();
+        let kind = expected.get("state").unwrap_or(&expected["error"]);
+        assert_eq!(json!(launch_error(error)), *kind, "{reason}");
     }
 }
 
@@ -500,7 +539,7 @@ fn ready_then_playing_while_a_stand_in_runs() {
     if std::env::var_os(CHILD_ENV).is_some_and(|test| test == name) {
         return ready_then_playing();
     }
-    in_child(name, Some(fake_game()), ready_then_playing);
+    in_child(name, Some(fake_game()), &[], ready_then_playing);
 }
 
 /// Stops the game when the test ends, passed or failed, so a failed assertion leaves no stand-in running.
@@ -573,4 +612,413 @@ fn fake_game() -> &'static Path {
             .and_then(|message| message["executable"].as_str().map(PathBuf::from))
             .expect("cargo named no fake_game executable")
     })
+}
+
+/// Each event a launch's channel received, with the time it arrived.
+type Received = Vec<(Instant, GameEvent)>;
+
+/// What a launch's channel received, and a signal for each new event.
+#[derive(Clone, Default)]
+struct Events(Arc<(Mutex<Received>, Condvar)>);
+
+impl Events {
+    fn emit(&self) -> impl Fn(GameEvent) + Send + Sync + 'static {
+        let events = self.clone();
+        move |event| {
+            let (list, changed) = &*events.0;
+            list.lock().unwrap().push((Instant::now(), event));
+            changed.notify_all();
+        }
+    }
+
+    fn now(&self) -> Vec<GameEvent> {
+        let list = self.0.0.lock().unwrap();
+        list.iter().map(|(_, event)| event.clone()).collect()
+    }
+
+    /// The events with their times, once `done` holds for them, or a failed test after `within`.
+    fn wait(
+        &self,
+        within: Duration,
+        done: impl Fn(&[GameEvent]) -> bool,
+    ) -> Vec<(Instant, GameEvent)> {
+        let (list, changed) = &*self.0;
+        let (list, timeout) = changed
+            .wait_timeout_while(list.lock().unwrap(), within, |list| {
+                let events: Vec<GameEvent> = list.iter().map(|(_, event)| event.clone()).collect();
+                !done(&events)
+            })
+            .unwrap();
+        assert!(
+            !timeout.timed_out(),
+            "waited {within:?} for events, got {list:?}"
+        );
+        list.clone()
+    }
+
+    fn exited(&self, within: Duration) -> Received {
+        self.wait(within, |events| {
+            events
+                .iter()
+                .any(|event| matches!(event, GameEvent::Exited { .. }))
+        })
+    }
+}
+
+fn lines(events: &[GameEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            GameEvent::Log { lines } => Some(lines.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// `profile`'s launch as the UI asks for it, from a child started by [`in_child`].
+fn launch_game(
+    data: &Path,
+    engine: &Path,
+    profile: &str,
+    events: &Events,
+) -> Result<(), ErrorKind> {
+    assert!(
+        std::env::var_os(CHILD_ENV).is_some(),
+        "a launch runs only in a child started by in_child"
+    );
+    tauri::async_runtime::block_on(game_launch_from(
+        data.to_path_buf(),
+        engine.to_path_buf(),
+        profile.to_owned(),
+        events.emit(),
+    ))
+}
+
+fn stop_game(data: &Path) -> Result<bool, ErrorKind> {
+    tauri::async_runtime::block_on(game_stop_from(data.to_path_buf()))
+}
+
+/// A data folder whose `p1` is ready to start the stand-in, with no engine.
+fn stand_in_folder(test: &str) -> (Scratch, PathBuf, PathBuf) {
+    let root = scratch(test);
+    let data = data_folder(&root);
+    let engine = root.join("no-engine");
+    (root, data, engine)
+}
+
+/// Stops whatever game runs on a data folder when the test ends, passed or failed, so a failed assertion leaves
+/// no stand-in running. Declare it after the scratch folder, so it drops first.
+struct StopsAtEnd(PathBuf);
+
+impl Drop for StopsAtEnd {
+    fn drop(&mut self) {
+        let _ = launch::stop_running(&self.0);
+    }
+}
+
+fn log_events(events: &[GameEvent]) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(event, GameEvent::Log { .. }))
+        .count()
+}
+
+/// [`in_child`] with the stand-in as the game client. The child returns before `fake_game()`, so only the parent
+/// runs cargo.
+#[cfg(debug_assertions)]
+fn with_stand_in(test: &str, env: &[(&str, &str)], body: fn()) {
+    if std::env::var_os(CHILD_ENV).is_some_and(|name| name == *test) {
+        return body();
+    }
+    in_child(test, Some(fake_game()), env, body);
+}
+
+const LOADED: &str = "Loaded Minecraft library";
+const GL: &str = "[GL] Version: OpenGL ES 3.1 (stand-in)";
+
+/// Long enough for a debug build of the stand-in to start and print, on a loaded machine.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+#[test]
+fn a_launch_that_is_not_ready_fails_with_its_kind_and_sends_no_event() {
+    in_child(
+        "a_launch_that_is_not_ready_fails_with_its_kind_and_sends_no_event",
+        None,
+        &[],
+        || {
+            let root = scratch("launch-refused");
+            let data = data_folder(&root);
+            let engine = engine(&root);
+            let events = Events::default();
+            assert_eq!(
+                launch_game(&data, &engine, "p2", &events),
+                Err(ErrorKind::NoVersion)
+            );
+            assert_eq!(
+                launch_game(&data, &engine, "p1", &events),
+                Err(ErrorKind::FilesMissing)
+            );
+            assert_eq!(
+                launch_game(&data, &engine, "p9", &events),
+                Err(ErrorKind::UnknownProfile)
+            );
+            assert_eq!(events.now(), []);
+            assert!(launch::running(&data).unwrap().is_none());
+        },
+    );
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_launch_sends_started_then_batched_lines_then_one_exit() {
+    with_stand_in(
+        "a_launch_sends_started_then_batched_lines_then_one_exit",
+        &[],
+        || {
+            let (_root, data, engine) = stand_in_folder("launch-order");
+            profiles::set_version(&data, "p2", VERSION).unwrap();
+            let events = Events::default();
+            let launched = launch_game(&data, &engine, "p1", &events);
+            let _stops = StopsAtEnd(data.clone());
+            assert_eq!(launched, Ok(()));
+            assert_eq!(events.now().first(), Some(&GameEvent::Started));
+
+            let second = Events::default();
+            assert_eq!(
+                launch_game(&data, &engine, "p2", &second),
+                Err(ErrorKind::Playing)
+            );
+            assert_eq!(second.now(), []);
+
+            // The stand-in prints two lines at once, then one a second, so ticks come in batches of their own.
+            events.wait(PATIENCE, |events| log_events(events) >= 3);
+            assert_eq!(stop_game(&data), Ok(true));
+            let received = events.exited(PATIENCE);
+            thread::sleep(LOG_INTERVAL * 3);
+            assert_eq!(events.now().len(), received.len(), "an event after exited");
+
+            let (times, received): (Vec<Instant>, Vec<GameEvent>) = received.into_iter().unzip();
+            assert_eq!(received.first(), Some(&GameEvent::Started));
+            assert_eq!(
+                received.last(),
+                Some(&GameEvent::Exited {
+                    outcome: GameOutcome::Stopped
+                })
+            );
+            let middle = &received[1..received.len() - 1];
+            assert!(middle.len() >= 3, "{received:?}");
+            for event in middle {
+                assert!(
+                    matches!(event, GameEvent::Log { lines } if !lines.is_empty()),
+                    "{received:?}"
+                );
+            }
+            let logs = &times[1..times.len() - 1];
+            for pair in logs.windows(2) {
+                assert!(pair[1] - pair[0] >= LOG_INTERVAL, "{:?}", pair[1] - pair[0]);
+            }
+            let lines = lines(&received);
+            assert_eq!(lines[..3], [LOADED, GL, "tick 1"]);
+
+            assert!(launch::running(&data).unwrap().is_none());
+            assert_eq!(stop_game(&data), Ok(false));
+        },
+    );
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn an_exit_with_51_is_incompatible() {
+    with_stand_in(
+        "an_exit_with_51_is_incompatible",
+        &[("FAKE_GAME_EXIT", "51")],
+        || {
+            let (_root, data, engine) = stand_in_folder("incompatible");
+            let events = Events::default();
+            let launched = launch_game(&data, &engine, "p1", &events);
+            let _stops = StopsAtEnd(data.clone());
+            assert_eq!(launched, Ok(()));
+            let received: Vec<GameEvent> = events
+                .exited(PATIENCE)
+                .into_iter()
+                .map(|(_, event)| event)
+                .collect();
+            assert_eq!(lines(&received), [LOADED, GL]);
+            assert_eq!(
+                received.last(),
+                Some(&GameEvent::Exited {
+                    outcome: GameOutcome::Incompatible
+                })
+            );
+            assert!(launch::running(&data).unwrap().is_none());
+        },
+    );
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn an_exit_with_another_code_is_crashed() {
+    with_stand_in(
+        "an_exit_with_another_code_is_crashed",
+        &[("FAKE_GAME_EXIT", "3"), ("FAKE_GAME_SILENT", "1")],
+        || {
+            let (_root, data, engine) = stand_in_folder("crashed");
+            let events = Events::default();
+            let launched = launch_game(&data, &engine, "p1", &events);
+            let _stops = StopsAtEnd(data.clone());
+            assert_eq!(launched, Ok(()));
+            let received: Vec<GameEvent> = events
+                .exited(PATIENCE)
+                .into_iter()
+                .map(|(_, event)| event)
+                .collect();
+            assert_eq!(
+                received,
+                [
+                    GameEvent::Started,
+                    GameEvent::Exited {
+                        outcome: GameOutcome::Crashed
+                    }
+                ]
+            );
+        },
+    );
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn stop_resolves_once_a_game_that_ignores_it_is_killed() {
+    with_stand_in(
+        "stop_resolves_once_a_game_that_ignores_it_is_killed",
+        &[("FAKE_GAME_IGNORE_TERM", "1")],
+        || {
+            let (_root, data, engine) = stand_in_folder("stop-ignored");
+            let events = Events::default();
+            let launched = launch_game(&data, &engine, "p1", &events);
+            let _stops = StopsAtEnd(data.clone());
+            assert_eq!(launched, Ok(()));
+            events.wait(PATIENCE, |events| lines(events).len() >= 2);
+
+            let asked = Instant::now();
+            assert_eq!(stop_game(&data), Ok(true));
+            assert!(
+                asked.elapsed() >= launch::STOP_GRACE,
+                "{:?}",
+                asked.elapsed()
+            );
+            assert!(launch::running(&data).unwrap().is_none());
+
+            let (_, last) = events.exited(PATIENCE).pop().unwrap();
+            assert_eq!(
+                last,
+                GameEvent::Exited {
+                    outcome: GameOutcome::Stopped
+                }
+            );
+        },
+    );
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn stop_reaches_a_game_another_launch_started() {
+    with_stand_in("stop_reaches_a_game_another_launch_started", &[], || {
+        let (_root, data, engine) = stand_in_folder("stop-other");
+        let started = launch::check(&data, &engine, "p1").unwrap();
+        launch::prepare(&started).unwrap();
+        let log = launch::open_log(&started).unwrap();
+        let playing = launch::claim(&data).unwrap().start(&started, &log);
+        let _stops = StopsAtEnd(data.clone());
+        let playing = playing.unwrap();
+        // `bmac launch` waits on its game this way, and stops it when another bmac process asks.
+        let waiting = thread::spawn(move || playing.wait(&AtomicBool::new(false)));
+
+        assert_eq!(stop_game(&data), Ok(true));
+        assert_eq!(waiting.join().unwrap().unwrap(), launch::Outcome::Stopped);
+        assert!(launch::running(&data).unwrap().is_none());
+    });
+}
+
+#[test]
+fn stop_with_no_game_is_false_and_an_unreadable_record_is_disk() {
+    let root = scratch("stop-none");
+    let data = data_folder(&root);
+    assert_eq!(stop_game(&data), Ok(false));
+    fs::write(data.join(launch::RUNNING_FILE), b"not a record").unwrap();
+    assert_eq!(stop_game(&data), Err(ErrorKind::Disk));
+}
+
+/// Sends `count` lines on a channel, `pause` after the first and `apart` after each other, then closes it.
+fn feed(count: usize, pause: Duration, apart: Duration) -> mpsc::Receiver<String> {
+    let (sender, received) = mpsc::channel();
+    thread::spawn(move || {
+        for line in 0..count {
+            sender.send(format!("line {line}")).unwrap();
+            thread::sleep(if line == 0 { pause } else { apart });
+        }
+    });
+    received
+}
+
+#[test]
+fn lines_go_out_in_order_at_most_one_batch_per_interval() {
+    let mut batches: Vec<(Instant, Vec<String>)> = Vec::new();
+    let lines = feed(60, Duration::from_millis(300), Duration::from_millis(5));
+    batch(lines, LOG_INTERVAL, |lines| {
+        batches.push((Instant::now(), lines));
+    });
+
+    let sent: Vec<String> = batches
+        .iter()
+        .flat_map(|(_, lines)| lines.clone())
+        .collect();
+    let expected: Vec<String> = (0..60).map(|line| format!("line {line}")).collect();
+    assert_eq!(sent, expected);
+    // With no batch before it, the first line goes out alone, before the pause ends.
+    assert_eq!(batches[0].1, ["line 0"]);
+    assert!(batches.len() >= 2, "{} batches", batches.len());
+    for pair in batches.windows(2) {
+        assert!(!pair[1].1.is_empty());
+        assert!(
+            pair[1].0 - pair[0].0 >= LOG_INTERVAL,
+            "{:?}",
+            pair[1].0 - pair[0].0
+        );
+    }
+}
+
+#[test]
+fn no_lines_send_no_batch() {
+    let mut batches = 0;
+    batch(
+        feed(0, Duration::ZERO, Duration::ZERO),
+        LOG_INTERVAL,
+        |_| batches += 1,
+    );
+    assert_eq!(batches, 0);
+}
+
+#[test]
+fn events_are_tagged_json_for_the_ui() {
+    let shown = |event| serde_json::to_value(event).unwrap();
+    assert_eq!(shown(GameEvent::Started), json!({"event": "started"}));
+    assert_eq!(
+        shown(GameEvent::Log {
+            lines: vec![LOADED.to_owned(), GL.to_owned()]
+        }),
+        json!({"event": "log", "lines": [LOADED, GL]})
+    );
+    let outcomes = [
+        (GameOutcome::Quit, "quit"),
+        (GameOutcome::Stopped, "stopped"),
+        (GameOutcome::Incompatible, "incompatible"),
+        (GameOutcome::Crashed, "crashed"),
+    ];
+    for (outcome, name) in outcomes {
+        assert_eq!(
+            shown(GameEvent::Exited { outcome }),
+            json!({"event": "exited", "outcome": name})
+        );
+    }
 }
