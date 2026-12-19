@@ -1,5 +1,14 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -11,6 +20,30 @@ const screenshots = path.join(root, "e2e/screenshots");
 const logs = path.join(root, "e2e/logs");
 // Built by `pnpm run build-app`, next to the app.
 const mockBinary = path.join(root, "target/debug/examples/mock_google");
+// The stand-in game client (T-061), built below.
+const fakeGame = path.join(root, "target/debug/examples/fake_game");
+
+// The app's environment is fixed for the whole run, and fake_game reads `FAKE_GAME_EXIT` from it. So the app's
+// `BMAC_GAME_CLIENT` is a link the play spec points at fake_game itself or at this program, which starts fake_game
+// with `FAKE_GAME_EXIT=1`. It must be compiled: a launch refuses a `#!` script.
+const crashingGame = `use std::os::unix::process::CommandExt;
+
+fn main() {
+    let mut args = std::env::args_os();
+    let mut game = std::process::Command::new(env!("FAKE_GAME"));
+    if let Some(name) = args.next() {
+        game.arg0(name);
+    }
+    let error = game.args(args).env("FAKE_GAME_EXIT", "1").exec();
+    eprintln!("crashing_game: could not start fake_game: {error}");
+    std::process::exit(2);
+}
+`;
+
+function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
+  const done = spawnSync(command, args, { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] });
+  if (done.status !== 0) throw new Error(`${command} ${args.join(" ")} failed with ${done.status ?? done.signal}`);
+}
 
 let mock: ChildProcess | undefined;
 // Each worker loads this file again with the launcher's environment, so only the launcher starts the mock and makes
@@ -24,6 +57,18 @@ if (!process.env.BMAC_E2E_MOCK_URL) {
     process.env.BMAC_E2E_KEYCHAIN_BEFORE = UNREADABLE;
   }
   process.env.BMAC_E2E_DATA_DIR = realpathSync(mkdtempSync(path.join(os.tmpdir(), "bmac-e2e-")));
+  run("cargo", ["build", "-p", "launcher-core", "--example", "fake_game"]);
+  const clients = realpathSync(mkdtempSync(path.join(os.tmpdir(), "bmac-e2e-client-")));
+  writeFileSync(path.join(clients, "crashing_game.rs"), crashingGame);
+  run(
+    "rustc",
+    ["--edition", "2021", "-o", path.join(clients, "crashing_game"), path.join(clients, "crashing_game.rs")],
+    { ...process.env, FAKE_GAME: fakeGame },
+  );
+  symlinkSync(fakeGame, path.join(clients, "game"));
+  process.env.BMAC_E2E_FAKE_GAME = fakeGame;
+  process.env.BMAC_E2E_CRASHING_GAME = path.join(clients, "crashing_game");
+  process.env.BMAC_E2E_GAME_CLIENT = path.join(clients, "game");
   const child = spawn(mockBinary, [], { stdio: ["pipe", "pipe", "pipe"] });
   mock = child;
   mkdirSync(logs, { recursive: true });
@@ -45,7 +90,10 @@ if (!process.env.BMAC_E2E_MOCK_URL) {
 }
 const mockUrl = process.env.BMAC_E2E_MOCK_URL;
 const dataDir = process.env.BMAC_E2E_DATA_DIR;
-if (!mockUrl || !dataDir) throw new Error("the mock's URL or the data folder is unknown");
+const gameClient = process.env.BMAC_E2E_GAME_CLIENT;
+if (!mockUrl || !dataDir || !gameClient) {
+  throw new Error("the mock's URL, the data folder or the game client is unknown");
+}
 
 export const config: WebdriverIO.Config = {
   runner: "local",
@@ -69,6 +117,8 @@ export const config: WebdriverIO.Config = {
           BMAC_VERSIONDB_URL: `${mockUrl}/versiondb`,
           BMAC_GOOGLE_BASE_URL: mockUrl,
           BMAC_GOOGLE_SIGNIN_URL: `${mockUrl}/signin`,
+          // Play starts the stand-in client in place of the engine (debug builds only).
+          BMAC_GAME_CLIENT: gameClient,
           // Only for the app, never this process: ureq then sends a request for any other host to the mock as a
           // CONNECT, which the mock refuses and records, and the spec fails on it.
           ALL_PROXY: mockUrl.replace("//localhost:", "//127.0.0.1:"),
@@ -84,7 +134,10 @@ export const config: WebdriverIO.Config = {
   mochaOpts: { ui: "bdd", timeout: 60_000 },
   onComplete: () => {
     mock?.stdin?.end();
-    if (mock) rmSync(dataDir, { recursive: true, force: true });
+    if (mock) {
+      rmSync(dataDir, { recursive: true, force: true });
+      rmSync(path.dirname(gameClient), { recursive: true, force: true });
+    }
   },
   // WebDriver screenshots need no macOS Screen Recording permission, unlike `screencapture`.
   // Failures are always captured; BMAC_SCREENSHOTS=1 captures every test, for UI evidence.
