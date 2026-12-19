@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
 Last merged: T-053 (bbbefcc): the engine builds only from Riftal-Games repositories; sign-in and worlds work on it
-In progress: none. Next: M1 Play button (bmac launches the game itself), the token-location spike (ADR-003 decision 3). M3b paused at T-040.
+In progress: M1 planned (S-15, T-055 to T-068); T-065 waits on T-040. Token-location spike after. M3b paused at T-040.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -13,6 +13,21 @@ Waiting on Nasir (S-1):
 ## Task list
 | id | title | area | status |
 |---|---|---|---|
+| S-15 | Lay out how the files 1.26.71.1 needs beyond the engine reach a player's Mac (ADR-015) | docs | todo |
+| T-055 | Start a profile's game from the CLI with bmac launch | backend | todo |
+| T-056 | Stop a game bmac started | backend | todo |
+| T-057 | Capture each game's output in a log file bmac follows | backend | todo |
+| T-058 | One running game at a time; `bmac stop` | backend | todo |
+| T-059 | Report whether a profile's game can start | backend | todo |
+| T-060 | List 1.26.71.1 among the versions that run | backend | todo |
+| T-061 | Stand-in game client for tests (debug builds) | backend | todo |
+| T-062 | Tauri command: launch check | backend | todo |
+| T-063 | Tauri commands: start and stop the game | backend | todo |
+| T-064 | Typed UI wrappers for the game commands | ui | todo |
+| T-065 | Play starts the profile's game, Stop while it runs | ui | todo |
+| T-066 | Running game's log behind Details | ui | todo |
+| T-067 | Smoke launch in the full gate | infra | todo |
+| T-068 | Play, log and Stop end to end with the stand-in client | infra | todo |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |

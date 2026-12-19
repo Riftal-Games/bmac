@@ -1,0 +1,38 @@
+---
+id: T-068
+title: Drive Play, the log and Stop end to end with the stand-in client
+milestone: M1
+area: infra
+status: todo
+depends_on: [T-066]
+e2e: true
+paths:
+  - e2e/specs/**
+  - e2e/wdio.conf.ts
+---
+
+## Goal
+One E2E spec presses Play on a profile, sees the stand-in game's log behind Details, presses Stop, and sees Play
+again, all in the real app.
+
+## Acceptance
+- [ ] wdio.conf.ts builds `examples/fake_game` (T-061) and passes `BMAC_GAME_CLIENT` to the app.
+      `e2e/specs/play.e2e.ts` runs while the mock account is signed in and the newest mock version is installed
+      (after google-download.e2e.ts, or it signs in and downloads itself).
+- [ ] Play becomes Stop. Expanding Details shows `Loaded Minecraft library`. Stop brings Play back. Then no
+      `fake_game` process is left (`pgrep`), and `game-running.json` is gone from the data folder.
+- [ ] With `FAKE_GAME_EXIT=1` for a second launch, the header shows "The game closed unexpectedly", and its Details
+      action shows the log.
+- [ ] The spec checks that no request went to another host, as google-download does. `BMAC_WDIO_PORT=4495
+      scripts/gate.sh full` passes. With `BMAC_SCREENSHOTS=1`, screenshots of Play, Stop with Details open and the
+      crash line are saved under e2e/screenshots (not committed).
+
+## Out of scope
+- The real game (T-067's smoke launch covers it).
+
+## Context
+- wdio starts the app again for each spec file, against one data folder and one mock. T-048's library spec signs
+  out at its end, so order the specs, or sign in within this one.
+- Radix opens menus and tooltips on pointer events. Use the keyboard where a click does not open them (T-048).
+
+## Log
