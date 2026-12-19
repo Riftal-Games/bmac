@@ -3,7 +3,7 @@ id: T-073
 title: List only versions bmac can launch
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-060]
 e2e: true
 paths:

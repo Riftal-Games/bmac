@@ -3,7 +3,7 @@ id: T-060
 title: List 1.26.71.1 among the versions that run on this Mac
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-059]
 e2e: false
 paths:
@@ -37,3 +37,9 @@ group then offers 1.26.71.1.
 ## Log
 - 2026-12-19 Nasir: versions without a launch recipe (1.19.70 to 1.21.73) are hidden from the version list, not
   shown greyed. Only versions that can play are listed.
+
+## Result
+Merged d9ff5aa (2026-12-19), full gate PASS (second run; the first failed on T-058's lock-wait test, unrelated;
+T-061 fixes it). `runs_on_this_mac` is true for any version with a launch recipe (exact name) as well as the old
+range; `bmac versions remote` lists 1.26.71.1. Hiding the old range is T-073, which also takes the stale doc
+comments in versiondb/mod.rs:79 and the CLI help at main.rs:154.
