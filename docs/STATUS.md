@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-074: one launch sequence (launch::begin) for the CLI and the app
-In progress: T-075 (claim test flake; blocks merges), T-065 (Play and Stop; reviewed, waits on T-075). M1 then runs T-066 and T-068.
+Last merged: T-065: Play starts the game, Stop while it runs; T-075 claim test flake
+In progress: T-066 (game log behind Details). M1 then runs T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -24,14 +24,14 @@ Waiting on Nasir (S-1):
 | T-062 | Tauri command: launch check | backend | done |
 | T-063 | Tauri commands: start and stop the game | backend | done |
 | T-064 | Typed UI wrappers for the game commands | ui | done |
-| T-065 | Play starts the profile's game, Stop while it runs | ui | in_progress |
-| T-066 | Running game's log behind Details | ui | todo |
+| T-065 | Play starts the profile's game, Stop while it runs | ui | done |
+| T-066 | Running game's log behind Details | ui | in_progress |
 | T-067 | Smoke launch in the full gate | infra | done |
 | T-071 | Make the game quit cleanly when bmac stops it | core | done |
 | T-072 | Make Cmd+Q and the window's close button save the game | core | done |
 | T-073 | List only versions bmac can launch | backend | done |
 | T-074 | One launch sequence shared by the CLI and the app | backend | done |
-| T-075 | Stop the claim-release tests flaking | backend | in_progress |
+| T-075 | Stop the claim-release tests flaking | backend | done |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | todo |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |

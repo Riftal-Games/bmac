@@ -3,7 +3,7 @@ id: T-075
 title: Stop the claim-release tests flaking under parallel tests
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-074]
 e2e: false
 paths:
@@ -30,3 +30,8 @@ exec closes it. `claim_at_once` panics on the first "must wait".
 
 - 2026-12-19 Also failed: `claiming_at_once_fails_instead_of_waiting_while_the_claim_is_held` (after `drop(held)`,
   the release-mode run). Same cause.
+
+## Result
+Merged (2026-12-19), full gate PASS. `claim_at_once` retries up to 50 times, 20 ms apart, unwinding out of
+`claim_waiting` before it blocks, then panics "the claim is still held". New test: a claim released 100 ms later is
+taken. 20 debug runs and 1 release run of `launch::` passed.

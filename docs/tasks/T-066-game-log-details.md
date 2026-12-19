@@ -3,7 +3,7 @@ id: T-066
 title: Show the running game's log behind Details
 milestone: M1
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-065]
 e2e: false
 paths:

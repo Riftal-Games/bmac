@@ -3,7 +3,7 @@ id: T-065
 title: Make Play start the profile's game, with Stop while it runs
 milestone: M1
 area: ui
-status: in_progress
+status: done
 depends_on: [T-040, T-064, T-071]
 e2e: false
 paths:
@@ -44,3 +44,13 @@ main action is Stop. When the game ends, it returns to Play.
   the game.
 
 ## Log
+
+## Result
+Merged (2026-12-19), full gate PASS. Play starts the profile's game when T-040 allows it and `gameCheck` is ready;
+otherwise greyed with the reason (no_recipe "This version can't be played yet"; engine/files "Playing isn't available
+yet"; another profile "Minecraft is already running"; Play is aria-busy during the first check). While it runs the
+action is Stop, then "Stopping" (busy) until `gameStop` resolves. Sidebar "<version> · Playing" with a dot. Crash and
+incompatible lines; quit/stopped show nothing. The session lives in Library.tsx; a `playing` answer on mount restores
+Stop and polls `gameCheck` every 2 s (skipping a tick while one is in flight). Extra strings in profileText.ts:
+"Couldn't start the game. Try again.", "This profile no longer exists. Choose another profile.", "Couldn't stop the
+game. Try again." Not yet run in the real app (T-068).
