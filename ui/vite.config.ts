@@ -40,5 +40,8 @@ export default defineConfig(({ mode }) => ({
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     css: false,
+    // Above the 5 s that src/test/setup.ts gives Testing Library's waits, so a wait that runs out reports what it
+    // was waiting for instead of the test's own timeout firing first.
+    testTimeout: 15_000,
   },
 }));
