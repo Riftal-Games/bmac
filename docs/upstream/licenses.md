@@ -35,6 +35,24 @@ Obligation shorthand:
 Built from U or B with the client only (`BUILD_UI=OFF`, as in MB `m1.yml` and B `scripts/build-macos-client.sh`).
 Only submodules the U `CMakeLists.txt` adds on macOS are listed (`eglut`, `linux-gamepad`, `mcpelauncher-linux-bin` are Linux-only).
 
+### Where the engine's parts live since T-053
+
+Recorded 2026-12-19. The tables below are the S-5 research against the upstream repositories and still describe
+what each part's own files say. What changed is where bmac-core takes them from: every submodule is a
+Riftal-Games repository (core-build.md, "Engine repositories").
+
+| Group | Repositories | How they are held | Open note for ADR-005 |
+|---|---|---|---|
+| Licence file present | 20 standalone copies with full history, among them the linker, libjnivm, game-window, SDL and Dear ImGui | README names upstream and the licence its file states (MIT, Unlicense or Zlib) | None beyond the notices listed below |
+| AOSP parts of the linker | android_core, android_bionic (standalone copies) | android_core: Apache-2.0 by `NOTICE` and `MODULE_LICENSE_APACHE2`. android_bionic: no licence file at the root | bionic states its licences per directory (`libc/NOTICE`, `libc/MODULE_LICENSE_BSD` and others); a shipped build needs the notices of the directories it compiles, not one file |
+| No licence file | mcpelauncher-client, mcpelauncher-core, mcpelauncher-common, libc-shim, minecraft-imported-symbols, mcpelauncher-errorwindow, mcpelauncher-webview, android-support-headers, osx-elf-header | GitHub forks, not standalone copies, so that they stay inside what GitHub's terms allow; each README says upstream states no licence and claims none | ADR-005 question 4 is unchanged: there is still no grant in these repositories. bmac's own commits sit on the `bmac` branch of client, core and libc-shim |
+| Prebuilt libraries | mcpelauncher-mac-bin (new repository, one commit, no upstream history) | The tree of upstream `24794e34` without `lib/native/*/libfmod.dylib` | The remaining `.so` files have no pinned source and upstream has no licence file; the table of files, hashes and stated origins is in core-build.md, "mcpelauncher-mac-bin" |
+| Not taken | mcpelauncher-linux-bin | Submodule dropped | Its history holds FMOD binaries |
+
+FMOD is no longer in anything bmac-core checks out: the client logs that the host library is missing and uses
+the game's own Android FMOD. Whether to ship FMOD at all stays ADR-005 question 5. 1.26.71.1 loaded a
+world that way (T-053). Sound itself was not checked.
+
 | Part | License | Source (repo @ pinned commit) | Obligation |
 |---|---|---|---|
 | mcpelauncher-manifest (top level, build glue) | GPL-3.0 | U `LICENSE`; B `LICENSE` (identical header) | notice; source offer for the whole bmac-core binary |
@@ -68,6 +86,7 @@ Only submodules the U `CMakeLists.txt` adds on macOS are listed (`eglut`, `linux
 ### mcpelauncher-mac-bin: prebuilt libraries the core installs to `share/mcpelauncher/lib`
 
 U `CMakeLists.txt` line 162 installs the whole `mcpelauncher-mac-bin/lib` directory. Repo: minecraft-linux/mcpelauncher-mac-bin @ `24794e34`.
+Since T-053 bmac-core takes Riftal-Games/mcpelauncher-mac-bin instead, which leaves out the `libfmod.dylib` row below; the other rows are the same files.
 **The repo has no LICENSE file at all**; root holds only `README.md` and `lib/`.
 
 | File | License | Source | Obligation |

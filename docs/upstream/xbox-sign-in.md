@@ -109,13 +109,16 @@ game (XAL in libminecraftpe.so)
 | Output check | Must start with the prefix and use only `A-Za-z0-9-_.~!*'();:@&=+$,/?%#[]` and space. Otherwise the client searches stdout for the prefix, cuts the URL out of it, returns that and shows a warning; with no prefix it is an error | [cli] `src/xal_webview_qt.cpp:93-105` |
 | Failure | Non-zero exit: the client raises an error containing the child's stdout and stderr, shows it in the error window, and returns `""` to the game | [cli] `src/xal_webview_qt.cpp:77-79,107-110` |
 | Empty success | Exit 0 with empty stdout: the output check is skipped because it requires a non-empty result, so the client returns `""` to the game and shows no error window | [cli] `src/xal_webview_qt.cpp:92,96,106` |
-| Read limit | stdout is read with one `read()` of at most 1024 bytes, then stderr with one `read()` of at most 1024 bytes. Anything after the first chunk is ignored | [cli] `src/xal_webview_qt.cpp:26,61-67` |
+| Read limit (upstream) | stdout is read with one `read()` of at most 1024 bytes, then stderr with one `read()` of at most 1024 bytes. Anything after the first chunk is ignored | [cli] `src/xal_webview_qt.cpp:26,61-67` |
+| Read limit (bmac-core) | None. stdout and stderr are read together with `poll` until the helper closes both, 4096 bytes at a time | Riftal-Games/mcpelauncher-client `bmac` @ `a9ffdf2`, `src/xal_webview_qt.cpp` (patches.md) |
+| Failure (bmac-core) | A non-zero exit, a helper killed by a signal, or a failed `poll` or `waitpid` raises an error with the exit status or signal and the helper's stderr. stdout is never quoted, because it carries the sign-in result | Riftal-Games/mcpelauncher-client `bmac` @ `17d59f7`, `src/xal_webview_qt.cpp` |
 | stdin | A pipe whose write end the parent closes at once; the child gets EOF | [cli] `src/xal_webview_qt.cpp:44,55-56` |
 | CLI variant | With `XAL_WEBVIEW_USE_CLI` the client prints `Please open "<start>" in your Webbrowser and sign in` and a second line naming the prefix on its own stdout, then reads one line from its own stdin as the final URL | [cli] `src/xal_webview_cli.cpp:4-10` |
 
-Consequences of the read limit, from the code above (not tested). A final URL longer than 1024 bytes, or one
-that arrives in more than one `write`, is cut. A child that writes more to stderr than the pipe holds before
-it exits blocks: the parent is still waiting on stdout.
+Consequences of upstream's read limit: a final URL longer than 1024 bytes, or one that arrives in more than one
+`write`, is cut, and a child that writes more to stderr than the pipe holds before it exits blocks, because the
+parent is still waiting on stdout. A scratch harness around `exec_get_stdout` showed both on upstream's code and
+neither on bmac-core's (T-053).
 
 ### Where the UI is invoked
 
@@ -181,10 +184,11 @@ are always rejected ... with http code 403". [mb] `.github/workflows/main.yml:89
 ## bmac's helper (T-052, T-054)
 
 bmac ships its own `mcpelauncher-webview`, built from `crates/signin-window` (ADR-003 option A). Its argv and exit
-status are in T-052. It writes the result line in one `write` of at most 1024 bytes, the client's single read
-(T-054). T-052's cap of `PIPE_BUF` (512 bytes) failed on a real Microsoft result. The helper is the pipe's only
-writer and the pipe is empty, so the kernel takes the whole line; what can still cut it is the client's single
-`read`, which bmac-core replaces with a read to end of file in T-053.
+status are in T-052. It writes the result line, at most 64 KiB (`STDOUT_LINE_LIMIT`), with `write_all`.
+bmac-core's client reads to end of file, so neither the line's length nor the number of writes matters; the limit
+only stops a page that redirects to an absurd URL. The limit was `PIPE_BUF`
+(512 bytes) in T-052, which failed on a real Microsoft result, then 1024 bytes in T-054 to fit upstream's single
+read.
 
 ### Where it sits
 
@@ -225,6 +229,9 @@ On 1.26.71.1, started through the helper bundle.
 - 512-byte cap: failed. A real result did not fit, and the helper exited 2 ("sign-in result is too long to deliver
   in one piece").
 - 1024-byte limit: pass on a real sign-in (2026-12-19).
+- Read to end of file, 64 KiB limit: pass (2026-12-19, T-053). On the engine built only from Riftal-Games
+  repositories (bmac-core `7ca5bca`, client `8e5b290`), a real sign-in completed and the game showed the signed-in
+  profile.
 
 ## Mechanism 2: MSA daemon (game 1.16.1x and older)
 

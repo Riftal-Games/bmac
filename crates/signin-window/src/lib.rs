@@ -1,24 +1,23 @@
 //! The pure parts of `mcpelauncher-webview`, the window mcpelauncher-client opens for the Microsoft sign-in page.
 //!
-//! The client runs the program with the start URL and an end-URL prefix, waits for it to exit, and reads one chunk
-//! of at most 1024 bytes from its stdout (ADR-003, "What a bmac-owned UI must implement (option A)"). The URL that
-//! starts with the prefix carries the authorization result, so it is a secret: [`EndUrl`] never prints it, and
-//! [`finish`] writes it once, to stdout, and nowhere else.
+//! The client runs the program with the start URL and an end-URL prefix and reads its stdout until the program
+//! closes it (ADR-003, "What a bmac-owned UI must implement (option A)"). The URL that starts with the prefix
+//! carries the authorization result, so it is a secret: [`EndUrl`] never prints it, and [`finish`] writes it to
+//! stdout and nowhere else.
 
 use std::ffi::OsString;
 use std::fmt;
 use std::io::Write;
 
-/// The client reads the helper's stdout with a single `read` into a buffer of this size.
-pub const CLIENT_READ_LIMIT: usize = 1024;
+/// The length of the result line Microsoft's sign-in has produced, URL and newline, rounded up: it passed a limit
+/// of this size and failed one of 512 bytes (xbox-sign-in.md, "Live checks").
+const OBSERVED_LINE_LEN: usize = 1024;
 
-/// The longest line written to stdout, URL and newline: all the client's one `read` can take. Microsoft's result
-/// runs past 512 bytes, so `PIPE_BUF` is too small a limit. The helper is the pipe's only writer and the pipe is
-/// empty when the line goes out in one `write`; a macOS pipe buffer holds far more than 1024 bytes, so the kernel
-/// takes the whole line at once. The risk left is the client's single `read`, which could return part of the line;
-/// bmac-core replaces it with a read to end of file in T-053.
-pub const STDOUT_LINE_LIMIT: usize = CLIENT_READ_LIMIT;
-const _: () = assert!(STDOUT_LINE_LIMIT <= CLIENT_READ_LIMIT);
+/// The longest line written to stdout, URL and newline. bmac-core's client reads the helper's stdout to end of
+/// file, so the line's length does not depend on what one `read` returns; the limit only keeps a page that
+/// redirects to an absurd URL from pushing it through.
+pub const STDOUT_LINE_LIMIT: usize = 64 * 1024;
+const _: () = assert!(STDOUT_LINE_LIMIT >= 16 * OBSERVED_LINE_LEN);
 
 /// How the window's process presents itself to macOS. A regular app that becomes active while a full-screen game
 /// is in front makes macOS switch to another Space, and the window opens there, out of sight. An accessory app has
@@ -177,11 +176,11 @@ pub enum Outcome {
 }
 
 /// Delivers `outcome` to the client and returns the exit status. Only `SignedIn` writes to `stdout`: the URL and a
-/// newline in one `write` call, as the client reads a single chunk. Everything else writes one short line to
-/// `stderr` that never contains a URL.
+/// newline, which the client reads to end of file. Everything else writes one short line to `stderr` that never
+/// contains a URL.
 pub fn finish<O: Write, E: Write>(outcome: Outcome, stdout: &mut O, stderr: &mut E) -> i32 {
     let (code, message) = match outcome {
-        Outcome::SignedIn(url) => match write_once(stdout, url) {
+        Outcome::SignedIn(url) => match write_line(stdout, url) {
             Ok(()) => return EXIT_SIGNED_IN,
             Err(message) => (EXIT_ERROR, message),
         },
@@ -189,24 +188,23 @@ pub fn finish<O: Write, E: Write>(outcome: Outcome, stdout: &mut O, stderr: &mut
         Outcome::TimedOut => (EXIT_CANCELLED, "sign-in window timed out"),
         Outcome::WebviewFailed => (EXIT_ERROR, "sign-in window could not open a webview"),
     };
-    // The client reads stderr only after the process exits, and shows it in its error window.
+    // The client shows stderr in its error window when the exit status is non-zero.
     let _ = writeln!(stderr, "{message}");
     code
 }
 
-fn write_once<O: Write>(stdout: &mut O, EndUrl(url): EndUrl) -> Result<(), &'static str> {
+fn write_line<O: Write>(stdout: &mut O, EndUrl(url): EndUrl) -> Result<(), &'static str> {
     if url.chars().any(char::is_control) {
         return Err("sign-in result was not a single line");
     }
     let mut line = url.into_bytes();
     line.push(b'\n');
     if line.len() > STDOUT_LINE_LIMIT {
-        return Err("sign-in result is too long to deliver in one piece");
+        return Err("sign-in result is too long");
     }
-    match stdout.write(&line) {
-        Ok(written) if written == line.len() => Ok(()),
-        _ => Err("sign-in result could not be written"),
-    }
+    stdout
+        .write_all(&line)
+        .map_err(|_| "sign-in result could not be written")
 }
 
 #[cfg(test)]
@@ -367,9 +365,8 @@ mod tests {
     }
 
     #[test]
-    fn the_stdout_line_limit_is_the_clients_single_read() {
-        assert_eq!(STDOUT_LINE_LIMIT, 1024);
-        assert_eq!(STDOUT_LINE_LIMIT, CLIENT_READ_LIMIT);
+    fn the_stdout_line_limit_is_64_kib() {
+        assert_eq!(STDOUT_LINE_LIMIT, 64 * 1024);
     }
 
     /// Pads the prefix to a URL whose line, newline included, is `line_len` bytes.
@@ -378,12 +375,19 @@ mod tests {
     }
 
     #[test]
-    fn a_line_of_up_to_1024_bytes_is_written_whole() {
-        for line_len in [513, 1024] {
+    fn a_line_of_up_to_the_limit_reaches_a_reader_that_reads_to_the_end() {
+        for line_len in [513, 1024, 1025, STDOUT_LINE_LIMIT] {
             let url = url_of_line_len(line_len);
             let (reader, writer) = rustix::pipe::pipe().unwrap();
             let mut writer = std::fs::File::from(writer);
             let mut err = Vec::new();
+            // The longest line does not fit in an empty pipe, so the writer waits for the reader, as it does
+            // for the client.
+            let read_to_end = std::thread::spawn(move || {
+                let mut all = Vec::new();
+                io::Read::read_to_end(&mut std::fs::File::from(reader), &mut all).unwrap();
+                all
+            });
 
             let code = finish(
                 Outcome::SignedIn(prefix().end_url(&url).unwrap()),
@@ -393,23 +397,11 @@ mod tests {
             drop(writer);
 
             assert_eq!(code, EXIT_SIGNED_IN, "{}", String::from_utf8_lossy(&err));
-            let mut buf = [0u8; CLIENT_READ_LIMIT];
-            let read = rustix::io::read(&reader, &mut buf).unwrap();
             assert!(
-                buf[..read] == *format!("{url}\n").as_bytes(),
+                read_to_end.join().unwrap() == format!("{url}\n").as_bytes(),
                 "line of {line_len} bytes"
             );
         }
-    }
-
-    #[test]
-    fn a_line_longer_than_the_clients_read_is_an_error() {
-        let (code, out, err) = run(Outcome::SignedIn(
-            prefix().end_url(&url_of_line_len(1025)).unwrap(),
-        ));
-        assert_eq!(code, EXIT_ERROR);
-        assert!(out.0.is_empty());
-        assert!(!err.contains(PREFIX), "{err}");
     }
 
     #[test]
@@ -426,7 +418,7 @@ mod tests {
         );
         let (code, out, _) = run(Outcome::SignedIn(prefix().end_url(&longest).unwrap()));
         assert_eq!(code, EXIT_SIGNED_IN);
-        assert_eq!(out.0, vec![format!("{longest}\n").into_bytes()]);
+        assert_eq!(out.0.concat(), format!("{longest}\n").into_bytes());
     }
 
     #[test]
@@ -448,7 +440,7 @@ mod tests {
         assert!(!shown.contains(PREFIX), "{shown}");
     }
 
-    /// Records every `write` call separately, to check the URL goes out in exactly one.
+    /// Records every `write` call.
     #[derive(Default)]
     struct Calls(Vec<Vec<u8>>);
 
@@ -470,10 +462,10 @@ mod tests {
     }
 
     #[test]
-    fn signed_in_writes_the_url_once_and_exits_zero() {
+    fn signed_in_writes_the_url_and_exits_zero() {
         let (code, out, err) = run(Outcome::SignedIn(prefix().end_url(RESULT).unwrap()));
         assert_eq!(code, EXIT_SIGNED_IN);
-        assert_eq!(out.0, vec![format!("{RESULT}\n").into_bytes()]);
+        assert_eq!(out.0.concat(), format!("{RESULT}\n").into_bytes());
         assert_eq!(err, "");
     }
 
@@ -504,15 +496,32 @@ mod tests {
         assert!(!err.contains("code=a"), "{err}");
     }
 
-    struct Short;
+    /// Takes at most three bytes per `write`, as a pipe that is nearly full does.
+    #[derive(Default)]
+    struct Trickle(Vec<u8>);
 
-    impl Write for Short {
+    impl Write for Trickle {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            Ok(buf.len() / 2)
+            let taken = buf.len().min(3);
+            self.0.extend_from_slice(&buf[..taken]);
+            Ok(taken)
         }
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_stdout_that_takes_the_line_in_pieces_gets_all_of_it() {
+        let mut out = Trickle::default();
+        let mut err = Vec::new();
+        let code = finish(
+            Outcome::SignedIn(prefix().end_url(RESULT).unwrap()),
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(code, EXIT_SIGNED_IN, "{}", String::from_utf8_lossy(&err));
+        assert_eq!(out.0, format!("{RESULT}\n").into_bytes());
     }
 
     struct Broken;
@@ -527,16 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn a_short_or_failed_stdout_write_is_an_error() {
-        let mut err = Vec::new();
-        let code = finish(
-            Outcome::SignedIn(prefix().end_url(RESULT).unwrap()),
-            &mut Short,
-            &mut err,
-        );
-        assert_eq!(code, EXIT_ERROR);
-        assert!(!String::from_utf8_lossy(&err).contains("fake-code"));
-
+    fn a_failed_stdout_write_is_an_error() {
         let mut err = Vec::new();
         let code = finish(
             Outcome::SignedIn(prefix().end_url(RESULT).unwrap()),

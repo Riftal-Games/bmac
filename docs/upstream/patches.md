@@ -1,12 +1,34 @@
-# Patches to upstream
+# Changes to upstream
 
-Every change bmac-core carries on top of its upstream base (minecraft-linux/mcpelauncher-manifest `ng` at
-`fb58aa2`). One concern per commit, so rebases stay cheap.
+Every change bmac's engine carries on top of its upstream base (minecraft-linux/mcpelauncher-manifest `ng` at
+`fb58aa2`). One concern per commit.
 
-The submodules are not forked. A change to one is a patch file in bmac-core under `patches/<submodule path>/`,
-applied by bmac-core's `bmac-prepare.sh` after the submodules are checked out (`scripts/fetch-core.sh` runs it).
-Each patch file starts with what it changes and why. The commits are on bmac-core's branches `task/T-050` and
-`task/T-051`.
+The submodules are Riftal-Games repositories (core-build.md, "Engine repositories"). A change to one is a commit on
+that repository's `bmac` branch, and bmac-core pins the branch's head. The commits in bmac-core itself are on its
+branch `task/T-053`.
+
+## Changes in the submodules
+
+| Repository (`bmac` branch) | Commit | Files | Reason |
+|---|---|---|---|
+| android_bionic | `0b86e93` | `linker/linker_phdr.cpp` | On macOS arm64 the remap of a writable segment ran one 16 KiB page too far and took the execute permission from code placed after the data; 1.26.x libraries crashed while loading. ADR-010 follow-up 1 |
+| mcpelauncher-linker | `f9d3d7e` | `.gitmodules` | `bionic` and `core` come from Riftal-Games/android_bionic and Riftal-Games/android_core (T-053) |
+| mcpelauncher-linker | `a75c8c3` | `bionic` pin | Moves `bionic` to android_bionic's `bmac` branch, which has the fix above (T-053) |
+| mcpelauncher-client | `fa51786` | `src/jni/main_activity.h`, `src/jni/jni_descriptors.cpp` | `MainActivity.getTotalSpace(String)` was missing, so 1.26.71.1 was told the disk holds 0 bytes and could not create a world. ADR-013 |
+| mcpelauncher-client | `8a29b69` | `src/main.cpp` | 1.26.71.1 renamed `rtc::` to `webrtc::`; the `--webrtc-debug` lookups go by mangled name and were dropped without an error. ADR-013 |
+| mcpelauncher-client | `69400ed` | `src/main.cpp` | The `Java_com_xbox_httpclient_*` entry points were bound to the PlayFab library's copy instead of the game's `libHttpClient.Android.so`, so no HTTP request completed and 1.26.71.1 timed out joining its own world. The library is opened with bionic's `RTLD_NOLOAD`, so only a copy the game loaded is used. ADR-014 |
+| mcpelauncher-client | `a2c06f7` | `src/main.h`, `src/main.cpp`, `src/fake_looper.cpp` | `--window-title` (`-wt`) sets the game window's title, which was fixed to "Minecraft", for bmac to pass the profile's name (T-049, T-051) |
+| mcpelauncher-client | `2dc3a61` | `src/main.h`, `src/main.cpp`, `src/imgui_ui.cpp` | The in-window "File Mods View Video Help" strip is hidden unless `--menubar` (`-mb`) is given. It is the engine's developer UI, drawn over the game (T-051) |
+| mcpelauncher-client | `a9ffdf2` | `src/xal_webview_qt.cpp` | The sign-in window's stdout was read once, 1024 bytes at most, so a longer result or one in two writes was cut. stdout and stderr are read together to end of file (T-053; xbox-sign-in.md) |
+| mcpelauncher-client | `1c3a3ec` | `src/xal_webview_qt.cpp` | A `poll` error other than an interrupted call ended the read loop and the partial output was taken for the result. It raises an error with the reason, after stopping and reaping the helper (T-053 review) |
+| mcpelauncher-client | `17d59f7` | `src/xal_webview_qt.cpp` | Error text that reaches the game log quoted the helper's stdout, which is the sign-in result. It gives the exit status and stderr only; an interrupted `waitpid` is retried, a helper killed by a signal is a failure, and a failed `execv` reports on stderr (T-053 review) |
+| mcpelauncher-core | `bc95ecb` | `src/minecraft_utils.cpp` | 1.26.71.1 renamed `rtc::` to `webrtc::`; the `getifaddrs`/`freeifaddrs` replacement goes by mangled name and was dropped without an error. ADR-013 |
+| libc-shim | `89cbdd5` | `src/pthreads.cpp` | macOS has no `pthread_condattr_setclock`: a `CLOCK_MONOTONIC` condition variable compared its deadline with the wall clock, so every bounded wait returned at once. Affects every game version on macOS. ADR-013 |
+
+Each `bmac` branch, and the default branch of every other repository, also ends in one commit that adds the
+README note about where the repository comes from.
+
+## Changes in bmac-core
 
 | Commit | Repo / submodule | Files | Reason |
 |---|---|---|---|
@@ -24,8 +46,19 @@ Each patch file starts with what it changes and why. The commits are on bmac-cor
 | `7340a11` | mcpelauncher-client | `patches/mcpelauncher-client/05-menubar-flag.patch` (`src/main.h`, `src/main.cpp`, `src/imgui_ui.cpp`) | The in-window "File Mods View Video Help" strip is hidden unless `--menubar` (`-mb`) is given. It is the engine's developer UI, drawn over the game (T-051) |
 | `02d2ccd` | bmac-core | `README.md` | The fork's own README: what it is and adds, tested game versions, the macOS build, how to change a patch. Upstream's version table and bug list are linked, not copied (T-051) |
 | `47d4314` | bmac-core | `README.md`, `patches/mcpelauncher-client/04-window-title.patch` (description only) | Wording: neither repository holds the extra files 1.26.71.1 needs, no release is supported yet, and bmac does not pass the title yet. No code change (T-051 review) |
+| `59d9502` | bmac-core | `.gitmodules` | Every submodule URL is absolute and names Riftal-Games, so a plain `git submodule update --init --recursive` works (T-053) |
+| `cd56fbb` | bmac-core | `.gitmodules`, `mcpelauncher-linux-bin` | The Linux support libraries are not used on macOS, and that repository's history holds FMOD binaries (T-053) |
+| `1563d82` | bmac-core (submodule pin) | `mcpelauncher-mac-bin` to `9235c29` | Riftal-Games/mcpelauncher-mac-bin: upstream's `24794e3` files without `libfmod.dylib`. FMOD is proprietary (ADR-005 question 5); the client uses the game's own audio library (T-053) |
+| `65d4b9f` | bmac-core | pins of `mcpelauncher-client` (`8e5b290`), `mcpelauncher-core` (`68b84b8`), `libc-shim` (`d00b26b`), `mcpelauncher-linker` (`c04f6aa`); `patches/` and `bmac-prepare.sh` removed | The patch files are commits on the `bmac` branches above, so nothing is left to apply (T-053) |
+| `7ca5bca` | bmac-core | `README.md` | Describes the Riftal-Games submodules and the `bmac` branches in place of the patch table and the prepare script (T-053) |
+| `3861317` | bmac-core (submodule pin) | `mcpelauncher-client` to `17d59f7` | The two review fixes to the sign-in window reader above (T-053 review) |
+| `b44f5d9` | bmac-core (submodule pin) | `mcpelauncher-mac-bin` to `8ed0b07` | Its README says that it replaces upstream's; no library changes (T-053 review) |
+| `78b6289` | bmac-core | `README.md` | "No submodule is fetched from the upstream owners": configuring the build still downloads the GLFW archive (T-053 review) |
 
-None of these is upstream. Offering them there is a public post and Nasir's call (ADR-014, option C).
+The rows from `1ae00fa` to `47d4314` that name `bmac-prepare.sh` or a file under `patches/` are the history of
+those changes as patch files; `65d4b9f` removes both.
+
+None of these is upstream, and none will be offered there: bmac maintains its own engine (T-053, "Decided").
 
 Not carried: the spikes' logging and tracing, and S-12's `getauxval` CPU feature bits (ADR-012 follow-up 1), which
 was in the scratch build that loaded the world but is not one of the fixes ADR-013 and ADR-014 name.

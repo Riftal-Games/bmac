@@ -35,8 +35,8 @@ struct ResultPipes {
 
 impl ResultPipes {
     /// Moves the client's pipes to private close-on-exec descriptors and points fds 1 and 2 at /dev/null. The
-    /// client reads one 1024-byte chunk of stdout and blocks on it before it reads stderr, so anything WebKit or
-    /// AppKit print there would either corrupt the result or fill the pipe and stall both processes.
+    /// client takes everything on stdout as the result and shows stderr in its error window, so anything WebKit
+    /// or AppKit print there would corrupt one or the other.
     fn take() -> io::Result<Self> {
         let stdout = File::from(rustix::io::fcntl_dupfd_cloexec(io::stdout(), 3)?);
         let stderr = File::from(rustix::io::fcntl_dupfd_cloexec(io::stderr(), 3)?);

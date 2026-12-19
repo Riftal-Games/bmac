@@ -47,8 +47,8 @@ if [ ! -d "$src/.git" ]; then
 fi
 git -C "$src" fetch --quiet origin "$commit" >&2
 git -C "$src" checkout --quiet "$commit" >&2
-# bmac-core's own script checks the submodules out from upstream and applies its patches (docs/upstream/patches.md).
-"$src/bmac-prepare.sh" >&2
+# Every submodule, nested ones included, is a Riftal-Games repository (docs/upstream/core-build.md).
+git -C "$src" submodule update --init --recursive >&2
 
 # Client-only build, no Qt: the flags measured in spike S-1 (docs/decisions/ADR-001).
 # CMake 4 refuses the cmake_minimum_required(2.6) of several submodules without the policy floor.
