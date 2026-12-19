@@ -3,7 +3,7 @@ id: T-073
 title: List only versions bmac can launch
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [T-060]
 e2e: true
 paths:
@@ -35,3 +35,9 @@ versions that can play are listed.
 - T-060 Result (recipe versions count as running); T-059 recipe (`launch::recipe_versions`).
 
 ## Log
+
+## Result
+Merged 1830e49 (2026-12-19), full gate PASS. `runs_on_this_mac` is true only for launch-recipe versions; the
+1.19.70 to 1.21.73 range (`MACOS_ARM64`, `SupportedRange`) is gone. The mock serves 1.26.71.1; the E2E spec checks the
+picker and Get the game list only it. Left as is: the CLI's `in-range`/`out-of-range` labels (output format);
+Get the game's "Show all versions" still shows others greyed (that screen goes in T-041).

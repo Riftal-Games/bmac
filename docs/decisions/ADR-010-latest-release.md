@@ -137,3 +137,7 @@ Follow-up work, task-sized. Items 1 to 4 are independent of the terms question.
 
 Still to check: everything S-10 was meant to show on a 1.26 version (ES 3.1, main menu, notice, world); why
 PairIP's program leaves the imports empty; what upstream's released mod contains beyond its source.
+
+## Later note
+- 2026-12-19, T-073 (Nasir's decision): the 1.19.70 to 1.21.73 range is gone from `compat.rs`; only versions with a
+  launch recipe are listed. This replaces follow-up 7's "keep the range".
