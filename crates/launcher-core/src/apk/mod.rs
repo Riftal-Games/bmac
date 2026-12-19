@@ -5,6 +5,7 @@ pub mod extract;
 #[doc(hidden)]
 pub mod fixture;
 pub mod manifest;
+pub mod remote;
 
 pub use manifest::{ApkError, ApkInfo, read_info, read_info_from};
 
