@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-064: UI wrappers for game check, launch and stop
-In progress: T-065 (Play and Stop), T-074 (shared launch sequence; merging). M1 then runs T-066 and T-068.
+Last merged: T-074: one launch sequence (launch::begin) for the CLI and the app
+In progress: T-065 (Play and Stop). M1 then runs T-066 and T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -30,7 +30,7 @@ Waiting on Nasir (S-1):
 | T-071 | Make the game quit cleanly when bmac stops it | core | done |
 | T-072 | Make Cmd+Q and the window's close button save the game | core | done |
 | T-073 | List only versions bmac can launch | backend | done |
-| T-074 | One launch sequence shared by the CLI and the app | backend | in_progress |
+| T-074 | One launch sequence shared by the CLI and the app | backend | done |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | todo |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
