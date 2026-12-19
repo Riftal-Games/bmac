@@ -1,7 +1,7 @@
-//! Runs `bmac launch ...` with `BMAC_DATA_DIR` and `BMAC_CORE_CACHE` pointing at temp folders, and a stand-in
-//! client that prints what it was started with.
+//! Runs `bmac launch ...` with `BMAC_DATA_DIR` and `BMAC_CORE_CACHE` pointing at temp folders, `BMAC_LAUNCH_HASHES`
+//! at the hashes of the fixture launch files, and a stand-in client that prints what it was started with.
 //!
-//! Debug builds only: a release binary ignores both overrides and would read the real folders.
+//! Debug builds only: a release binary ignores these overrides and would read the real folders.
 #![cfg(debug_assertions)]
 
 use std::fs;
@@ -22,6 +22,7 @@ use launcher_core::profiles::PROFILES_FILE;
 struct Setup {
     data: PathBuf,
     cache: PathBuf,
+    hashes: PathBuf,
     _scratch: Scratch,
 }
 
@@ -65,6 +66,37 @@ fn install(data: &Path, name: &str) {
     fs::write(folder.join(MANIFEST_ENTRY), b"").unwrap();
 }
 
+/// The start of an arm64 shared library's ELF header, up to and including `e_machine`: the compatibility mod has no
+/// fixed hash and is checked for this alone.
+const ARM64_ELF: [u8; 20] = [
+    0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 183, 0,
+];
+
+const MOD: &str = "mods/libmcpelauncher-updates.so";
+const PLAYFAB: &str = "launch-files/mods/patches/libPlayFabMultiplayer.so";
+
+/// The files 1.26.71.1's recipe checks by hash, under the data folder.
+const HASHED: [&str; 6] = [
+    "launch-files/mvk-angle/libEGL.dylib",
+    "launch-files/mvk-angle/libGLESv2.dylib",
+    "launch-files/mvk-angle/libMoltenVK.dylib",
+    "launch-files/mvk-angle/MoltenVK_icd.json",
+    PLAYFAB,
+    "versions/1.26.0.2/lib/arm64-v8a/libmaesdk.so",
+];
+
+/// Writes `shasum -a 256` of each [`HASHED`] fixture file to `hashes`, as the manual's check lists them.
+fn write_hashes(data: &Path, hashes: &Path) {
+    let output = Command::new("/usr/bin/shasum")
+        .args(["-a", "256"])
+        .args(HASHED)
+        .current_dir(data)
+        .output()
+        .expect("run shasum");
+    assert!(output.status.success(), "{output:?}");
+    fs::write(hashes, output.stdout).unwrap();
+}
+
 fn script(path: &Path, body: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
@@ -102,11 +134,19 @@ fn setup_with(test: &str, body: &str) -> Setup {
     for file in REQUIRED_LAUNCH_FILES {
         let path = data.join(LAUNCH_FILES_DIR).join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, b"").unwrap();
+        let contents = if file == MOD {
+            ARM64_ELF.to_vec()
+        } else {
+            file.as_bytes().to_vec()
+        };
+        fs::write(path, contents).unwrap();
     }
+    let hashes = root.join("hashes.txt");
+    write_hashes(&data, &hashes);
     let setup = Setup {
         data,
         cache: root.join("core"),
+        hashes,
         _scratch: scratch,
     };
     let client = setup.engine().join(CLIENT);
@@ -119,13 +159,19 @@ fn setup_with(test: &str, body: &str) -> Setup {
     setup
 }
 
-fn bmac(setup: &Setup, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_bmac"))
+/// `bmac args` on the setup's data folder, engine and fixture hashes.
+fn bmac_command(setup: &Setup, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_bmac"));
+    command
         .args(args)
         .env(paths::DATA_DIR_ENV, &setup.data)
         .env(launch::CORE_CACHE_ENV, &setup.cache)
-        .output()
-        .expect("run bmac")
+        .env(launch::LAUNCH_HASHES_ENV, &setup.hashes);
+    command
+}
+
+fn bmac(setup: &Setup, args: &[&str]) -> Output {
+    bmac_command(setup, args).output().expect("run bmac")
 }
 
 fn listing(dir: &Path) -> Vec<PathBuf> {
@@ -169,26 +215,109 @@ fn dry_run_prints_the_executable_arguments_and_environment_and_writes_nothing() 
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
 }
 
+const PLAYFAB_MISSING: &str = "a launch file is missing: PlayFab (libPlayFabMultiplayer.so); see docs/manual/M1-launch-files.md";
+const PLAYFAB_WRONG: &str = "a launch file is not the expected build: PlayFab (libPlayFabMultiplayer.so); see \
+     docs/manual/M1-launch-files.md";
+
 #[test]
-fn dry_run_refuses_a_missing_launch_file_and_writes_nothing() {
+fn dry_run_refuses_a_missing_launch_file_by_role_and_writes_nothing() {
     let s = setup("missing");
-    fs::remove_file(
-        s.data
-            .join(LAUNCH_FILES_DIR)
-            .join("mods/patches/libPlayFabMultiplayer.so"),
-    )
-    .unwrap();
+    fs::remove_file(s.data.join(PLAYFAB)).unwrap();
     let root = s.data.parent().unwrap().to_path_buf();
     let before = listing(&root);
     let output = bmac(&s, &["launch", "p2", "--dry-run"]);
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        stderr.contains("launch-files/mods/patches/libPlayFabMultiplayer.so is missing"),
-        "{stderr}"
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("bmac: {PLAYFAB_MISSING}\n")
     );
     assert_eq!(listing(&root), before);
+}
+
+#[test]
+fn check_prints_ready_exits_0_and_starts_nothing() {
+    let s = setup_with("check-ready", "touch started\n");
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "ready\n");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert!(!client_dir(&s).join("started").exists());
+    assert!(!s.data.join("game-run").exists());
+    assert!(!s.data.join("logs").exists());
+}
+
+#[test]
+fn check_prints_the_playfab_reason_and_exits_non_zero_when_it_is_missing_or_another_build() {
+    let s = setup("check-playfab");
+    let playfab = s.data.join(PLAYFAB);
+    let renamed = playfab.with_extension("so.away");
+    fs::rename(&playfab, &renamed).unwrap();
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{PLAYFAB_MISSING}\n")
+    );
+
+    fs::write(&playfab, b"PlayFab 1.9.0").unwrap();
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{PLAYFAB_WRONG}\n")
+    );
+
+    fs::rename(&renamed, &playfab).unwrap();
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "ready\n");
+}
+
+#[test]
+fn check_without_the_fixture_hashes_holds_the_fixtures_to_the_real_builds() {
+    let s = setup("check-built-in");
+    let output = bmac_command(&s, &["launch", "p2", "--check"])
+        .env_remove(launch::LAUNCH_HASHES_ENV)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "a launch file is not the expected build: graphics (libEGL.dylib); see docs/manual/M1-launch-files.md\n"
+    );
+}
+
+#[test]
+fn check_names_the_reason_for_each_other_answer() {
+    let s = setup("check-reasons");
+    fs::remove_file(s.engine().join(BUILT_MARKER)).unwrap();
+    let output = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("is not built"), "{stdout}");
+
+    let output = bmac(&s, &["launch", "p1", "--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "the profile \"Default\" has no game version; set one with \"bmac profiles set-version\"\n"
+    );
+}
+
+#[test]
+fn launch_refuses_a_launch_file_of_another_build_before_starting() {
+    let s = setup_with("wrong-build", "touch started\n");
+    fs::write(s.data.join(PLAYFAB), b"PlayFab 1.9.0").unwrap();
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("bmac: {PLAYFAB_WRONG}\n")
+    );
+    assert!(!client_dir(&s).join("started").exists());
+    assert!(!s.data.join("game-run").exists());
+    assert!(!s.data.join("logs").exists());
 }
 
 #[test]
@@ -266,10 +395,7 @@ impl Drop for Running {
 /// client has written its pid. Its stderr goes to a file: a client that outlived bmac would hold a pipe open.
 fn launch_in_background(setup: &Setup) -> Running {
     let stderr = setup.data.with_file_name("bmac-stderr");
-    let bmac = Command::new(env!("CARGO_BIN_EXE_bmac"))
-        .args(["launch", "p2"])
-        .env(paths::DATA_DIR_ENV, &setup.data)
-        .env(launch::CORE_CACHE_ENV, &setup.cache)
+    let bmac = bmac_command(setup, &["launch", "p2"])
         .stdout(Stdio::null())
         .stderr(fs::File::create(&stderr).unwrap())
         .process_group(0)
@@ -501,10 +627,7 @@ fn a_game_outlives_a_bmac_killed_while_its_output_pipe_is_closed_and_keeps_its_l
         "echo $$ > pid\ni=0\nwhile [ ! -e release ]; do echo \"tick $i\"; i=$((i+1)); sleep 0.02; done\n\
          echo released\ntouch done\n",
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_bmac"))
-        .args(["launch", "p2"])
-        .env(paths::DATA_DIR_ENV, &s.data)
-        .env(launch::CORE_CACHE_ENV, &s.cache)
+    let mut child = bmac_command(&s, &["launch", "p2"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0)
@@ -550,10 +673,7 @@ fn a_reader_that_stops_early_does_not_end_the_game_or_bmac() {
         "echo first\nwhile [ ! -e release ]; do sleep 0.02; done\n\
          i=0\nwhile [ $i -lt 200 ]; do echo \"after $i\"; i=$((i+1)); done\ntouch done\nexit 0\n",
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_bmac"))
-        .args(["launch", "p2"])
-        .env(paths::DATA_DIR_ENV, &s.data)
-        .env(launch::CORE_CACHE_ENV, &s.cache)
+    let mut child = bmac_command(&s, &["launch", "p2"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -718,6 +838,28 @@ fn a_second_launch_while_a_game_runs_is_refused_naming_the_profile() {
     assert!(running(game.client), "the first game ended");
     assert!(bmac(&s, &["stop"]).status.success());
     assert_eq!(finish(&mut game).0.code(), Some(0));
+}
+
+#[test]
+fn check_while_a_game_runs_names_its_profile_for_any_profile() {
+    let s = setup_binary("check-playing", STOPPED_BY_BMAC);
+    let mut game = launch_in_background(&s);
+    wait_for_record(&s);
+    for profile in ["p2", "p1"] {
+        let output = bmac(&s, &["launch", profile, "--check"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "a game is running for the profile \"p2\"; \"bmac stop\" stops it\n"
+        );
+    }
+    assert!(running(game.client), "the check ended the game");
+    assert!(bmac(&s, &["stop"]).status.success());
+    assert_eq!(finish(&mut game).0.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(bmac(&s, &["launch", "p2", "--check"]).stdout).unwrap(),
+        "ready\n"
+    );
 }
 
 #[test]

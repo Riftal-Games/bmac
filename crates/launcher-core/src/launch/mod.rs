@@ -1,11 +1,12 @@
 //! Starting a profile's game on the pinned engine.
 //!
 //! [`plan`] reads the profile, checks that the game version, its launch recipe, the engine build and the launch
-//! files are all there, and works out the executable, arguments, environment and working directory. It writes
-//! nothing, so `bmac launch --dry-run` can print it. [`prepare`] then lays out what the client needs on disk,
-//! [`open_log`] creates the launch's log, and [`Launch::command`] is the process to start, its output opened onto
-//! that log, which [`Game::start`] starts and [`Game::stop`] stops. [`Game::wait_following`] hands each line of the
-//! log on as the game writes it.
+//! files are all there, the launch files being the builds the recipe expects ([`recipe`]), and works out the
+//! executable, arguments, environment and working directory. It writes nothing, so `bmac launch --dry-run` can print
+//! it. [`check`] is [`plan`] refused also while a game runs: the answer to whether Play can start the game now.
+//! [`prepare`] then lays out what the client needs on disk, [`open_log`] creates the launch's log, and
+//! [`Launch::command`] is the process to start, its output opened onto that log, which [`Game::start`] starts and
+//! [`Game::stop`] stops. [`Game::wait_following`] hands each line of the log on as the game writes it.
 //!
 //! One game runs at a time across every bmac process ([`running`]): a launch takes a [`Claim`] before
 //! [`prepare`], and [`Claim::start`] starts the game and records it as [`Playing`]. [`stop_running`] stops it from
@@ -29,6 +30,7 @@
 
 mod game;
 mod log;
+mod recipe;
 mod running;
 #[cfg(test)]
 mod tests;
@@ -45,6 +47,7 @@ use std::time::SystemTime;
 
 pub use game::{Crash, Game, INCOMPATIBLE_EXIT, Outcome, STOP_GRACE};
 pub use log::{FOLLOW_POLL, GameLog, KEEP_LOGS, follow};
+pub use recipe::{LAUNCH_HASHES_ENV, Role};
 pub use running::{
     Claim, Playing, RUNNING_FILE, RunningGame, STOP_FILE, STOP_SLACK, claim, claim_waiting,
     running, stop_running,
@@ -113,21 +116,6 @@ const WINDOW_HEIGHT: &str = "720";
 const ALLOW_OVERRIDE: bool = cfg!(debug_assertions);
 
 const CORE_LOCK: &str = include_str!("../../../../core.lock");
-
-/// How one game version starts beyond the common arguments.
-struct Recipe {
-    version: &'static str,
-    /// Libraries in the run folder's `lib/arm64-v8a/` that link to another installed version's copy:
-    /// (file name, version to take it from).
-    substitutes: &'static [(&'static str, &'static str)],
-}
-
-/// 1.26.71.1's own `libmaesdk.so` leaves imports for PairIP to fill, so it cannot load under the core; 1.26.0.2's
-/// declares them all (ADR-013 decision 1).
-const RECIPES: &[Recipe] = &[Recipe {
-    version: "1.26.71.1",
-    substitutes: &[("libmaesdk.so", "1.26.0.2")],
-}];
 
 /// The engine commit `core.lock` pins, read at compile time.
 pub fn core_commit() -> &'static str {
@@ -238,9 +226,39 @@ impl Launch {
     }
 }
 
+/// Whether the profile `profile_id`'s game can start now on the engine build in `engine_dir`: the launch to start
+/// if so, or the one reason it cannot. A running game, whichever profile it is for, comes first, so a check never
+/// reads the launch files while a game runs. Starts nothing; it may remove a stale running-game record.
+pub fn check(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Launch, LaunchError> {
+    check_with(data_dir, engine_dir, profile_id, &recipe::for_this_build()?)
+}
+
+fn check_with(
+    data_dir: &Path,
+    engine_dir: &Path,
+    profile_id: &str,
+    recipes: &[recipe::Recipe],
+) -> Result<Launch, LaunchError> {
+    if let Some(game) = running(data_dir)? {
+        return Err(LaunchError::Playing {
+            profile: game.profile().to_owned(),
+        });
+    }
+    plan_with(data_dir, engine_dir, profile_id, recipes)
+}
+
 /// Works out how to start the profile `profile_id` on the engine build in `engine_dir`, refusing with what is
-/// missing. Reads only; a data folder without a profiles file is not given one.
+/// missing or not the expected build. Reads only; a data folder without a profiles file is not given one.
 pub fn plan(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Launch, LaunchError> {
+    plan_with(data_dir, engine_dir, profile_id, &recipe::for_this_build()?)
+}
+
+fn plan_with(
+    data_dir: &Path,
+    engine_dir: &Path,
+    profile_id: &str,
+    recipes: &[recipe::Recipe],
+) -> Result<Launch, LaunchError> {
     let unknown = || LaunchError::UnknownProfile {
         id: profile_id.to_owned(),
     };
@@ -261,7 +279,7 @@ pub fn plan(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Laun
     if !installed.iter().any(|v| v.name() == version) {
         return Err(LaunchError::NotInstalled { version });
     }
-    let recipe = RECIPES
+    let recipe = recipes
         .iter()
         .find(|recipe| recipe.version == version)
         .ok_or_else(|| LaunchError::NoRecipe {
@@ -286,27 +304,15 @@ pub fn plan(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Laun
         });
     }
 
+    // The client would load a real folder's libraries instead of the launch files checked below.
+    let angle_link = engine_dir.join(ANGLE_LINK);
+    if is_real_folder(&angle_link) {
+        return Err(LaunchError::UncheckedGraphicsFolder);
+    }
+
     let launch_files = data_dir.join(LAUNCH_FILES_DIR);
-    let missing = |path: &Path| LaunchError::MissingFile {
-        relative: path.strip_prefix(data_dir).unwrap_or(path).to_path_buf(),
-    };
-    for file in REQUIRED_LAUNCH_FILES {
-        let path = launch_files.join(file);
-        if !path.is_file() {
-            return Err(missing(&path));
-        }
-    }
-    let mut substitutes = Vec::new();
-    for (file, from) in recipe.substitutes {
-        let path = paths::versions_dir(data_dir)
-            .join(from)
-            .join(ABI_DIR)
-            .join(file);
-        if !path.is_file() {
-            return Err(missing(&path));
-        }
-        substitutes.push(((*file).to_owned(), path));
-    }
+    recipe::verify(data_dir, recipe)?;
+    let substitutes = recipe.substitutes(data_dir);
     if fs::symlink_metadata(launch_files.join(STRAY_PATCHES)).is_ok() {
         return Err(LaunchError::StrayPatches);
     }
@@ -353,7 +359,7 @@ pub fn plan(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Laun
         version_folder: paths::versions_dir(data_dir).join(&version),
         run_folder,
         substitutes,
-        angle_link: engine_dir.join(ANGLE_LINK),
+        angle_link,
         angle_target: launch_files.join("mvk-angle"),
     })
 }
@@ -361,6 +367,10 @@ pub fn plan(data_dir: &Path, engine_dir: &Path, profile_id: &str) -> Result<Laun
 /// Where the client creates its `file_handler` socket under the launch's `XDG_DATA_HOME`.
 pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir.join(XDG_DATA).join("mcpelauncher/file_handler")
+}
+
+fn is_real_folder(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -479,7 +489,7 @@ fn link_entries(from: &Path, to: &Path, real: &[&Path]) -> io::Result<()> {
     Ok(())
 }
 
-/// Links `link` to `target` unless a real folder is already there. A link to anywhere else is replaced.
+/// Links `link` to `target`, refusing a real folder there as [`plan`] does. A link to anywhere else is replaced.
 fn link_angle(link: &Path, target: &Path) -> Result<(), LaunchError> {
     match fs::symlink_metadata(link) {
         Ok(meta) if meta.is_symlink() => {
@@ -487,7 +497,7 @@ fn link_angle(link: &Path, target: &Path) -> Result<(), LaunchError> {
                 return Ok(());
             }
         }
-        Ok(meta) if meta.is_dir() => return Ok(()),
+        Ok(meta) if meta.is_dir() => return Err(LaunchError::UncheckedGraphicsFolder),
         Ok(_) => return Err(LaunchError::AngleNotAFolder(link.to_path_buf())),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(source) => return Err(write_error(link, source)),
@@ -530,11 +540,28 @@ pub enum LaunchError {
     SignInHelperMissing {
         commit: String,
     },
-    /// A file the launch needs; the path is relative to the data folder.
+    /// A file the launch needs beyond the engine and the game's own folder.
     MissingFile {
-        relative: PathBuf,
+        role: Role,
+        file: &'static str,
+    },
+    /// A launch file whose hash is not the one its recipe expects, or for the compatibility mod, not an arm64 ELF.
+    WrongBuild {
+        role: Role,
+        file: &'static str,
+    },
+    UnreadableFile {
+        role: Role,
+        file: &'static str,
+        source: io::Error,
+    },
+    /// `$BMAC_LAUNCH_HASHES` could not be used (debug builds only).
+    BadHashOverride {
+        reason: String,
     },
     StrayPatches,
+    /// The engine build has a real graphics folder where bmac links the checked graphics files.
+    UncheckedGraphicsFolder,
     SocketPathTooLong {
         bytes: usize,
     },
@@ -609,7 +636,7 @@ impl fmt::Display for LaunchError {
             Self::NoRecipe { version } => write!(
                 f,
                 "bmac has no launch recipe for {version}; it starts {}",
-                RECIPES
+                recipe::builtin()
                     .iter()
                     .map(|recipe| recipe.version)
                     .collect::<Vec<_>>()
@@ -625,15 +652,28 @@ impl fmt::Display for LaunchError {
                  (scripts/fetch-core.sh)",
                 gamebundle::SIGN_IN_HELPER
             ),
-            Self::MissingFile { relative } => write!(
+            Self::MissingFile { role, file } => write!(
                 f,
-                "{} is missing from the data folder; see docs/manual/M1-launch-files.md",
-                relative.display()
+                "a launch file is missing: {role} ({file}); see docs/manual/M1-launch-files.md"
             ),
+            Self::WrongBuild { role, file } => write!(
+                f,
+                "a launch file is not the expected build: {role} ({file}); see docs/manual/M1-launch-files.md"
+            ),
+            Self::UnreadableFile { role, file, source } => {
+                write!(f, "could not read a launch file: {role} ({file}): {source}")
+            }
+            Self::BadHashOverride { reason } => {
+                write!(f, "could not use {LAUNCH_HASHES_ENV}: {reason}")
+            }
             Self::StrayPatches => write!(
                 f,
                 "{LAUNCH_FILES_DIR}/{STRAY_PATCHES} exists, and the mod would copy it into the game folder; \
                  remove it"
+            ),
+            Self::UncheckedGraphicsFolder => f.write_str(
+                "the engine build has its own graphics folder, which bmac has not checked; remove it so bmac can \
+                 link the checked graphics files in its place",
             ),
             Self::SocketPathTooLong { bytes } => write!(
                 f,
@@ -686,7 +726,7 @@ impl std::error::Error for LaunchError {
             Self::Versions(error) => Some(error),
             Self::Bundle(error) => Some(error),
             Self::Start(error) | Self::ProcessCheck(error) => Some(error),
-            Self::Write { source, .. } => Some(source),
+            Self::Write { source, .. } | Self::UnreadableFile { source, .. } => Some(source),
             _ => None,
         }
     }

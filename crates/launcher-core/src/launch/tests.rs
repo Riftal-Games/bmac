@@ -1,6 +1,10 @@
 use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
 
+use sha2::{Digest, Sha256};
+
+use super::recipe::{self, Expect, Location, Recipe};
 use super::*;
 use crate::apk::MANIFEST_ENTRY;
 use crate::apk::extract::GAME_LIBRARY;
@@ -31,11 +35,53 @@ fn scratch(test: &str) -> Scratch {
 }
 
 /// A data folder and an engine folder with everything a 1.26.71.1 launch needs, and one profile, `p2`, named
-/// "My World" on 1.26.71.1.
+/// "My World" on 1.26.71.1. `recipes` is the built-in recipes with the hashes and sizes of the fixture files.
 struct Setup {
     data: PathBuf,
     engine: PathBuf,
+    recipes: Vec<Recipe>,
     _scratch: Scratch,
+}
+
+impl Setup {
+    fn plan(&self) -> Result<Launch, LaunchError> {
+        self.plan_at(&self.data, ID)
+    }
+
+    fn plan_at(&self, data: &Path, id: &str) -> Result<Launch, LaunchError> {
+        plan_with(data, &self.engine, id, &self.recipes)
+    }
+
+    fn check(&self, id: &str) -> Result<Launch, LaunchError> {
+        check_with(&self.data, &self.engine, id, &self.recipes)
+    }
+}
+
+/// The start of an arm64 shared library's ELF header, up to and including `e_machine`.
+const ARM64_ELF: [u8; 20] = [
+    0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 183, 0,
+];
+
+const MOD: &str = "mods/libmcpelauncher-updates.so";
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// `shasum -a 256` lines for each file the built-in recipes check by hash, as found under `data`.
+fn fixture_hashes(data: &Path) -> String {
+    recipe::builtin()
+        .iter()
+        .flat_map(|recipe| &recipe.files)
+        .filter(|file| matches!(file.expect, Expect::Sha256 { .. }))
+        .map(|file| {
+            let bytes = fs::read(data.join(file.relative())).unwrap();
+            format!("{}  {}\n", sha256_hex(&bytes), file.relative().display())
+        })
+        .collect()
 }
 
 const ID: &str = "p2";
@@ -96,11 +142,24 @@ fn setup(test: &str) -> Setup {
     for file in REQUIRED_LAUNCH_FILES {
         let path = data.join(LAUNCH_FILES_DIR).join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, file.as_bytes()).unwrap();
+        let contents = if file == MOD {
+            [&ARM64_ELF[..], b"mod"].concat()
+        } else {
+            file.as_bytes().to_vec()
+        };
+        fs::write(path, contents).unwrap();
+    }
+    let mut recipes = recipe::with_hashes(recipe::builtin(), &fixture_hashes(&data)).unwrap();
+    for file in recipes.iter_mut().flat_map(|recipe| &mut recipe.files) {
+        let actual = fs::metadata(data.join(file.relative())).unwrap().len();
+        if let Expect::Sha256 { size, .. } = &mut file.expect {
+            *size = Some(actual);
+        }
     }
     Setup {
         engine: engine(&root),
         data,
+        recipes,
         _scratch: scratch,
     }
 }
@@ -114,9 +173,7 @@ fn path_arg(path: &Path) -> OsString {
 }
 
 fn refusal(setup: &Setup) -> String {
-    plan(&setup.data, &setup.engine, ID)
-        .unwrap_err()
-        .to_string()
+    setup.plan().unwrap_err().to_string()
 }
 
 #[test]
@@ -159,7 +216,7 @@ fn the_core_cache_is_bmacs_own_and_the_override_is_debug_only() {
 #[test]
 fn the_arguments_name_the_run_folder_profile_folders_title_and_mods() {
     let s = setup("argv");
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     let mut expected = os(&["-dg"]);
     expected.push(path_arg(&s.data.join("game-run").join(VERSION)));
     expected.push("-dd".into());
@@ -179,7 +236,7 @@ fn the_arguments_name_the_run_folder_profile_folders_title_and_mods() {
 #[test]
 fn the_profile_name_is_one_argument_even_with_spaces() {
     let s = setup("title");
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     let title = launch.args().iter().position(|arg| arg == "-wt").unwrap();
     assert_eq!(launch.args()[title + 1], OsString::from(NAME));
 }
@@ -187,7 +244,7 @@ fn the_profile_name_is_one_argument_even_with_spaces() {
 #[test]
 fn the_environment_moves_the_clients_folders_into_bmacs_and_sets_nothing_else() {
     let s = setup("env");
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     assert_eq!(
         launch.env(),
         [
@@ -214,7 +271,7 @@ fn the_environment_moves_the_clients_folders_into_bmacs_and_sets_nothing_else() 
 #[test]
 fn every_dyld_variable_the_launcher_has_is_removed_and_nothing_else() {
     let s = setup("dyld");
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     let inherited = [
         "DYLD_LIBRARY_PATH",
         "DYLD_INSERT_LIBRARIES",
@@ -262,14 +319,14 @@ fn planning_writes_nothing() {
     };
     let root = s.data.parent().unwrap().to_path_buf();
     let before = listing(&root);
-    plan(&s.data, &s.engine, ID).unwrap();
+    s.plan().unwrap();
     assert_eq!(listing(&root), before);
 }
 
 #[test]
 fn prepare_builds_the_run_folder_from_links_with_the_substitute_library() {
     let s = setup("run-folder");
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     prepare(&launch).unwrap();
     let version = paths::versions_dir(&s.data).join(VERSION);
     let run = s.data.join("game-run").join(VERSION);
@@ -316,7 +373,7 @@ fn prepare_builds_the_run_folder_from_links_with_the_substitute_library() {
 #[test]
 fn prepare_rebuilds_the_run_folder_each_time() {
     let s = setup("rebuild");
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     prepare(&launch).unwrap();
     let run = s.data.join("game-run").join(VERSION);
     fs::write(run.join("stray"), b"").unwrap();
@@ -338,7 +395,7 @@ fn prepare_rebuilds_the_run_folder_each_time() {
 #[test]
 fn prepare_links_the_graphics_set_beside_the_engine_once() {
     let s = setup("angle");
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     let link = s.engine.join("build/Frameworks/mvk-angle");
     let target = s.data.join("launch-files/mvk-angle");
     prepare(&launch).unwrap();
@@ -353,13 +410,25 @@ fn prepare_links_the_graphics_set_beside_the_engine_once() {
 }
 
 #[test]
-fn prepare_leaves_a_real_graphics_folder_beside_the_engine_untouched() {
+fn a_real_graphics_folder_beside_the_engine_is_refused_unnamed_and_left_untouched() {
     let s = setup("angle-real");
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     let real = s.engine.join("build/Frameworks/mvk-angle");
     fs::create_dir_all(&real).unwrap();
     fs::write(real.join("libEGL.dylib"), b"own").unwrap();
-    prepare(&launch).unwrap();
+    let error = s.plan().unwrap_err();
+    assert!(
+        matches!(error, LaunchError::UncheckedGraphicsFolder),
+        "{error:?}"
+    );
+    let message = error.to_string();
+    assert!(message.contains("own graphics folder"), "{message}");
+    assert!(message.contains("not checked"), "{message}");
+    assert!(!message.contains('/'), "{message}");
+    assert!(matches!(
+        prepare(&launch),
+        Err(LaunchError::UncheckedGraphicsFolder)
+    ));
     let meta = fs::symlink_metadata(&real).unwrap();
     assert!(meta.is_dir() && !meta.is_symlink());
     assert_eq!(fs::read(real.join("libEGL.dylib")).unwrap(), b"own");
@@ -368,13 +437,13 @@ fn prepare_leaves_a_real_graphics_folder_beside_the_engine_untouched() {
 #[test]
 fn an_unknown_profile_is_refused_without_writing_a_profiles_file() {
     let s = setup("unknown");
-    let error = plan(&s.data, &s.engine, "p9").unwrap_err();
+    let error = s.plan_at(&s.data, "p9").unwrap_err();
     assert!(
         matches!(error, LaunchError::UnknownProfile { .. }),
         "{error}"
     );
     fs::remove_file(s.data.join(PROFILES_FILE)).unwrap();
-    let error = plan(&s.data, &s.engine, "p1").unwrap_err();
+    let error = s.plan_at(&s.data, "p1").unwrap_err();
     assert!(
         matches!(error, LaunchError::UnknownProfile { .. }),
         "{error}"
@@ -434,7 +503,7 @@ fn an_engine_without_the_sign_in_window_is_refused_before_anything_is_written() 
         .join(CLIENT)
         .with_file_name(gamebundle::SIGN_IN_HELPER);
     fs::set_permissions(&helper, fs::Permissions::from_mode(0o644)).unwrap();
-    let error = plan(&s.data, &s.engine, ID).unwrap_err();
+    let error = s.plan().unwrap_err();
     assert!(
         matches!(error, LaunchError::SignInHelperMissing { .. }),
         "{error}"
@@ -448,32 +517,467 @@ fn an_engine_without_the_sign_in_window_is_refused_before_anything_is_written() 
     }
 }
 
+/// Each file 1.26.71.1's recipe needs, under the data folder, with the role and file name a refusal names.
+const NEEDED: [(&str, &str, &str); 7] = [
+    (
+        "launch-files/mvk-angle/libEGL.dylib",
+        "graphics",
+        "libEGL.dylib",
+    ),
+    (
+        "launch-files/mvk-angle/libGLESv2.dylib",
+        "graphics",
+        "libGLESv2.dylib",
+    ),
+    (
+        "launch-files/mvk-angle/libMoltenVK.dylib",
+        "graphics",
+        "libMoltenVK.dylib",
+    ),
+    (
+        "launch-files/mvk-angle/MoltenVK_icd.json",
+        "graphics",
+        "MoltenVK_icd.json",
+    ),
+    (
+        "launch-files/mods/libmcpelauncher-updates.so",
+        "compatibility mod",
+        "libmcpelauncher-updates.so",
+    ),
+    (
+        "launch-files/mods/patches/libPlayFabMultiplayer.so",
+        "PlayFab",
+        "libPlayFabMultiplayer.so",
+    ),
+    (
+        "versions/1.26.0.2/lib/arm64-v8a/libmaesdk.so",
+        "libmaesdk from 1.26.0.2",
+        "libmaesdk.so",
+    ),
+];
+
+const PLAYFAB: &str = "launch-files/mods/patches/libPlayFabMultiplayer.so";
+
 #[test]
-fn each_missing_launch_file_is_refused_by_name() {
+fn each_missing_launch_file_is_refused_by_role_never_by_path() {
     let s = setup("missing");
-    for file in REQUIRED_LAUNCH_FILES {
-        let path = s.data.join(LAUNCH_FILES_DIR).join(file);
+    for (relative, role, name) in NEEDED {
+        let path = s.data.join(relative);
         fs::rename(&path, path.with_extension("away")).unwrap();
-        let message = refusal(&s);
+        let error = s.plan().unwrap_err();
         assert!(
-            message.contains(&format!("launch-files/{file} is missing")),
-            "{file}: {message}"
+            matches!(&error, LaunchError::MissingFile { role: r, file } if r.to_string() == role && *file == name),
+            "{relative}: {error:?}"
         );
-        assert!(message.contains("M1-launch-files.md"), "{message}");
-        assert!(!message.contains(&*s.data.to_string_lossy()), "{message}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "a launch file is missing: {role} ({name}); see docs/manual/M1-launch-files.md"
+            )
+        );
         fs::rename(path.with_extension("away"), &path).unwrap();
+    }
+    s.plan().unwrap();
+}
+
+#[test]
+fn a_missing_substitute_version_is_refused_by_role() {
+    let s = setup("missing-substitute");
+    fs::remove_dir_all(paths::versions_dir(&s.data).join("1.26.0.2")).unwrap();
+    assert_eq!(
+        refusal(&s),
+        "a launch file is missing: libmaesdk from 1.26.0.2 (libmaesdk.so); see docs/manual/M1-launch-files.md"
+    );
+}
+
+#[test]
+fn each_hashed_file_of_another_build_is_refused_by_role_never_by_path() {
+    let s = setup("wrong-build");
+    for (relative, role, name) in NEEDED {
+        if relative.ends_with(MOD) {
+            continue;
+        }
+        let path = s.data.join(relative);
+        let original = fs::read(&path).unwrap();
+        let mut changed = original.clone();
+        changed[0] ^= 1;
+        fs::write(&path, &changed).unwrap();
+        let error = s.plan().unwrap_err();
+        assert!(
+            matches!(&error, LaunchError::WrongBuild { role: r, file } if r.to_string() == role && *file == name),
+            "{relative}: {error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "a launch file is not the expected build: {role} ({name}); see docs/manual/M1-launch-files.md"
+            )
+        );
+        fs::write(&path, original).unwrap();
+    }
+    s.plan().unwrap();
+}
+
+#[test]
+fn a_missing_file_is_reported_before_another_files_wrong_build() {
+    let s = setup("missing-first");
+    fs::write(s.data.join(NEEDED[0].0), b"another build").unwrap();
+    fs::remove_file(s.data.join(PLAYFAB)).unwrap();
+    assert!(matches!(
+        s.plan().unwrap_err(),
+        LaunchError::MissingFile {
+            role: Role::PlayFab,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn the_mod_is_any_arm64_elf_and_nothing_else() {
+    let s = setup("mod");
+    let path = s.data.join(LAUNCH_FILES_DIR).join(MOD);
+    fs::write(&path, [&ARM64_ELF[..], b"a rebuild"].concat()).unwrap();
+    s.plan().unwrap();
+
+    let mut x86_64 = ARM64_ELF;
+    x86_64[18] = 62;
+    let mut elf32 = ARM64_ELF;
+    elf32[4] = 1;
+    let mut big_endian = ARM64_ELF;
+    big_endian[5] = 2;
+    for (case, bytes) in [
+        ("x86_64", x86_64.to_vec()),
+        ("32-bit", elf32.to_vec()),
+        ("big-endian", big_endian.to_vec()),
+        ("short", ARM64_ELF[..19].to_vec()),
+        ("empty", Vec::new()),
+        ("not ELF", b"#!/bin/sh\n".to_vec()),
+    ] {
+        fs::write(&path, bytes).unwrap();
+        let error = s.plan().unwrap_err();
+        assert!(
+            matches!(
+                error,
+                LaunchError::WrongBuild {
+                    role: Role::CompatibilityMod,
+                    file: "libmcpelauncher-updates.so"
+                }
+            ),
+            "{case}: {error:?}"
+        );
+    }
+}
+
+/// Makes `path` unreadable until the guard is dropped, so a failed test leaves a scratch folder it can delete.
+struct Unreadable(PathBuf);
+
+impl Unreadable {
+    fn new(path: PathBuf) -> Self {
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Unreadable {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o644));
     }
 }
 
 #[test]
-fn a_missing_substitute_library_is_refused_by_name() {
-    let s = setup("missing-substitute");
-    fs::remove_dir_all(paths::versions_dir(&s.data).join("1.26.0.2")).unwrap();
-    let message = refusal(&s);
+fn a_hashed_file_of_another_size_is_another_build_without_being_read() {
+    let s = setup("wrong-size");
+    let path = s.data.join(PLAYFAB);
+    fs::write(&path, b"PlayFab 1.9.0, a longer file").unwrap();
+    let _unreadable = Unreadable::new(path);
+    assert!(matches!(
+        s.plan().unwrap_err(),
+        LaunchError::WrongBuild {
+            role: Role::PlayFab,
+            file: "libPlayFabMultiplayer.so"
+        }
+    ));
+}
+
+#[test]
+fn a_launch_file_that_cannot_be_read_is_refused_by_role_never_by_path() {
+    let s = setup("unreadable");
+    let path = s.data.join(PLAYFAB);
+    let _unreadable = Unreadable::new(path);
+    let error = s.plan().unwrap_err();
     assert!(
-        message.contains("versions/1.26.0.2/lib/arm64-v8a/libmaesdk.so is missing"),
+        matches!(
+            &error,
+            LaunchError::UnreadableFile {
+                role: Role::PlayFab,
+                file: "libPlayFabMultiplayer.so",
+                source
+            } if source.kind() == io::ErrorKind::PermissionDenied
+        ),
+        "{error:?}"
+    );
+    let message = error.to_string();
+    assert!(
+        message.starts_with("could not read a launch file: PlayFab (libPlayFabMultiplayer.so): "),
         "{message}"
     );
+    assert!(!message.contains('/'), "{message}");
+}
+
+#[test]
+fn a_launch_file_that_is_a_folder_is_missing() {
+    let s = setup("folder");
+    let path = s.data.join(PLAYFAB);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(matches!(
+        s.plan().unwrap_err(),
+        LaunchError::MissingFile {
+            role: Role::PlayFab,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn the_built_in_recipe_checks_the_documented_files() {
+    let recipes = recipe::builtin();
+    assert_eq!(
+        recipes.iter().map(|r| r.version).collect::<Vec<_>>(),
+        [VERSION]
+    );
+    let launch_files: Vec<_> = recipes[0]
+        .files
+        .iter()
+        .filter_map(|file| match file.location {
+            Location::LaunchFiles(path) => Some(path),
+            Location::Substitute { .. } => None,
+        })
+        .collect();
+    assert_eq!(launch_files, REQUIRED_LAUNCH_FILES);
+    let hashes = [
+        Some((recipe::LIBEGL_SHA256, recipe::LIBEGL_SIZE)),
+        Some((recipe::LIBGLESV2_SHA256, recipe::LIBGLESV2_SIZE)),
+        Some((recipe::LIBMOLTENVK_SHA256, recipe::LIBMOLTENVK_SIZE)),
+        Some((recipe::MOLTENVK_ICD_SHA256, recipe::MOLTENVK_ICD_SIZE)),
+        None,
+        Some((recipe::PLAYFAB_SHA256, recipe::PLAYFAB_SIZE)),
+        Some((
+            recipe::LIBMAESDK_1_26_0_2_SHA256,
+            recipe::LIBMAESDK_1_26_0_2_SIZE,
+        )),
+    ];
+    let expected: Vec<(String, String, Expect)> = NEEDED
+        .iter()
+        .zip(hashes)
+        .map(|((path, role, _), hash)| {
+            let expect = hash.map_or(Expect::Arm64Elf, |(hex, size)| Expect::Sha256 {
+                hex: hex.to_owned(),
+                size: Some(size),
+            });
+            ((*path).to_owned(), (*role).to_owned(), expect)
+        })
+        .collect();
+    let actual: Vec<(String, String, Expect)> = recipes[0]
+        .files
+        .iter()
+        .map(|file| {
+            (
+                file.relative().display().to_string(),
+                file.role.to_string(),
+                file.expect.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(actual, expected);
+}
+
+/// Each hash constant cites the doc that records it, which must still hold it.
+#[test]
+fn each_hash_is_the_one_its_doc_records() {
+    let latest_release = include_str!("../../../../docs/upstream/latest-release.md");
+    let latest_release_run = include_str!("../../../../docs/upstream/latest-release-run.md");
+    for hash in [
+        recipe::LIBEGL_SHA256,
+        recipe::LIBGLESV2_SHA256,
+        recipe::LIBMOLTENVK_SHA256,
+        recipe::MOLTENVK_ICD_SHA256,
+    ] {
+        assert!(latest_release.contains(&format!("`{hash}`")), "{hash}");
+    }
+    for hash in [recipe::PLAYFAB_SHA256, recipe::LIBMAESDK_1_26_0_2_SHA256] {
+        assert!(latest_release_run.contains(&format!("`{hash}`")), "{hash}");
+    }
+}
+
+#[test]
+fn the_hash_override_replaces_named_hashes_and_refuses_anything_else() {
+    let hex = "ab".repeat(32);
+    let recipes = recipe::with_hashes(recipe::builtin(), &format!("{hex}  {PLAYFAB}\n\n")).unwrap();
+    let playfab = recipes[0]
+        .files
+        .iter()
+        .find(|file| file.role == Role::PlayFab)
+        .unwrap();
+    assert_eq!(
+        playfab.expect,
+        Expect::Sha256 {
+            hex: hex.clone(),
+            size: None
+        }
+    );
+    assert_eq!(
+        recipes[0].files[0].expect,
+        Expect::Sha256 {
+            hex: recipe::LIBEGL_SHA256.to_owned(),
+            size: Some(recipe::LIBEGL_SIZE)
+        }
+    );
+    let egl = NEEDED[0].0;
+    for (bad, why) in [
+        (format!("{hex} {egl}"), "is not"),
+        (format!("{}  {egl}", "AB".repeat(32)), "lowercase"),
+        (format!("{}  {egl}", "ab".repeat(31)), "lowercase"),
+        (format!("{hex}  launch-files/{MOD}"), "no recipe"),
+        (format!("{hex}  launch-files/elsewhere.so"), "no recipe"),
+    ] {
+        let error = recipe::with_hashes(recipe::builtin(), &bad).unwrap_err();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+}
+
+#[test]
+fn the_hash_override_is_debug_only_and_absolute() {
+    let s = setup("override");
+    let file = s.data.join("hashes.txt");
+    fs::write(&file, fixture_hashes(&s.data)).unwrap();
+    let file = Some(file.into_os_string());
+    assert_eq!(
+        recipe::recipes_from(file.clone(), true).unwrap(),
+        recipe::with_hashes(recipe::builtin(), &fixture_hashes(&s.data)).unwrap()
+    );
+    assert_eq!(
+        recipe::recipes_from(file, false).unwrap(),
+        recipe::builtin()
+    );
+    assert_eq!(recipe::recipes_from(None, true).unwrap(), recipe::builtin());
+    let relative = recipe::recipes_from(Some("hashes.txt".into()), true).unwrap_err();
+    assert!(
+        matches!(relative, LaunchError::BadHashOverride { .. }),
+        "{relative}"
+    );
+    let missing = recipe::recipes_from(Some(s.data.join("none.txt").into()), true).unwrap_err();
+    assert!(
+        missing
+            .to_string()
+            .starts_with("could not use BMAC_LAUNCH_HASHES"),
+        "{missing}"
+    );
+}
+
+#[test]
+fn the_fixture_files_fail_the_built_in_hashes() {
+    let s = setup("built-in");
+    let error = plan_with(&s.data, &s.engine, ID, &recipe::builtin()).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LaunchError::WrongBuild {
+                role: Role::Graphics,
+                file: "libEGL.dylib"
+            }
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn check_is_ready_when_the_launch_could_start() {
+    let s = setup("check-ready");
+    assert_eq!(s.check(ID).unwrap(), s.plan().unwrap());
+}
+
+#[test]
+fn check_gives_each_reason_a_launch_cannot_start() {
+    let s = setup("check-reasons");
+    write_profiles(&s.data, None);
+    assert!(matches!(s.check(ID), Err(LaunchError::NoVersion { .. })));
+
+    write_profiles(&s.data, Some("1.26.99.1"));
+    assert!(matches!(s.check(ID), Err(LaunchError::NotInstalled { .. })));
+
+    install(&s.data, "1.21.72.01", &[]);
+    write_profiles(&s.data, Some("1.21.72.01"));
+    assert!(matches!(s.check(ID), Err(LaunchError::NoRecipe { .. })));
+
+    write_profiles(&s.data, Some(VERSION));
+    fs::remove_file(s.engine.join(BUILT_MARKER)).unwrap();
+    assert!(matches!(
+        s.check(ID),
+        Err(LaunchError::EngineNotBuilt { .. })
+    ));
+    fs::write(s.engine.join(BUILT_MARKER), b"").unwrap();
+
+    let playfab = s.data.join(PLAYFAB);
+    fs::rename(&playfab, playfab.with_extension("away")).unwrap();
+    assert!(matches!(
+        s.check(ID),
+        Err(LaunchError::MissingFile {
+            role: Role::PlayFab,
+            ..
+        })
+    ));
+    fs::write(&playfab, b"PlayFab 1.9.0").unwrap();
+    assert!(matches!(
+        s.check(ID),
+        Err(LaunchError::WrongBuild {
+            role: Role::PlayFab,
+            ..
+        })
+    ));
+    fs::rename(playfab.with_extension("away"), &playfab).unwrap();
+    s.check(ID).unwrap();
+}
+
+/// A game for the profile `p1`: the helper bundle's executable linked to `/bin/sleep`, so the process runs the
+/// bundle's executable as a launch's game does.
+fn sleeping_game(data: &Path) -> Playing {
+    let executable = gamebundle::Part::Executable.path(&gamebundle::bundle_dir(data));
+    fs::create_dir_all(executable.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink("/bin/sleep", &executable).unwrap();
+    let mut command = Command::new(executable);
+    command.arg("30");
+    claim(data)
+        .unwrap()
+        .start_command(
+            data,
+            command,
+            "p1",
+            &data.join("logs/p1/20261219T153012Z.log"),
+            Duration::from_millis(500),
+        )
+        .unwrap()
+}
+
+#[test]
+fn check_names_the_profile_whose_game_runs_before_reading_any_launch_file() {
+    let s = setup("check-playing");
+    let game = sleeping_game(&s.data);
+    fs::remove_file(s.data.join(PLAYFAB)).unwrap();
+    let error = s.check(ID).unwrap_err();
+    assert!(
+        matches!(&error, LaunchError::Playing { profile } if profile == "p1"),
+        "{error:?}"
+    );
+    assert!(matches!(s.check("p9"), Err(LaunchError::Playing { .. })));
+    game.stop().unwrap();
+    assert!(matches!(
+        s.check(ID),
+        Err(LaunchError::MissingFile {
+            role: Role::PlayFab,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -499,7 +1003,7 @@ fn a_socket_path_of_103_bytes_is_allowed_and_104_refused() {
         fs::rename(&current, &data).unwrap();
         current = data.clone();
         assert_eq!(socket_path(&data).as_os_str().len(), bytes);
-        let planned = plan(&data, &s.engine, ID);
+        let planned = s.plan_at(&data, ID);
         if allowed {
             assert!(planned.is_ok(), "{bytes} bytes: {:?}", planned.err());
         } else {
@@ -517,7 +1021,7 @@ fn a_socket_path_longer_than_macos_allows_is_refused() {
     let s = setup("socket");
     let deep = s.data.with_file_name("x".repeat(60));
     fs::rename(&s.data, &deep).unwrap();
-    let error = plan(&deep, &s.engine, ID).unwrap_err();
+    let error = s.plan_at(&deep, ID).unwrap_err();
     assert!(
         matches!(error, LaunchError::SocketPathTooLong { .. }),
         "{error}"
@@ -528,7 +1032,7 @@ fn a_socket_path_longer_than_macos_allows_is_refused() {
 #[test]
 fn each_launch_gets_its_own_log_under_the_profiles_folder_in_logs() {
     let s = setup("log");
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     let first = open_log(&launch).unwrap();
     let second = open_log(&launch).unwrap();
     let dir = s.data.join("logs").join(ID);
@@ -548,7 +1052,7 @@ fn each_launch_gets_its_own_log_under_the_profiles_folder_in_logs() {
 fn a_logs_folder_that_cannot_be_written_refuses_the_launch() {
     let s = setup("log-refused");
     fs::write(s.data.join("logs"), b"").unwrap();
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     let error = open_log(&launch).unwrap_err().to_string();
     assert!(
         error.starts_with(&format!(
@@ -565,7 +1069,7 @@ fn a_linked_logs_folder_refuses_the_launch_and_writes_nothing_through_it() {
     let elsewhere = s.data.with_file_name("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, s.data.join("logs")).unwrap();
-    let launch = plan(&s.data, &s.engine, ID).unwrap();
+    let launch = s.plan().unwrap();
     let error = open_log(&launch).unwrap_err().to_string();
     assert_eq!(
         error,

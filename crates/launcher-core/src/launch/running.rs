@@ -161,7 +161,7 @@ impl Claim {
 
     /// Starts `command` as [`Game::start`] does and records it as `profile`'s game. A record that cannot be
     /// written stops the game again.
-    fn start_command(
+    pub(super) fn start_command(
         self,
         data_dir: &Path,
         command: Command,

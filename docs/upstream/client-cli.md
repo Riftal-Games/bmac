@@ -290,6 +290,33 @@ The bedrock-mc fork adds `MCPELAUNCHER_ANGLE_DIR` to override this (see its env 
 Not found in the repos read: the code that consumes `elg_lib` (it is not in [gw], [cli] or [bcli]), and any
 `mvk-angle` packaging step in [mb] at the commit read. S-1 must confirm both.
 
+## bmac's launch files for 1.26.71.1, checked by hash (T-059)
+
+bmac's recipe for 1.26.71.1 (crates/launcher-core/src/launch/recipe.rs) needs these files beyond the engine and the
+version folder. `bmac launch <id> --check`, `bmac launch` and `--dry-run` refuse a missing file or one whose sha256
+differs, naming its role and file name, never its path. Paths are under `<data dir>`.
+
+| Role | Path | Checked by | Expected | Source of the value |
+|---|---|---|---|---|
+| graphics | `launch-files/mvk-angle/libEGL.dylib` | sha256 | `790a45539be9f94f27b9e145e1d73c00c69a8eeab65ccfc8b53a229a7af8010e` | latest-release.md, "The MoltenVK set" |
+| graphics | `launch-files/mvk-angle/libGLESv2.dylib` | sha256 | `0450910c3570d2118a6de0cf24f247c215e1813be978fc0a367c0766149b0b92` | latest-release.md, "The MoltenVK set" |
+| graphics | `launch-files/mvk-angle/libMoltenVK.dylib` | sha256 | `6979d03daad0474786d7601c835db2d6830dc50b47df9fdbce61acbabae60487` | latest-release.md, "The MoltenVK set" |
+| graphics | `launch-files/mvk-angle/MoltenVK_icd.json` | sha256 | `578ff08cd0d8734619357541771a5abc9c3470ca300030219a971a9e9dbbe466` | latest-release.md, "The MoltenVK set" |
+| compatibility mod | `launch-files/mods/libmcpelauncher-updates.so` | presence and ELF header | 64-bit, little-endian, `e_machine` 183 (arm64) | Built from source (ADR-015, section 2), so a rebuild has another hash |
+| PlayFab | `launch-files/mods/patches/libPlayFabMultiplayer.so` | sha256 | `09265e74a9bff1b1b832a7c7f8338edc8951864ba4aa04e4b3fb5ba70e3c55ab` | latest-release-run.md, "Downloads" (PlayFab 1.9.5) |
+| libmaesdk from 1.26.0.2 | `versions/1.26.0.2/lib/arm64-v8a/libmaesdk.so` | sha256 | `2f0c734b3596758303b5bc884c02cc85b659ac97a173470b4add83a757291c87` | latest-release-run.md, "Downloads" |
+
+Every file is looked for before any is hashed, so a missing file is reported without reading the others. A hashed
+file's size is compared first (sizes from latest-release.md and ADR-015's table), so a file of another size is
+refused as another build without being read. A real folder at the engine's `build/Frameworks/mvk-angle`, where bmac
+links the checked graphics set, is refused as an unchecked graphics folder, since the client would load it instead. A running
+game is reported before any file is read: `--check` names its profile, whichever profile was asked about. The wrong
+PlayFab crashes the game without a clear error (ADR-011), which is why it is hashed rather than only looked for.
+
+Debug builds only: `BMAC_LAUNCH_HASHES` names a file of `shasum -a 256` lines (`<sha256>  <path under the data
+folder>`) that replaces the expected hash of each file it names. The CLI tests point it at hashes of their fixture
+files. A line naming a file the recipe does not hash is refused.
+
 ## bmac's launch (T-055)
 
 `bmac launch <profile id>` (crates/launcher-core/src/launch) starts the helper bundle's executable with

@@ -63,14 +63,19 @@ enum Command {
     /// the same output; a profile keeps its newest 10. Prints the game's pid on stderr once it starts. Ctrl+C or
     /// SIGTERM stops the game, killing it if it has not quit after 10 s, as does "bmac stop" from another terminal.
     /// Exits 0 when the player quits or the game is stopped; otherwise prints one "incompatible" or "crashed" line
-    /// and exits non-zero. Refuses while a game runs: bmac runs one game at a time.
+    /// and exits non-zero. Before starting, refuses with the one reason the game cannot start, as --check prints
+    /// it: bmac runs one game at a time, and checks the launch files against the hashes of the builds it expects.
     Launch {
         /// The profile's id, as "bmac profiles list" prints it.
         profile: String,
         /// Print the executable, arguments, environment and working directory instead, one tab-separated
         /// "executable", "arg", "env", "unset" or "cwd" line each, and write nothing.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "check")]
         dry_run: bool,
+        /// Start nothing: print "ready" and exit 0 if the game can start now, else print the reason it cannot and
+        /// exit 1.
+        #[arg(long)]
+        check: bool,
     },
     /// Stop the running game, whichever bmac process started it: SIGTERM, then SIGKILL if it has not quit after
     /// 10 s. Prints "stopped" once it has ended, or "no game is running"; both exit 0.
@@ -205,7 +210,17 @@ fn main() -> ExitCode {
         Command::Google(command) => google(command),
         Command::Profiles(command) => profiles(command),
         Command::GameBundle { client } => game_bundle(&client),
-        Command::Launch { profile, dry_run } => launch_profile(&profile, dry_run),
+        Command::Launch {
+            profile,
+            dry_run: true,
+            ..
+        } => launch_dry_run(&profile),
+        Command::Launch {
+            profile,
+            check: true,
+            ..
+        } => launch_check(&profile),
+        Command::Launch { profile, .. } => launch_profile(&profile),
         Command::Stop => stop(),
     }
 }
@@ -222,7 +237,7 @@ fn stop() -> ExitCode {
     }
 }
 
-fn launch_profile(profile: &str, dry_run: bool) -> ExitCode {
+fn launch_dry_run(profile: &str) -> ExitCode {
     let planned = || -> CliResult<Launch> {
         Ok(launch::plan(
             &paths::data_dir()?,
@@ -230,16 +245,43 @@ fn launch_profile(profile: &str, dry_run: bool) -> ExitCode {
             profile,
         )?)
     };
-    let planned = match planned() {
+    match planned() {
+        Ok(planned) => write_stdout(&dry_run_text(&planned)),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// [`launch::check`] for `profile` on this Mac's data folder and pinned engine.
+fn checked(profile: &str) -> CliResult<Launch> {
+    Ok(launch::check(
+        &paths::data_dir()?,
+        &launch::engine_dir()?,
+        profile,
+    )?)
+}
+
+/// The answer is the output, so a reason goes to stdout like "ready" does.
+fn launch_check(profile: &str) -> ExitCode {
+    match checked(profile) {
+        Ok(_) => write_stdout("ready\n"),
+        Err(reason) => {
+            let _ = write_stdout(&format!("{reason}\n"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn launch_profile(profile: &str) -> ExitCode {
+    let planned = match checked(profile) {
         Ok(planned) => planned,
         Err(error) => {
             eprintln!("bmac: {error}");
             return ExitCode::FAILURE;
         }
     };
-    if dry_run {
-        return write_stdout(&dry_run_text(&planned));
-    }
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [SIGINT, SIGTERM] {
         if let Err(error) = signal_hook::flag::register(signal, Arc::clone(&stop)) {
@@ -745,17 +787,31 @@ mod tests {
     }
 
     #[test]
-    fn launch_takes_a_profile_and_an_optional_dry_run() {
+    fn launch_takes_a_profile_and_either_dry_run_or_check() {
         let cli = Cli::try_parse_from(["bmac", "launch", "p2", "--dry-run"]).unwrap();
         assert!(
-            matches!(cli.command, Command::Launch { profile, dry_run: true } if profile == "p2")
+            matches!(cli.command, Command::Launch { profile, dry_run: true, check: false } if profile == "p2")
         );
+        let cli = Cli::try_parse_from(["bmac", "launch", "p2", "--check"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Launch {
+                dry_run: false,
+                check: true,
+                ..
+            }
+        ));
         let cli = Cli::try_parse_from(["bmac", "launch", "p2"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Launch { dry_run: false, .. }
+            Command::Launch {
+                dry_run: false,
+                check: false,
+                ..
+            }
         ));
         assert!(Cli::try_parse_from(["bmac", "launch"]).is_err());
+        assert!(Cli::try_parse_from(["bmac", "launch", "p2", "--check", "--dry-run"]).is_err());
     }
 
     #[test]
