@@ -13,6 +13,9 @@ paths:
   - scripts/fetch-core.sh
   - docs/upstream/patches.md
   - docs/upstream/core-build.md
+  - docs/upstream/xbox-sign-in.md
+  - docs/upstream/licenses.md
+  - crates/signin-window/**
 ---
 
 ## Goal
