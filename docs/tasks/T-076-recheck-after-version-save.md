@@ -3,7 +3,7 @@ id: T-076
 title: Check the game again once a chosen version is saved
 milestone: M1
 area: ui
-status: in_progress
+status: done
 depends_on: [T-065]
 e2e: false
 paths:
@@ -29,3 +29,8 @@ checks again after the save lands. Only a reload clears it.
 - T-065 Result; T-068 Log (the e2e run that found it).
 
 ## Log
+
+## Result
+Merged (2026-12-19), full gate PASS. The game check's key in Library.tsx also records whether the shown profile's
+version is being saved, so the end of the save cancels any check in flight and checks the stored profile again.
+Tests: the race (no_version while saving, ready after), a late stale answer ignored, and a failed save.
