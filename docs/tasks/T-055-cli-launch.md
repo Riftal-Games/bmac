@@ -3,7 +3,7 @@ id: T-055
 title: Start a profile's game from the CLI with bmac launch
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: [S-15]
 e2e: false
 paths:
@@ -75,3 +75,12 @@ returns when the game exits.
 ## Log
 - 2026-12-19 Nasir allowed the main session to copy the earlier test copies (ANGLE/MoltenVK set, the mod built from
   source, PlayFab 1.9.5) into `<data dir>/launch-files/` for local testing; done. 1.26.0.2 stays installed.
+
+## Result
+Merged 3cb5573 (2026-12-19), full gate PASS. `bmac launch <id> [--dry-run]` plans without writing, lays out the
+run folder (links only), the `Frameworks/mvk-angle` link and the helper bundle, strips `DYLD_*` and
+`ANGLE_DEFAULT_PLATFORM`, and returns the game's exit code. Live (main session, Deskward): profile "Survival" on
+1.26.71.1 opened a window titled "Survival" with "bmac" in the menu bar; the log shows `Loaded Minecraft library`
+and `OpenGL ES 3.1 (ANGLE 2.1.44625 …)`; a Creative world loaded (`Player Spawned`). Upstream's
+`Application Support/mcpelauncher` and `Caches/mcpelauncher` did not exist before or after. Untested: Ctrl+C
+(T-056), two launches of one version (T-058).

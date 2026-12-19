@@ -1,7 +1,7 @@
 # Status
 Milestone: M0 (bootstrap and spikes); M3a (in-app Google Play download) pulled forward, running alongside
-Last merged: T-069 (c73292f): a half-written version folder no longer blocks Download
-In progress: T-055 (bmac launch; live check passed, review fixes), T-070 (download failure lines). M1 runs in order T-056 to T-068.
+Last merged: T-055 (3cb5573): bmac launch starts 1.26.71.1 for a profile; a world loads
+In progress: T-056 (stop game), T-070 (download failure lines). M1 runs in order T-056 to T-068.
 Next: S-1, which waits on Nasir
 Game launch: S-8 done (1.21.72.01 plays on bmac-core); S-9 investigates the unsupported-device notice
 Waiting on Nasir (S-1):
@@ -14,8 +14,8 @@ Waiting on Nasir (S-1):
 | id | title | area | status |
 |---|---|---|---|
 | S-15 | Lay out how the files 1.26.71.1 needs beyond the engine reach a player's Mac (ADR-015) | docs | done |
-| T-055 | Start a profile's game from the CLI with bmac launch | backend | in_progress |
-| T-056 | Stop a game bmac started | backend | todo |
+| T-055 | Start a profile's game from the CLI with bmac launch | backend | done |
+| T-056 | Stop a game bmac started | backend | in_progress |
 | T-057 | Capture each game's output in a log file bmac follows | backend | todo |
 | T-058 | One running game at a time; `bmac stop` | backend | todo |
 | T-059 | Report whether a profile's game can start | backend | todo |

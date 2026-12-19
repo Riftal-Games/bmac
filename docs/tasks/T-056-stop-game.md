@@ -3,7 +3,7 @@ id: T-056
 title: Stop a game bmac started, killing it when it does not quit
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-055]
 e2e: false
 paths:
