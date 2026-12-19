@@ -29,6 +29,7 @@ Waiting on Nasir (S-1):
 | T-067 | Smoke launch in the full gate | infra | todo |
 | T-071 | Make the game quit cleanly when bmac stops it | core | done |
 | T-072 | Make Cmd+Q and the window's close button save the game | core | done |
+| T-073 | List only versions bmac can launch | backend | todo |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | todo |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
