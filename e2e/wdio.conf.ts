@@ -133,6 +133,9 @@ export const config: WebdriverIO.Config = {
           BMAC_GOOGLE_SIGNIN_URL: `${mockUrl}/signin`,
           // Play starts the stand-in client in place of the engine (debug builds only).
           BMAC_GAME_CLIENT: gameClient,
+          // The stand-in's check also refuses missing or wrong launch files, as a real launch does (debug builds
+          // only). So the play spec needs the launch files the download spec fetches.
+          BMAC_STAND_IN_CHECKS_FILES: "1",
           BMAC_LAUNCH_SOURCES: launchSources,
           BMAC_LAUNCH_HASHES: launchHashes,
           // Only for the app, never this process: ureq then sends a request for any other host to the mock as a

@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { browser, $, expect } from "@wdio/globals";
 import { keychainStamp, keychainState, UNREADABLE } from "../keychain";
@@ -6,6 +8,13 @@ import { keychainStamp, keychainState, UNREADABLE } from "../keychain";
 // Set by wdio.conf.ts, which starts the mock (crates/launcher-core/examples/mock_google.rs) and the data folder.
 const mockUrl = process.env.BMAC_E2E_MOCK_URL ?? "";
 const dataDir = process.env.BMAC_E2E_DATA_DIR ?? "";
+// The `BMAC_LAUNCH_HASHES` file the app checks the launch files against: `<sha256>  <path under the data folder>`.
+const launchHashes = process.env.BMAC_E2E_LAUNCH_HASHES ?? "";
+
+// The card's one label for every launch file (ui/src/versions/downloadText.ts).
+const OTHER_FILES = "Other files";
+const PLAYFAB = "launch-files/mods/patches/libPlayFabMultiplayer.so";
+const SUBSTITUTE_SPLIT = "GET /apk/1.26.0.2-split.apk";
 
 type MockState = {
   requests: string[];
@@ -20,6 +29,51 @@ async function mockState(): Promise<MockState> {
   const response = await fetch(`${mockUrl}/__mock/state`);
   return (await response.json()) as MockState;
 }
+
+/** Each launch file a download places, with the sha256 the mock served it with. */
+function expectedLaunchFiles(): { file: string; sha256: string }[] {
+  return readFileSync(launchHashes, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [sha256, file] = line.split(/\s+/);
+      return { file, sha256 };
+    });
+}
+
+const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/** Processes started for this run's data folder, whose path every launch passes in its arguments. */
+const thisRunsProcesses = () =>
+  spawnSync("pgrep", ["-f", "--", dataDir], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+
+type DownloadRecord = { bars: number; card: boolean; actionBesideCard: boolean; labels: string[] };
+
+/**
+ * Records every frame of the next download in `window.downloadRecord`, as it can end before a WebDriver poll sees it:
+ * how many bars the pane ever held, whether the card stood in for the main action, and every file name it showed.
+ */
+async function recordDownload() {
+  await browser.execute(() => {
+    const record = { bars: 0, card: false, actionBesideCard: false, labels: [] as string[] };
+    (window as unknown as { downloadRecord: typeof record }).downloadRecord = record;
+    const look = () => {
+      const main = document.querySelector("main");
+      if (!main) return;
+      record.bars = Math.max(record.bars, main.querySelectorAll('[role="progressbar"]').length);
+      const card = main.querySelector('[data-testid="download-card"]');
+      if (!card) return;
+      record.card = true;
+      if (main.querySelector("button[data-main-action]")) record.actionBesideCard = true;
+      const label = card.querySelector("[data-current-file]")?.textContent;
+      if (label && !record.labels.includes(label)) record.labels.push(label);
+    };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+}
+
+const downloadRecord = () =>
+  browser.execute(() => (window as unknown as { downloadRecord: DownloadRecord }).downloadRecord);
 
 const account = () => $('button[aria-label="Account"]');
 const versionTrigger = () => $('main [role="combobox"]');
@@ -155,6 +209,8 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await list.waitForDisplayed({ reverse: true, timeout: 5_000 });
     await expect(versionTrigger()).toHaveAttribute("aria-label", `Version ${newest}`, { wait: 10_000 });
     await expect($('nav[aria-label="Library"]')).toHaveText(expect.stringContaining(`${newest} · Not downloaded`));
+    // Only the sidebar marks a version not downloaded; the header's Download is enough there.
+    await expect($("main")).not.toHaveText(expect.stringContaining("Not downloaded"));
     await browser.waitUntil(() => browser.execute(() => document.getAnimations().length === 0));
   });
 
@@ -246,34 +302,14 @@ describe("Google sign-in, terms and download against the local mock", () => {
     expect((await mockState()).accept_tos).toBe(2);
   });
 
-  // An observer records every frame of the download, which can end before a WebDriver poll sees it: how many bars the
-  // pane ever held, whether the card stood in for the main action, and every file name the card showed.
   it("starts the download from the header, with one bar in the main action's place", async () => {
     const { newest } = await mockState();
     await waitForAction("Download");
-    await browser.execute(() => {
-      const record = { bars: 0, card: false, actionBesideCard: false, labels: [] as string[] };
-      (window as unknown as { downloadRecord: typeof record }).downloadRecord = record;
-      const look = () => {
-        const main = document.querySelector("main");
-        if (!main) return;
-        record.bars = Math.max(record.bars, main.querySelectorAll('[role="progressbar"]').length);
-        const card = main.querySelector('[data-testid="download-card"]');
-        if (!card) return;
-        record.card = true;
-        if (main.querySelector("button[data-main-action]")) record.actionBesideCard = true;
-        const label = card.querySelector("[data-current-file]")?.textContent;
-        if (label && !record.labels.includes(label)) record.labels.push(label);
-      };
-      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
-    });
+    await recordDownload();
     await mainAction().click();
     const card = $('main [data-testid="download-card"]');
     await card.waitForExist({ timeout: 5_000 }).catch(() => {});
-    const record = await browser.execute(
-      () => (window as unknown as { downloadRecord: { card: boolean } }).downloadRecord,
-    );
-    expect(record.card).toBe(true);
+    expect((await downloadRecord()).card).toBe(true);
     // The mock's download can end within a frame or two, so the screenshot after this test catches the card only
     // when it is quick.
     if (await card.isExisting()) {
@@ -284,29 +320,93 @@ describe("Google sign-in, terms and download against the local mock", () => {
 
   // Play turns on only once the game check finds the version and its launch files in place, so the wait can outlast
   // mocha's 60 s.
-  it("finishes the download and turns it into Play", async function () {
+  it("finishes the download, launch files included, and turns it into Play", async function () {
     this.timeout(120_000);
     const { newest } = await mockState();
     await waitForAction("Play", 90_000);
-    const record = await browser.execute(
-      () =>
-        (window as unknown as { downloadRecord: { bars: number; card: boolean; actionBesideCard: boolean; labels: string[] } })
-          .downloadRecord,
-    );
+    const record = await downloadRecord();
+    console.log(`download card labels: ${JSON.stringify(record.labels)}`);
     expect(record.bars).toBe(1);
     expect(record.actionBesideCard).toBe(false);
-    expect(record.labels.length).toBeGreaterThan(0);
+    expect(record.labels).toContain(OTHER_FILES);
     for (const label of record.labels) expect(label).not.toMatch(/\.apk$/);
     await expect($('main [data-testid="download-card"]')).not.toBeExisting();
     const folder = path.join(dataDir, "versions", newest);
     expect(existsSync(path.join(folder, "lib/arm64-v8a/libminecraftpe.so"))).toBe(true);
     await expect($('nav[aria-label="Library"]')).not.toHaveText(expect.stringContaining("Not downloaded"));
+    await expect($("main")).not.toHaveText(expect.stringContaining("Not downloaded"));
+  });
+
+  it("placed each launch file with the mock's hash, reading 1.26.0.2's split only by ranges", async () => {
+    const expected = expectedLaunchFiles();
+    // Four graphics files, PlayFab, the mod and the libmaesdk substitute.
+    expect(expected).toHaveLength(7);
+    for (const { file, sha256: wanted } of expected) {
+      const placed = path.join(dataDir, file);
+      expect([file, existsSync(placed)]).toEqual([file, true]);
+      expect([file, sha256(placed)]).toEqual([file, wanted]);
+    }
+    const { requests } = await mockState();
+    for (const request of [
+      "GET /launch-files/playfab.zip",
+      "GET /launch-files/mvk-angle.zip",
+      "GET /launch-files/libmcpelauncher-updates.so",
+    ]) {
+      expect(requests).toContain(request);
+    }
+    const reads = requests.filter((line) => line.startsWith(SUBSTITUTE_SPLIT));
+    console.log(`1.26.0.2 split reads:\n${reads.join("\n")}`);
+    expect(reads.length).toBeGreaterThan(0);
+    let read = 0;
+    for (const line of reads) {
+      const span = /^GET \/apk\/1\.26\.0\.2-split\.apk bytes=(\d+)-(\d+)$/.exec(line);
+      expect([line, span !== null]).toEqual([line, true]);
+      read += Number(span![2]) - Number(span![1]) + 1;
+    }
+    // The split pads its library with 20 MB, which only a whole-file read would fetch.
+    expect(read).toBeLessThan(1024 * 1024);
+    expect(requests.filter((line) => line.includes("1.26.0.2-base.apk"))).toEqual([]);
+  });
+
+  // The check that decided Play ran before the file went, so Play is still on; the launch checks again and refuses.
+  it("refuses Play when the PlayFab file is missing, and offers Download in its place", async () => {
+    rmSync(path.join(dataDir, PLAYFAB));
+    await waitForAction("Play", 1_000);
+    await mainAction().click();
+    await waitForAction("Download");
+    expect(thisRunsProcesses()).toEqual([]);
+    expect(existsSync(path.join(dataDir, "game-running.json"))).toBe(false);
+    await expect($("main")).not.toHaveText(expect.stringContaining("Not downloaded"));
+    await expect($('nav[aria-label="Library"]')).not.toHaveText(expect.stringContaining("Not downloaded"));
+  });
+
+  it("downloads only the PlayFab archive again, then turns on Play", async function () {
+    this.timeout(120_000);
+    await waitForAction("Download");
+    const before = (await mockState()).requests.length;
+    await recordDownload();
+    await mainAction().click();
+    await waitForAction("Play", 90_000);
+    const fetched = (await mockState()).requests.slice(before);
+    console.log(`requests for the missing launch file:\n${fetched.join("\n")}`);
+    expect(fetched.filter((line) => /^GET \/(apk|launch-files)\//.test(line))).toEqual([
+      "GET /launch-files/playfab.zip",
+    ]);
+    const record = await downloadRecord();
+    console.log(`download card labels: ${JSON.stringify(record.labels)}`);
+    expect(record.card).toBe(true);
+    expect(record.labels).toEqual([OTHER_FILES]);
+    const playfab = expectedLaunchFiles().find(({ file }) => file === PLAYFAB);
+    expect(sha256(path.join(dataDir, PLAYFAB))).toBe(playfab?.sha256);
   });
 
   it("sent nothing to another host and added no Keychain item", async () => {
     const state = await mockState();
     console.log(`mock requests:\n${state.requests.join("\n")}`);
     expect(state.foreign).toEqual([]);
+    // Two explicit Accepts: the first terms, then the changed ones.
+    expect(state.accept_tos).toBe(2);
+    expect(state.requests.filter((line) => line === "POST /fdfe/acceptTos")).toHaveLength(2);
     for (const request of [
       "GET /signin",
       "POST /checkin",
