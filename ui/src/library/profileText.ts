@@ -47,7 +47,7 @@ const tryAgain = "Download failed. Try again.";
 
 /**
  * The profile header's line for a failed download: one sentence saying what the player can do. The Download button is
- * the retry, so no line asks for one. Get the game keeps its own, longer copy in downloadText.ts.
+ * the retry, so no line asks for one.
  */
 export const downloadFailureLines: Record<DownloadErrorKind, string> = {
   network: "Couldn't download. Check your connection.",

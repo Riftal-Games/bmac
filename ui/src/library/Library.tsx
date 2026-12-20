@@ -7,11 +7,10 @@ import { PlayTermsDialog } from "../google/PlayTerms";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
 import { useGoogleTerms } from "../google/useGoogleTerms";
 import { downloadAnnouncement } from "../versions/downloadText";
-import { GetTheGame } from "../versions/GetTheGame";
 import type { DownloadState } from "../versions/useDownload";
 import { useRemoteVersions } from "../versions/useRemoteVersions";
 import { mainAction } from "./headerAction";
-import { DownloadIcon, SettingsIcon } from "./icons";
+import { SettingsIcon } from "./icons";
 import { ease, focusRing } from "./motion";
 import { ProfileList, type ProfilesView } from "./ProfileList";
 import { ProfilePane, type ActionControl, type VersionControl } from "./ProfilePane";
@@ -23,7 +22,7 @@ import { useLibraryDownload } from "./useLibraryDownload";
 import { useProfiles } from "./useProfiles";
 import { versionChoices } from "./versionChoices";
 
-type Place = "profile" | "get-the-game" | "settings";
+type Place = "profile" | "settings";
 
 function PlaceButton({
   label,
@@ -66,12 +65,11 @@ function PlaceButton({
   );
 }
 
-function Pane({ shown, children }: { shown: boolean; children: ReactNode }) {
+function Pane({ children }: { children: ReactNode }) {
   return (
     <motion.div
-      hidden={!shown}
       initial={{ opacity: 0, x: 8 }}
-      animate={shown ? { opacity: 1, x: 0 } : { opacity: 0, x: 8 }}
+      animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.24, ease }}
       className="flex flex-1 flex-col"
     >
@@ -83,8 +81,8 @@ function Pane({ shown, children }: { shown: boolean; children: ReactNode }) {
 /**
  * Concept A's frame (ADR-008): a sidebar with the profiles and places beside a main pane that shows the selected one.
  * Settings and the account sit in the sidebar's bottom corner. The frame owns the Google account, Play's terms, the
- * one download and the one game, so the corner, the terms dialog, the profile header and Get the game share one of
- * each, and leaving a profile never ends its game.
+ * one download and the one game, so the corner, the terms dialog and every profile header share one of each, and
+ * leaving a profile never ends its download or its game. Downloads start only from a profile's header.
  */
 export function Library() {
   const [place, setPlace] = useState<Place>("profile");
@@ -104,12 +102,10 @@ export function Library() {
   const download = useLibraryDownload(terms.retry, installed.refetch);
   // Said once per press of the greyed Play, until the download moves on and has something to say.
   const [playNotice, setPlayNotice] = useState<{ reason: string; during: DownloadState } | null>(null);
-  const reviewButton = useRef<HTMLButtonElement>(null);
   const headerReview = useRef<HTMLButtonElement>(null);
   // Set when the header's Review terms opens the terms, so focus lands on the main action once they are accepted.
   const reviewedFromHeader = useRef(false);
   const main = useRef<HTMLElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const nav = useRef<HTMLElement>(null);
 
   // The list waits for the installed versions too, so "Not downloaded" never appears a moment after the list.
@@ -195,11 +191,9 @@ export function Library() {
     if (installed.state.status === "error") installed.retry();
   };
 
-  // The dialog opens by itself, so it may close over another place. Focus then stays on what is showing rather than
-  // going into the hidden Get the game pane, where it would fall to the body.
+  // The dialog opens by itself, so it may close over another place. Focus then stays on what is showing.
   const afterTerms = () => {
-    if (place === "get-the-game") (reviewButton.current ?? heading.current)?.focus();
-    else if (place === "profile" && headerReview.current) headerReview.current.focus();
+    if (place === "profile" && headerReview.current) headerReview.current.focus();
     else if (place === "profile" && reviewedFromHeader.current)
       main.current?.querySelector<HTMLElement>("[data-main-action]")?.focus();
     else nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
@@ -224,13 +218,6 @@ export function Library() {
             }}
             onRetry={retryProfiles}
           />
-          <div aria-hidden className="h-2 shrink-0" />
-          <PlaceButton
-            label="Get the game"
-            icon={<DownloadIcon />}
-            selected={place === "get-the-game"}
-            onSelect={() => setPlace("get-the-game")}
-          />
           <div className="flex-1" />
           <PlaceButton
             label="Settings"
@@ -246,22 +233,12 @@ export function Library() {
       </nav>
       <main ref={main} className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
         {place === "profile" && (
-          <Pane shown>
+          <Pane>
             <ProfilePane view={view} profile={profile} version={version} control={control} reviewRef={headerReview} />
           </Pane>
         )}
-        {/* Get the game stays mounted while hidden, so going back to it shows its list without fetching it again. */}
-        <Pane shown={place === "get-the-game"}>
-          <GetTheGame
-            account={account.state}
-            terms={terms}
-            download={download}
-            reviewRef={reviewButton}
-            headingRef={heading}
-          />
-        </Pane>
         {place === "settings" && (
-          <Pane shown>
+          <Pane>
             <SettingsPane />
           </Pane>
         )}
@@ -271,9 +248,8 @@ export function Library() {
           {announcement}
         </p>
       </main>
-      {/* On Get the game, focus goes back to what now stands for the terms: Review terms after Not now, else the
-          pane's heading. On a profile it goes to the header's Review terms if it shows one. Elsewhere it goes back to
-          the selected sidebar item. */}
+      {/* On a profile, focus goes to the header's Review terms if it shows one, or to the main action when the terms
+          were opened from there. Elsewhere it goes back to the selected sidebar item. */}
       <PlayTermsDialog terms={terms} onClosed={afterTerms} />
     </div>
   );

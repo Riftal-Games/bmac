@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { useDownload } from "../versions/useDownload";
 
 /**
- * The frame's one download, shared by the profile header and Get the game, so only one runs at a time and switching
- * profiles or places never cancels it. When a download ends with the version on this Mac, finished or refused as
+ * The frame's one download, shared by every profile header, so only one runs at a time and switching profiles or
+ * places never cancels it. When a download ends with the version on this Mac, finished or refused as
  * already there, the installed list is read again. A terms failure only reads Google Play's terms again, never
  * accepts them. `finishes` counts the downloads that finished, so the game can be checked again after each.
  */

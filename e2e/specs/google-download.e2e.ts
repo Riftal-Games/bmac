@@ -1,7 +1,6 @@
-import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { browser, $, $$, expect } from "@wdio/globals";
+import { browser, $, expect } from "@wdio/globals";
 import { keychainStamp, keychainState, UNREADABLE } from "../keychain";
 
 // Set by wdio.conf.ts, which starts the mock (crates/launcher-core/examples/mock_google.rs) and the data folder.
@@ -24,6 +23,45 @@ async function mockState(): Promise<MockState> {
 
 const account = () => $('button[aria-label="Account"]');
 const versionTrigger = () => $('main [role="combobox"]');
+const mainAction = () => $("main button[data-main-action]");
+
+/** The main action's label and, when it is greyed, the reason it gives. */
+async function actionNow(): Promise<string> {
+  return browser.execute(() => {
+    const button = document.querySelector("main button[data-main-action]");
+    if (!button) return "no main action";
+    const reason = button.getAttribute("aria-describedby");
+    const off = button.getAttribute("aria-disabled") === "true";
+    const why = reason ? document.getElementById(reason)?.textContent : null;
+    return `${button.textContent}${off ? " (off)" : ""}${why ? `: ${why}` : ""}`;
+  });
+}
+
+/** Waits until the header's main action reads `label`, enabled. */
+async function waitForAction(label: string, timeout = 30_000) {
+  try {
+    await browser.waitUntil(
+      async () =>
+        (await mainAction().getText()) === label && (await mainAction().getAttribute("aria-disabled")) === null,
+      { timeout },
+    );
+  } catch {
+    throw new Error(`the main action never became an enabled ${label}; it shows ${await actionNow()}`);
+  }
+}
+
+// Radix opens the list on pointerdown and picks an option on pointerup. Where a WebDriver click doesn't, the keyboard
+// does.
+async function openPicker() {
+  const list = $('[role="listbox"]');
+  await versionTrigger().click();
+  if (!(await list.isDisplayed())) {
+    await browser.execute(() => document.querySelector<HTMLElement>('main [role="combobox"]')?.focus());
+    await browser.keys("Enter");
+  }
+  await list.waitForDisplayed({ timeout: 5_000 });
+  return list;
+}
 
 // Waits until the pane under `selector` has faded in and the sidebar's selection has stopped sliding, so a screenshot
 // shows the settled screen.
@@ -75,17 +113,10 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await settled('[data-testid="profile-version"]');
   });
 
-  // Radix opens the list on pointerdown, as with the account menu. If a WebDriver click doesn't open it, Enter on the
-  // focused trigger must. The mock also lists an older version without a launch recipe, which bmac hides.
+  // The mock also lists an older version without a launch recipe, which bmac hides.
   it("opens the version picker with only the versions bmac can launch", async () => {
     const { newest, older } = await mockState();
-    const list = $('[role="listbox"]');
-    await versionTrigger().click();
-    if (!(await list.isDisplayed())) {
-      await browser.execute(() => document.querySelector<HTMLElement>('main [role="combobox"]')?.focus());
-      await browser.keys("Enter");
-    }
-    await list.waitForDisplayed({ timeout: 5_000 });
+    const list = await openPicker();
     // The remote list may still be loading when the picker opens.
     await expect(list).toHaveText(expect.stringContaining(newest), { wait: 20_000 });
     await expect(list).toHaveText(expect.stringContaining("Available"));
@@ -108,22 +139,27 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await browser.waitUntil(() => browser.execute(() => document.getAnimations().length === 0));
   });
 
-  it("opens Get the game from the sidebar, listing only the version bmac can launch", async () => {
+  it("chooses the newest version for the Default profile in the picker", async () => {
     const { newest } = await mockState();
-    const getTheGame = $('nav[aria-label="Library"]').$("button=Get the game");
-    await getTheGame.click();
-    await expect(getTheGame).toHaveAttribute("aria-current", "page");
-    await expect($("main").$("h1=Get the game")).toBeDisplayed();
-    await $(`button[aria-label="Download ${newest}"]`).waitForExist({ timeout: 20_000 });
-    const listed = await $$('[data-testid="version-name"]').map((name) => name.getText());
-    expect(listed).toEqual([newest]);
-    await settled("main h1");
+    const list = await openPicker();
+    const option = list.$(`[role="option"]*=${newest}`);
+    await option.waitForDisplayed({ timeout: 20_000 });
+    await option.click();
+    if (await list.isDisplayed()) {
+      await browser.execute((element) => (element as unknown as HTMLElement).focus(), option);
+      await browser.keys("Enter");
+    }
+    await list.waitForDisplayed({ reverse: true, timeout: 5_000 });
+    await expect(versionTrigger()).toHaveAttribute("aria-label", `Version ${newest}`, { wait: 10_000 });
+    await expect($('nav[aria-label="Library"]')).toHaveText(expect.stringContaining(`${newest} · Not downloaded`));
+    await browser.waitUntil(() => browser.execute(() => document.getAnimations().length === 0));
   });
 
-  it("starts signed out, with Sign in in the sidebar's corner", async () => {
+  it("starts signed out, with Sign in in the sidebar's corner and Sign in to play in the header", async () => {
     const signIn = $('[data-testid="account-slot"]').$("button=Sign in");
     await signIn.waitForClickable({ timeout: 20_000 });
     await expect($('button[aria-label="Account"]')).not.toBeExisting();
+    await expect(mainAction()).toHaveText("Sign in to play");
   });
 
   it("signs in through the fake sign-in page", async () => {
@@ -169,10 +205,9 @@ describe("Google sign-in, terms and download against the local mock", () => {
   });
 
   it("shows Google Play's terms and sends acceptTos only on Accept", async () => {
-    const { newest } = await mockState();
-    const download = $(`button[aria-label="Download ${newest}"]`);
-    await expect(download).toBeDisabled();
-    await $("button=Review terms").click();
+    await expect(mainAction()).toHaveText("Download");
+    await expect(mainAction()).toHaveAttribute("aria-disabled", "true");
+    await $("main").$("button=Review terms").click();
     const dialog = $('[role="dialog"]');
     await dialog.waitForDisplayed({ timeout: 30_000 });
     await expect(dialog.$('[aria-label="Terms from Google"]')).toHaveText(
@@ -183,17 +218,16 @@ describe("Google sign-in, terms and download against the local mock", () => {
     expect((await mockState()).accept_tos).toBe(0);
 
     await accept.click();
-    await download.waitForEnabled({ timeout: 30_000 });
+    await waitForAction("Download");
     expect((await mockState()).accept_tos).toBe(1);
   });
 
-  // The mock's toc keeps sending the accepted terms, as Google's does; only other terms bring the screen back.
+  // The mock's toc keeps sending the accepted terms, as Google's does; only other terms bring the screen back. The
+  // header's Download starts a download that the changed terms stop.
   it("shows the terms again, sending nothing, when Google changes them", async () => {
-    const { newest } = await mockState();
     await fetch(`${mockUrl}/__mock/change-terms`, { method: "POST" });
-    const download = $(`button[aria-label="Download ${newest}"]`);
-    await download.waitForEnabled({ timeout: 30_000 });
-    await download.click();
+    await waitForAction("Download");
+    await mainAction().click();
 
     const dialog = $('[role="dialog"]');
     await dialog.waitForDisplayed({ timeout: 30_000 });
@@ -204,31 +238,22 @@ describe("Google sign-in, terms and download against the local mock", () => {
 
     await dialog.$("button=Accept").click();
     await dialog.waitForDisplayed({ reverse: true, timeout: 30_000 });
-    // The failed download's panel replaces the row's Download button; its Retry turns on once Play is ready.
-    await $('button[aria-label="Retry download"]').waitForEnabled({ timeout: 30_000 });
+    // The stopped download leaves the header's Download, which turns on again once Play is ready.
+    await waitForAction("Download");
     expect((await mockState()).accept_tos).toBe(2);
   });
 
-  // The changed terms stopped the first try, so the download runs from the panel's Retry.
-  it("downloads the newest listed version and shows its folder", async () => {
+  // Play turns on only once the game check finds the version and its launch files in place, so the wait can outlast
+  // mocha's 60 s.
+  it("downloads the newest version from the header and turns Download into Play", async function () {
+    this.timeout(120_000);
     const { newest } = await mockState();
-    const retry = $('button[aria-label="Retry download"]');
-    await retry.waitForEnabled({ timeout: 30_000 });
-    await retry.click();
+    await waitForAction("Download");
+    await mainAction().click();
+    await waitForAction("Play", 90_000);
     const folder = path.join(dataDir, "versions", newest);
-    await expect($("[data-panel] code")).toHaveText(folder, { wait: 60_000 });
     expect(existsSync(path.join(folder, "lib/arm64-v8a/libminecraftpe.so"))).toBe(true);
-  });
-
-  // Writes to the system clipboard, so it runs only when asked for.
-  it("copies the path to the clipboard (BMAC_CHECK_CLIPBOARD=1)", async function () {
-    if (process.env.BMAC_CHECK_CLIPBOARD !== "1") this.skip();
-    const { newest } = await mockState();
-    await $("button*=Copy path").click();
-    const announcer = $('[data-testid="download-announcer"]');
-    await browser.waitUntil(async () => /cop/i.test(String(await announcer.getProperty("textContent"))));
-    console.log(`Copy path announced: ${String(await announcer.getProperty("textContent"))}`);
-    expect(execFileSync("pbpaste").toString()).toBe(path.join(dataDir, "versions", newest));
+    await expect($('nav[aria-label="Library"]')).not.toHaveText(expect.stringContaining("Not downloaded"));
   });
 
   it("sent nothing to another host and added no Keychain item", async () => {

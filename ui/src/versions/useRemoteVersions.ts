@@ -6,20 +6,18 @@ export type RemoteVersionsState =
   | { status: "ready"; versions: RemoteVersion[] }
   | { status: "error"; message: string };
 
-/** The remote version list for the current view, fetched again on every view change and retry. */
-export function useRemoteVersions(): {
-  state: RemoteVersionsState;
-  all: boolean;
-  setAll: (all: boolean) => void;
-  retry: () => void;
-} {
+/**
+ * The remote releases that run on this Mac, fetched again on every retry. Never betas or versions that won't run here
+ * (Nasir, 2026-12-18).
+ */
+export function useRemoteVersions(): { state: RemoteVersionsState; retry: () => void } {
   const [state, setState] = useState<RemoteVersionsState>({ status: "loading" });
-  const [request, setRequest] = useState({ all: false, attempt: 0 });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    // An answer for a view the user has already left must not replace the current one.
+    // An answer for an attempt already replaced by a retry must not replace the current one.
     let cancelled = false;
-    versionsRemote(request.all).then(
+    versionsRemote(false).then(
       (versions) => {
         if (!cancelled) setState({ status: "ready", versions });
       },
@@ -30,17 +28,12 @@ export function useRemoteVersions(): {
     return () => {
       cancelled = true;
     };
-  }, [request]);
-
-  const setAll = useCallback((all: boolean) => {
-    setState({ status: "loading" });
-    setRequest((current) => ({ all, attempt: current.attempt + 1 }));
-  }, []);
+  }, [attempt]);
 
   const retry = useCallback(() => {
     setState({ status: "loading" });
-    setRequest((current) => ({ ...current, attempt: current.attempt + 1 }));
+    setAttempt((current) => current + 1);
   }, []);
 
-  return { state, all: request.all, setAll, retry };
+  return { state, retry };
 }

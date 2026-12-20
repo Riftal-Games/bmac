@@ -14,7 +14,7 @@ export type Block = { text: string; action: "review" | "retry" | null; waiting: 
 export const TERMS_REQUIRED = "Accept Google Play's terms to download";
 
 /**
- * Why a new download can't start, or null when it can. Get the game's rows and the profile header share these rules.
+ * Why a new download can't start, or null when it can, for the profile header.
  * Downloads never answer Google Play's terms themselves.
  */
 export function downloadBlock(account: GoogleAccountState, terms: Terms, download: DownloadState): Block | null {

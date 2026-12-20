@@ -92,10 +92,9 @@ describe("Library", () => {
     expect(items[2]).toHaveAccessibleDescription("No version");
     expect(items[0]).toHaveAttribute("aria-current", "page");
     expect(items[1]).not.toHaveAttribute("aria-current");
-    expect(place("Get the game")).not.toHaveAttribute("aria-current");
   });
 
-  it("keeps Get the game below the profiles, and Settings pinned above the account slot", async () => {
+  it("lists only the profiles and Settings, pinned above the account slot", async () => {
     backend();
     render(<Library />);
     await within(nav()).findByRole("button", { name: "Survival" });
@@ -104,7 +103,7 @@ describe("Library", () => {
     expect(nav().lastElementChild).toBe(slot);
     expect(await within(slot).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     const buttons = within(nav()).getAllByRole("button");
-    const order = ["Survival", "Creative builds", "Fresh", "Get the game", "Settings", "Sign in"];
+    const order = ["Survival", "Creative builds", "Fresh", "Settings", "Sign in"];
     order.forEach((name, index) => expect(buttons[index]).toHaveAccessibleName(name));
     expect(buttons).toHaveLength(order.length);
   });
@@ -215,18 +214,14 @@ describe("Library", () => {
     expect(calls("versions_remote")).toBe(before + 1);
   });
 
-  it("opens Get the game and Settings from the sidebar, and comes back to the same profile", async () => {
+  it("opens Settings from the sidebar, and comes back to the same profile", async () => {
     backend();
     render(<Library />);
     await userEvent.click(await within(nav()).findByRole("button", { name: "Creative builds" }));
 
-    await userEvent.click(place("Get the game"));
-    expect(place("Get the game")).toHaveAttribute("aria-current", "page");
-    expect(place("Creative builds")).not.toHaveAttribute("aria-current");
-    expect(screen.getByRole("heading", { name: "Get the game" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Creative builds" })).toBeNull();
-
     await userEvent.click(place("Settings"));
+    expect(place("Settings")).toHaveAttribute("aria-current", "page");
+    expect(place("Creative builds")).not.toHaveAttribute("aria-current");
     const main = screen.getByRole("main");
     expect(within(main).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Settings"]);
     expect(await within(main).findByTestId("app-version")).toHaveTextContent("bmac 1.2.3");
@@ -237,40 +232,43 @@ describe("Library", () => {
     expect(calls("profiles_list")).toBe(1);
   });
 
-  it("shares one account between the corner and Get the game", async () => {
+  it("shares one account between the corner and the profile header", async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === "google_status") return { state: "signed_out" };
       if (command === "google_sign_in") return { state: "signed_in", email: "player@example.com" };
       if (command === "google_setup") return { state: "not_required" };
       if (command === "profiles_list") return profiles;
       if (command === "versions_installed") return [];
-      if (command === "versions_remote") return [{ name: "1.21.72.01", code: 1, beta: false, runs_on_this_mac: true }];
+      if (command === "versions_remote") return remoteList;
       throw new Error(`unexpected command ${command}`);
     });
     render(<Library />);
-    await userEvent.click(place("Get the game"));
-    const download = await screen.findByRole("button", { name: "Download 1.21.72.01" });
-    await vi.waitFor(() => expect(download).toHaveAccessibleDescription("Sign in to download."));
+    const main = screen.getByRole("main");
+    expect(await within(main).findByRole("button", { name: "Sign in to play" })).toBeInTheDocument();
 
     await userEvent.click(within(screen.getByTestId("account-slot")).getByRole("button", { name: "Sign in" }));
 
-    await vi.waitFor(() => expect(download).toBeEnabled());
+    const download = await within(main).findByRole("button", { name: "Download" });
+    await vi.waitFor(() => expect(download).not.toHaveAttribute("aria-disabled"));
+    expect(within(main).queryByRole("button", { name: "Sign in to play" })).toBeNull();
     expect(calls("google_status")).toBe(1);
+    expect(calls("google_sign_in")).toBe(1);
     expect(calls("google_setup")).toBe(1);
   });
 
-  it("goes back to Get the game without fetching its list again", async () => {
+  it("keeps the version list across places, without fetching it again", async () => {
     backend();
     render(<Library />);
-    await userEvent.click(place("Get the game"));
-    await screen.findByRole("button", { name: "Sign in" });
+    await userEvent.click(await findPicker());
+    expect(options("Available")).toEqual(["1.21.80.03", "1.21.60.10"]);
+    await userEvent.keyboard("{Escape}");
     const remote = calls("versions_remote");
 
     await userEvent.click(place("Settings"));
-    await userEvent.click(place("Get the game"));
+    await userEvent.click(place("Survival"));
+    await userEvent.click(await findPicker());
 
-    expect(screen.getByRole("heading", { name: "Get the game" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
+    expect(options("Available")).toEqual(["1.21.80.03", "1.21.60.10"]);
     expect(calls("versions_remote")).toBe(remote);
   });
 
@@ -289,8 +287,6 @@ describe("Library", () => {
     await user.keyboard("{Enter}");
     expect(place("Fresh")).toHaveAttribute("aria-current", "page");
 
-    await user.tab();
-    expect(place("Get the game")).toHaveFocus();
     await user.tab();
     expect(place("Settings")).toHaveFocus();
     await user.keyboard("{Enter}");

@@ -70,7 +70,6 @@ function backend({
   });
 }
 
-// The profile's pane, not all of main: Get the game stays mounted, hidden, beside it.
 const main = () => screen.getByTestId("profile-pane");
 const nav = () => screen.getByRole("navigation", { name: "Library" });
 const sidebarItem = (name: string) => within(nav()).getByRole("button", { name });
@@ -187,33 +186,12 @@ describe("The profile header's main action", () => {
     expect(within(main()).queryByText("Not downloaded")).toBeNull();
 
     await userEvent.click(sidebarItem("Fresh"));
-    await userEvent.click(sidebarItem("Get the game"));
-    const row = screen.getByRole("button", { name: "Download 1.21.72.01" });
-    expect(row).toBeDisabled();
-    expect(row).toHaveAccessibleDescription("1.21.80.03 is downloading. One version downloads at a time.");
+    await userEvent.click(sidebarItem("Creative builds"));
     await userEvent.click(sidebarItem("Survival"));
 
     expect(calls("versions_download_cancel")).toHaveLength(0);
     expect(calls("versions_download")).toHaveLength(1);
     expect(within(main()).getByRole("progressbar", { name: "base.apk" })).toHaveAttribute("aria-valuenow", "10");
-  });
-
-  it("keeps the header's Download off while Get the game's download runs", async () => {
-    backend();
-    render(<Library />);
-    await findMainButton("Download");
-    await userEvent.click(sidebarItem("Get the game"));
-    const row = await screen.findByRole("button", { name: "Download 1.21.72.01" });
-    await vi.waitFor(() => expect(row).toBeEnabled());
-    await userEvent.click(row);
-    await userEvent.click(sidebarItem("Survival"));
-
-    const download = mainButton("Download");
-    expect(download).toHaveAttribute("aria-disabled", "true");
-    expect(download).toHaveAccessibleDescription("1.21.72.01 is downloading. One version downloads at a time.");
-    expect(within(main()).queryByRole("progressbar")).toBeNull();
-    await userEvent.click(download);
-    expect(calls("versions_download")).toHaveLength(1);
   });
 
   it("turns into Play once a finished download is in the installed list", async () => {
@@ -326,10 +304,7 @@ describe("The profile header's main action", () => {
     await vi.waitFor(() => expect(sidebarItem("Survival")).toHaveAccessibleDescription("1.21.80.03"));
     expect(screen.getByTestId("download-announcer")).toHaveTextContent(/^$/);
     expect(within(main()).queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(/can't be used/)).toBeNull();
-    await userEvent.click(sidebarItem("Get the game"));
-    const row = screen.getByText("1.21.80.03", { selector: '[data-testid="version-name"]' }).closest("li")!;
-    expect(within(row).queryByText(/version/i)).toBeNull();
+    expect(screen.queryByText(/can't be used|already downloaded/)).toBeNull();
   });
 
   it("says the game couldn't be saved when the version folder can't be written, and offers Download again", async () => {

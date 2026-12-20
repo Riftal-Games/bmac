@@ -258,7 +258,6 @@ describe("Play and Stop", () => {
     expect(other).toHaveAttribute("aria-disabled", "true");
     expect(other).toHaveAccessibleDescription("Minecraft is already running");
     await userEvent.click(sidebarItem("Settings"));
-    await userEvent.click(sidebarItem("Get the game"));
     await userEvent.click(sidebarItem("Survival"));
 
     expect(await findMainButton("Stop")).not.toHaveAttribute("aria-disabled");

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Library } from "../library/Library";
@@ -15,19 +15,17 @@ function backend(commands: Partial<Record<Command, Answer>>) {
       return Promise.resolve([{ name: "1.21.72.01", code: 1, beta: false, runs_on_this_mac: true }]);
     }
     if (command === "app_version") return Promise.resolve("1.2.3");
-    if (command === "profiles_list" || command === "versions_installed") return Promise.resolve([]);
+    if (command === "profiles_list") return Promise.resolve([{ id: "p1", name: "Survival", version: "1.21.72.01" }]);
+    if (command === "versions_installed") return Promise.resolve([]);
     const answer = commands[command as Command];
     if (!answer) throw new Error(`unexpected command ${command}`);
     return answer(args);
   });
 }
 
-// The frame opens on the first profile; these tests start from Get the game, opened before Google answers anything.
+// The frame opens on the first profile, whose version isn't downloaded, so its header offers Download.
 function renderLibrary() {
-  const view = render(<Library />);
-  const nav = screen.getByRole("navigation", { name: "Library" });
-  fireEvent.click(within(nav).getByRole("button", { name: "Get the game" }));
-  return view;
+  return render(<Library />);
 }
 
 const signedIn = async () => ({ state: "signed_in", email: "player@example.com" });
@@ -46,12 +44,12 @@ async function termsDialog() {
   return screen.findByRole("dialog", { name: "Accept Google Play's terms" });
 }
 
-const download = () => screen.findByRole("button", { name: "Download 1.21.72.01" });
+const download = () => within(screen.getByTestId("profile-pane")).findByRole("button", { name: "Download" });
 
 // Accepting is done once the dialog closes and downloads may start; the frame shows no row for it.
 async function acceptedAndReady() {
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await vi.waitFor(async () => expect(await download()).toBeEnabled());
+  await vi.waitFor(async () => expect(await download()).not.toHaveAttribute("aria-disabled"));
   expect(within(screen.getByTestId("account-slot")).getByRole("status")).toHaveTextContent(
     "Google Play's terms accepted",
   );
@@ -115,7 +113,7 @@ describe("Google Play terms screen", () => {
     const review = screen.getByRole("button", { name: "Review terms" });
     await vi.waitFor(() => expect(review).toHaveFocus());
     expect(screen.getByText("Accept Google Play's terms to download")).toBeInTheDocument();
-    expect(await download()).toBeDisabled();
+    expect(await download()).toHaveAttribute("aria-disabled", "true");
     expect(await download()).toHaveAccessibleDescription("Accept Google Play's terms to download");
     await userEvent.click(review);
     expect(await termsDialog()).toBeInTheDocument();
@@ -133,7 +131,7 @@ describe("Google Play terms screen", () => {
     await userEvent.click(within(await termsDialog()).getByRole("button", { name: "Not now" }));
 
     expect(screen.queryByRole("dialog")).toBeNull();
-    // Review terms sits in the hidden Get the game pane, so focus goes to the place that is showing.
+    // Review terms sits in the profile header, which Settings replaces, so focus goes to the place that is showing.
     await vi.waitFor(() => expect(within(nav).getByRole("button", { name: "Settings" })).toHaveFocus());
     expect(accepts()).toHaveLength(0);
   });
@@ -167,7 +165,7 @@ describe("Google Play terms screen", () => {
     backend({ google_status: signedIn, google_setup: async () => ({ state: "not_required" }) });
     renderLibrary();
 
-    await vi.waitFor(async () => expect(await download()).toBeEnabled());
+    await vi.waitFor(async () => expect(await download()).not.toHaveAttribute("aria-disabled"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: "Review terms" })).toBeNull();
     expect(accepts()).toHaveLength(0);
@@ -306,7 +304,7 @@ describe("Google Play terms screen", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Couldn't set up Google Play. Check your internet connection, then try again.");
-    expect(await download()).toBeDisabled();
+    expect(await download()).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
 
     expect(await termsDialog()).toBeInTheDocument();

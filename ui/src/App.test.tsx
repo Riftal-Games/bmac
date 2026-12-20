@@ -25,8 +25,8 @@ describe("App", () => {
     render(<App devMode={false} />);
     expect(await screen.findByRole("heading", { name: "bmac" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Get the game" })).toBeNull();
     expect(screen.queryByRole("contentinfo")).toBeNull();
+    // Neither the profile, version nor Google commands: release mode asks the backend for nothing.
     expect(invoke).not.toHaveBeenCalled();
   });
 
@@ -35,8 +35,8 @@ describe("App", () => {
     render(<App devMode />);
     const nav = await screen.findByRole("navigation", { name: "Library" });
     expect(await within(nav).findByRole("button", { name: "Default" })).toHaveAttribute("aria-current", "page");
-    expect(within(nav).getByRole("button", { name: "Get the game" })).not.toHaveAttribute("aria-current");
     expect(within(nav).getByRole("button", { name: "Settings" })).not.toHaveAttribute("aria-current");
+    expect(within(nav).queryByRole("button", { name: "Get the game" })).toBeNull();
     const main = screen.getByRole("main");
     expect(within(main).getByRole("heading", { level: 1, name: "Default" })).toBeInTheDocument();
     expect(within(main).getByTestId("profile-version")).toHaveTextContent("Choose a version");

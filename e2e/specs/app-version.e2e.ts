@@ -13,11 +13,11 @@ function workspaceVersion(): string {
 }
 
 describe("app version", () => {
-  // The next spec file drives the same app window and starts from Get the game.
+  // The next spec file drives the same app window and starts from the first profile.
   after(async () => {
-    const getTheGame = $('nav[aria-label="Library"]').$("button=Get the game");
-    await getTheGame.click();
-    await expect(getTheGame).toHaveAttribute("aria-current", "page");
+    const first = $('nav[aria-label="Library"] [role="group"] button');
+    await first.click();
+    await expect(first).toHaveAttribute("aria-current", "page");
   });
 
   it("shows the version from launcher-core in Settings", async () => {
