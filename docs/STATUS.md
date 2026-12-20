@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-041 (downloads start only from the profile header)
-In progress: T-042 (one download bar). Next: T-043, T-093 (E2E).
+Last merged: T-042 (one download bar with the current file)
+In progress: none. Next: T-043 (no folder path in the finished event), T-093 (E2E).
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -168,7 +168,7 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 | T-039 | Pick a profile's game version from Installed and Available groups | ui | done |
 | T-040 | Make the profile header's main action Download, Play or Sign in to play | ui | done |
 | T-041 | Start downloads only from the profile header, removing the Get the game screen | ui | done |
-| T-042 | Show one overall download bar with the current file, and no per-file list | ui | in_progress |
+| T-042 | Show one overall download bar with the current file, and no per-file list | ui | done |
 | T-043 | Stop sending the version folder's path to the UI when a download finishes | backend | todo |
 | T-044 | Create a profile from the New profile sheet | ui | todo |
 | T-045 | Rename or delete a profile from its options menu | ui | todo |
