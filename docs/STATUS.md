@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-094 (developer manual fetches launch files with one command; followed live on a trial folder)
-In progress: T-088 (launch-file progress through the app's download command), T-092 (mock serves launch files). Then T-089, T-090, T-093.
+Last merged: T-092 (E2E mock serves fixture launch files and 1.26.0.2's split by ranges)
+In progress: T-088 (launch-file progress through the app's download command; review fixes). Then T-089, T-090, T-093.
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -53,7 +53,7 @@ Waiting on Nasir (S-1):
 | T-089 | Offer Download when an installed version's launch files are missing | ui | todo |
 | T-090 | Show the launch files as one row in the download's progress | ui | todo |
 | T-091 | Check a recipe's launch files with the stand-in client when asked | backend | done |
-| T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | in_progress |
+| T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | done |
 | T-093 | Drive the launch files' download and Play end to end against the mock | infra | todo |
 | T-094 | Point the developer manual at bmac launch-files fetch | docs | done |
 | T-095 | Make the restored-game poll test count only its own checks | ui | done |

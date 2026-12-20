@@ -35,3 +35,8 @@ missing launch file turns the header back to Download, and that Play turns on on
 - Radix opens menus and tooltips on pointer events; use the keyboard where a click does not (T-048).
 
 ## Log
+- 2026-12-21 From T-092: write `/__mock/launch-sources` and `/__mock/launch-hashes` to files and point
+  `BMAC_LAUNCH_SOURCES` and `BMAC_LAUNCH_HASHES` at them for the app; the example's download test shows the setup.
+  From T-091: with `BMAC_STAND_IN_CHECKS_FILES=1` set globally, play.e2e.ts sees `files_missing` for a recipe version
+  unless the launch files are fetched first. From T-088: check the graphics row and its files (the app tests cover
+  libmaesdk, playfab and mod only).
