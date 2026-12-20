@@ -87,12 +87,26 @@ if (!process.env.BMAC_E2E_MOCK_URL) {
       reject(new Error(`mock_google exited with ${code} before printing its URL`));
     });
   });
+  // The launch files' sources table and hashes for the mock's fixtures, so the app fetches the newest version's
+  // launch files from the mock and checks them against these instead of the real files' hashes (debug builds only).
+  const launch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "bmac-e2e-launch-")));
+  for (const [answer, file, variable] of [
+    ["launch-sources", "sources.json", "BMAC_E2E_LAUNCH_SOURCES"],
+    ["launch-hashes", "hashes.txt", "BMAC_E2E_LAUNCH_HASHES"],
+  ] as const) {
+    const response = await fetch(`${process.env.BMAC_E2E_MOCK_URL}/__mock/${answer}`);
+    if (!response.ok) throw new Error(`mock_google answered /__mock/${answer} with ${response.status}`);
+    writeFileSync(path.join(launch, file), await response.text());
+    process.env[variable] = path.join(launch, file);
+  }
 }
 const mockUrl = process.env.BMAC_E2E_MOCK_URL;
 const dataDir = process.env.BMAC_E2E_DATA_DIR;
 const gameClient = process.env.BMAC_E2E_GAME_CLIENT;
-if (!mockUrl || !dataDir || !gameClient) {
-  throw new Error("the mock's URL, the data folder or the game client is unknown");
+const launchSources = process.env.BMAC_E2E_LAUNCH_SOURCES;
+const launchHashes = process.env.BMAC_E2E_LAUNCH_HASHES;
+if (!mockUrl || !dataDir || !gameClient || !launchSources || !launchHashes) {
+  throw new Error("the mock's URL, the data folder, the game client or the launch files' sources is unknown");
 }
 
 export const config: WebdriverIO.Config = {
@@ -119,6 +133,8 @@ export const config: WebdriverIO.Config = {
           BMAC_GOOGLE_SIGNIN_URL: `${mockUrl}/signin`,
           // Play starts the stand-in client in place of the engine (debug builds only).
           BMAC_GAME_CLIENT: gameClient,
+          BMAC_LAUNCH_SOURCES: launchSources,
+          BMAC_LAUNCH_HASHES: launchHashes,
           // Only for the app, never this process: ureq then sends a request for any other host to the mock as a
           // CONNECT, which the mock refuses and records, and the spec fails on it.
           ALL_PROXY: mockUrl.replace("//localhost:", "//127.0.0.1:"),
@@ -137,6 +153,7 @@ export const config: WebdriverIO.Config = {
     if (mock) {
       rmSync(dataDir, { recursive: true, force: true });
       rmSync(path.dirname(gameClient), { recursive: true, force: true });
+      rmSync(path.dirname(launchSources), { recursive: true, force: true });
     }
   },
   // WebDriver screenshots need no macOS Screen Recording permission, unlike `screencapture`.

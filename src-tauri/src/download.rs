@@ -1,5 +1,5 @@
-//! Game version download commands over launcher-core's `install::download_version`. One download runs at a
-//! time; its events go to the caller's channel.
+//! Game version download commands over launcher-core's `install::make_ready`: a version, then the launch files its
+//! recipe needs. One download runs at a time; its events go to the caller's channel.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,6 +9,7 @@ use launcher_core::endpoints::{Endpoints, Google};
 use launcher_core::http::Http;
 use launcher_core::install::{self, Event};
 use launcher_core::keychain;
+use launcher_core::launch_files::LaunchFiles;
 use launcher_core::paths;
 use launcher_core::versiondb;
 use serde::Serialize;
@@ -20,8 +21,8 @@ use crate::ipc::{self, ErrorKind, Store, Tokens};
 #[cfg(test)]
 mod tests;
 
-// The UI redraws on every progress event. launcher-core lets through one per file per interval, so an interval
-// of 100 ms or more keeps them at or under about 10 a second per file.
+// The UI redraws on every progress event. launcher-core lets through one per file per interval, launch files
+// included, so an interval of 100 ms or more keeps them at or under about 10 a second per file.
 const _: () = assert!(install::PROGRESS_INTERVAL.as_millis() >= 100);
 
 /// What the channel of `versions_download` receives, tagged by `event`: `started` first, then `planned` once
@@ -31,13 +32,15 @@ const _: () = assert!(install::PROGRESS_INTERVAL.as_millis() >= 100);
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum DownloadEvent {
     Started,
-    /// The download fetches `files` APKs of `total` bytes in all. A `progress` event's `done` counts bytes on
-    /// disk, resumed ones included, so the sum of each file's latest `done` reaches `total`.
+    /// The download fetches `files` files of `total` bytes in all: the APKs, unless the version is installed, then
+    /// the launch files still missing. A `progress` event's `done` counts bytes on disk, resumed ones included, so
+    /// the sum of each file's latest `done` reaches `total`.
     Planned {
         files: usize,
         total: u64,
     },
-    /// `file` is the APK's name, such as `base.apk`; a file's first event has `done` 0.
+    /// `file` is the APK's name, such as `base.apk`, or a launch file's source id: `libmaesdk`, `playfab`,
+    /// `graphics` or `mod`. A file's first event has `done` 0.
     Progress {
         file: String,
         done: u64,
@@ -132,9 +135,10 @@ impl Downloads {
     }
 }
 
-/// Downloads `name`, named as in the version list. Fails with `busy` while another download runs, sending no
-/// event; otherwise resolves after the last event. Never accepts Google Play's terms: while Google asks for
-/// them the download fails with `terms_not_accepted`.
+/// Downloads `name`, named as in the version list, and the launch files its recipe needs. An installed version
+/// gets only its missing launch files; `already_installed` means nothing was missing. Fails with `busy` while
+/// another download runs, sending no event; otherwise resolves after the last event. Never accepts Google Play's
+/// terms: while Google asks for them the download fails with `terms_not_accepted`.
 #[tauri::command]
 pub async fn versions_download(
     window: WebviewWindow,
@@ -150,6 +154,7 @@ pub async fn versions_download(
         google: Google::from_env(),
         data_dir: paths::data_dir().map_err(|_| ErrorKind::Disk),
         store: tokens.store(),
+        launch_files: LaunchFiles::for_version(&name).map_err(ErrorKind::from),
     };
     // A send fails only when the page that made the channel is gone, and the download goes on without it.
     run(job, name, slot, move |event| {
@@ -178,6 +183,7 @@ struct Job {
     google: Google,
     data_dir: Result<PathBuf, ErrorKind>,
     store: Result<Store, keychain::Error>,
+    launch_files: Result<LaunchFiles, ErrorKind>,
 }
 
 async fn run(
@@ -210,7 +216,7 @@ async fn run(
 }
 
 /// Looks the version code up with launcher-core's `versiondb::code_of`, as `bmac versions download` does, then
-/// downloads. Returns the version folder and how many APKs could not be deleted.
+/// downloads the version and its launch files. Returns the version folder and how many APKs could not be deleted.
 fn fetch(
     job: &Job,
     name: &str,
@@ -219,19 +225,21 @@ fn fetch(
 ) -> Result<(PathBuf, usize), ErrorKind> {
     let store = job.store.clone()?;
     let data_dir = job.data_dir.clone()?;
+    let launch_files = job.launch_files.clone()?;
     let http = Http::new();
     let code = versiondb::code_of(&http, &job.endpoints, name)?;
     if cancel.load(Ordering::SeqCst) {
         return Err(ErrorKind::Cancelled);
     }
     let mut apks_left = 0;
-    let path = install::download_version(
+    let path = install::make_ready(
         &http,
         &job.google,
         &*store,
         &data_dir,
         name,
         code,
+        &launch_files,
         &mut |event| forward(&event, &mut apks_left, emit),
         cancel,
     )?;

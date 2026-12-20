@@ -5,14 +5,16 @@ use std::io;
 use std::sync::Arc;
 
 use launcher_core::apk::extract::ExtractError;
+use launcher_core::apk::remote::RemoteZipError;
 use launcher_core::download::DownloadError;
-use launcher_core::google::auth::AuthError;
+use launcher_core::google::auth::{AuthError, Refusal};
 use launcher_core::google::checkin::CheckinError;
 use launcher_core::google::play::PlayError;
 use launcher_core::google::play::delivery::DeliveryError;
 use launcher_core::google::signin;
-use launcher_core::install::InstallError;
+use launcher_core::install::{InstallError, ReadyError};
 use launcher_core::keychain::{self, Backend, KeychainStore, MemoryStore, TokenStore};
+use launcher_core::launch_files::FetchError;
 use launcher_core::profiles::ProfileError;
 use launcher_core::versiondb::VersionDbError;
 use serde::Serialize;
@@ -30,6 +32,7 @@ pub enum ErrorKind {
     Forbidden,
     Cancelled,
     TimedOut,
+    /// Google refused, or a download was sent on to a server bmac does not download from.
     Refused,
     Network,
     Store,
@@ -57,7 +60,7 @@ pub enum ErrorKind {
     /// A download is running; one runs at a time.
     Busy,
     NoSpace,
-    /// A downloaded file is not the one Google Play described.
+    /// A downloaded file is not the one Google Play or the launch files' source described.
     CheckFailed,
     Disk,
     /// bmac cannot write a game version's files: a folder it writes to is a symbolic link, or a write failed for a
@@ -225,25 +228,7 @@ impl From<InstallError> for ErrorKind {
             InstallError::LinkedFolder { .. } => Self::FolderUnwritable,
             InstallError::FreeSpace(_) => Self::Disk,
             InstallError::Plan(error) => error.into(),
-            InstallError::Download { error, .. } => match error {
-                DownloadError::NoSpace { .. } => Self::NoSpace,
-                DownloadError::SizeMismatch { .. } | DownloadError::HashMismatch => {
-                    Self::CheckFailed
-                }
-                DownloadError::FreeSpaceUnknown => Self::Disk,
-                DownloadError::Disk(kind) => write_failure(kind),
-                DownloadError::Cancelled => Self::Cancelled,
-                // Google's plan gives https addresses, so a plain http one comes from a redirect on the way, such
-                // as a captive portal's.
-                DownloadError::NotHttps
-                | DownloadError::Http(_)
-                | DownloadError::TooManyRedirects
-                | DownloadError::BadResponse
-                | DownloadError::BadRange => Self::Network,
-                // `DownloadError` is `#[non_exhaustive]`, so a match outside launcher-core needs this arm. A
-                // variant this file does not know yet is a gap here, not the user's network.
-                _ => Self::Internal,
-            },
+            InstallError::Download { error, .. } => download_failure(error),
             InstallError::WrongVersion => Self::CheckFailed,
             InstallError::Extract(error) => match error {
                 ExtractError::TooLarge { .. } => Self::NoSpace,
@@ -270,6 +255,109 @@ impl From<InstallError> for ErrorKind {
                 ExtractError::NoApks => Self::Internal,
             },
         }
+    }
+}
+
+impl From<FetchError> for ErrorKind {
+    fn from(error: FetchError) -> Self {
+        match error {
+            FetchError::Download { error, .. } => download_failure(error),
+            FetchError::WrongBuild { .. } => Self::CheckFailed,
+            FetchError::Write { source, .. } => write_failure(source.kind()),
+            FetchError::LinkedFolder { .. } => Self::FolderUnwritable,
+            FetchError::SignInNeeded { .. } => Self::NotSignedIn,
+            FetchError::Plan { error, .. } => error.into(),
+            FetchError::Entry { error, .. } => match error {
+                RemoteZipError::Read(error) => download_failure(error),
+                RemoteZipError::SizeMismatch | RemoteZipError::CrcMismatch => Self::CheckFailed,
+                RemoteZipError::Disk(kind) => write_failure(kind),
+                RemoteZipError::Cancelled => Self::Cancelled,
+                RemoteZipError::SourceChanged
+                | RemoteZipError::NotAZip
+                | RemoteZipError::Zip64
+                | RemoteZipError::CentralDirectoryTooLarge { .. }
+                | RemoteZipError::Damaged
+                | RemoteZipError::NoEntry
+                | RemoteZipError::DuplicateEntry
+                | RemoteZipError::Encrypted
+                | RemoteZipError::Compression
+                | RemoteZipError::TooLarge { .. }
+                | RemoteZipError::NameMismatch => Self::Unusable,
+                // `#[non_exhaustive]`, as `DownloadError` is.
+                _ => Self::Internal,
+            },
+            FetchError::Archive { .. } => Self::Unusable,
+            // The recipes and the sources table are compiled into bmac, or a developer's override in a debug
+            // build, so these are bmac's own fault, not the user's.
+            FetchError::Launch(_)
+            | FetchError::BadSources { .. }
+            | FetchError::ConflictingRecipes { .. } => Self::Internal,
+            // `#[non_exhaustive]`, as `DownloadError` is.
+            _ => Self::Internal,
+        }
+    }
+}
+
+impl From<ReadyError> for ErrorKind {
+    /// Google Play refusing the account comes as the version's error or a launch file's, depending on which
+    /// request met it first; both shapes ask the user for the same step, so both give the same kind.
+    fn from(error: ReadyError) -> Self {
+        let delivery = match &error {
+            ReadyError::Version(InstallError::Plan(error))
+            | ReadyError::LaunchFiles(FetchError::Plan { error, .. }) => Some(error),
+            _ => None,
+        };
+        if let Some(kind) = delivery.and_then(account_step) {
+            return kind;
+        }
+        match error {
+            ReadyError::Version(error) => error.into(),
+            ReadyError::LaunchFiles(error) => error.into(),
+        }
+    }
+}
+
+/// What the user must do when Google Play refuses the account during a download: sign in again, or accept the
+/// terms. `None` for any other failure.
+fn account_step(error: &DeliveryError) -> Option<ErrorKind> {
+    let (DeliveryError::Setup(error) | DeliveryError::Request(error)) = error else {
+        return None;
+    };
+    match error {
+        // The UI runs Google Play's setup, the device's check-in included, whenever it sees a new sign-in, so
+        // signing in again also fixes a missing check-in.
+        PlayError::NotSignedIn
+        | PlayError::NoEmail
+        | PlayError::NotCheckedIn
+        | PlayError::ServiceToken(AuthError::Refused(Refusal::BadAuthentication)) => {
+            Some(ErrorKind::NotSignedIn)
+        }
+        PlayError::TermsNotAccepted => Some(ErrorKind::TermsNotAccepted),
+        PlayError::TermsChanged => Some(ErrorKind::TermsChanged),
+        _ => None,
+    }
+}
+
+fn download_failure(error: DownloadError) -> ErrorKind {
+    match error {
+        DownloadError::NoSpace { .. } => ErrorKind::NoSpace,
+        DownloadError::SizeMismatch { .. } | DownloadError::HashMismatch => ErrorKind::CheckFailed,
+        DownloadError::FreeSpaceUnknown => ErrorKind::Disk,
+        DownloadError::Disk(kind) => write_failure(kind),
+        DownloadError::Cancelled => ErrorKind::Cancelled,
+        DownloadError::HostNotAllowed => ErrorKind::Refused,
+        // Google's plan and the launch files' sources give https addresses, so a plain http one comes from a
+        // redirect on the way, such as a captive portal's.
+        DownloadError::NotHttps
+        | DownloadError::Http(_)
+        | DownloadError::TooManyRedirects
+        | DownloadError::BadResponse
+        | DownloadError::BadRange => ErrorKind::Network,
+        // Only a ranged read of no bytes or past the end of a `u64` asks for one, which is bmac's own mistake.
+        DownloadError::InvalidRange => ErrorKind::Internal,
+        // `DownloadError` is `#[non_exhaustive]`, so a match outside launcher-core needs this arm. A variant this
+        // file does not know yet is a gap here, not the user's network.
+        _ => ErrorKind::Internal,
     }
 }
 

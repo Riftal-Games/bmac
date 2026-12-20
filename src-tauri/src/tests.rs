@@ -5,9 +5,15 @@ use std::path::{Path, PathBuf};
 
 use launcher_core::apk::MANIFEST_ENTRY;
 use launcher_core::apk::extract::{ExtractError, GAME_LIBRARY};
+use launcher_core::apk::remote::RemoteZipError;
 use launcher_core::download::DownloadError;
 use launcher_core::endpoints::Endpoints;
-use launcher_core::install::InstallError;
+use launcher_core::google::auth::{AuthError, Refusal};
+use launcher_core::google::play::PlayError;
+use launcher_core::google::play::delivery::DeliveryError;
+use launcher_core::install::{InstallError, ReadyError};
+use launcher_core::launch::Role;
+use launcher_core::launch_files::{ArchiveProblem, FetchError};
 use launcher_core::paths;
 use serde_json::json;
 
@@ -192,4 +198,183 @@ fn an_unreadable_free_space_stays_the_disk_kind() {
         install_kind(download_failure(DownloadError::FreeSpaceUnknown)),
         json!("disk")
     );
+}
+
+fn ready_kind(error: ReadyError) -> serde_json::Value {
+    serde_json::to_value(ErrorKind::from(error)).unwrap()
+}
+
+const LIBMAESDK: Role = Role::Libmaesdk { from: "1.26.0.2" };
+
+/// `error` as Google Play's setup returns it for the version itself, and for a substitute's version.
+fn both_shapes(error: &PlayError) -> [ReadyError; 2] {
+    [
+        ReadyError::Version(InstallError::Plan(DeliveryError::Setup(error.clone()))),
+        ReadyError::LaunchFiles(FetchError::Plan {
+            role: LIBMAESDK,
+            file: "substitutes/1.26.0.2/libmaesdk.so",
+            error: DeliveryError::Setup(error.clone()),
+        }),
+    ]
+}
+
+#[test]
+fn every_sign_in_again_failure_is_not_signed_in_for_the_version_and_for_a_launch_file() {
+    for error in [
+        PlayError::NotSignedIn,
+        PlayError::NoEmail,
+        PlayError::NotCheckedIn,
+        PlayError::ServiceToken(AuthError::Refused(Refusal::BadAuthentication)),
+    ] {
+        for shape in both_shapes(&error) {
+            let text = format!("{shape:?}");
+            assert_eq!(ready_kind(shape), json!("not_signed_in"), "{text}");
+        }
+    }
+    let no_account = ReadyError::LaunchFiles(FetchError::SignInNeeded {
+        role: LIBMAESDK,
+        file: "substitutes/1.26.0.2/libmaesdk.so",
+    });
+    assert_eq!(ready_kind(no_account), json!("not_signed_in"));
+}
+
+#[test]
+fn terms_fail_the_same_way_for_the_version_and_for_a_launch_file() {
+    for (error, kind) in [
+        (PlayError::TermsNotAccepted, "terms_not_accepted"),
+        (PlayError::TermsChanged, "terms_changed"),
+    ] {
+        for shape in both_shapes(&error) {
+            let text = format!("{shape:?}");
+            assert_eq!(ready_kind(shape), json!(kind), "{text}");
+        }
+    }
+}
+
+#[test]
+fn other_account_failures_keep_their_own_kind_in_both_shapes() {
+    for (error, kind) in [
+        (
+            PlayError::ServiceToken(AuthError::Refused(Refusal::MissingDroidguard)),
+            "refused",
+        ),
+        (
+            PlayError::Refused("Google's own words".to_owned()),
+            "refused",
+        ),
+        (PlayError::Unreadable, "unusable"),
+    ] {
+        for shape in both_shapes(&error) {
+            let text = format!("{shape:?}");
+            assert_eq!(ready_kind(shape), json!(kind), "{text}");
+        }
+    }
+}
+
+fn launch_file_download(error: DownloadError) -> ReadyError {
+    ReadyError::LaunchFiles(FetchError::Download {
+        archive: "mod.so".to_owned(),
+        error,
+    })
+}
+
+fn substitute_entry(error: RemoteZipError) -> ReadyError {
+    ReadyError::LaunchFiles(FetchError::Entry {
+        role: LIBMAESDK,
+        file: "substitutes/1.26.0.2/libmaesdk.so",
+        error,
+    })
+}
+
+#[test]
+fn a_launch_file_that_fails_its_size_or_hash_check_is_check_failed() {
+    for error in [
+        launch_file_download(DownloadError::HashMismatch),
+        launch_file_download(DownloadError::SizeMismatch {
+            expected: 2,
+            actual: 1,
+        }),
+        ReadyError::LaunchFiles(FetchError::WrongBuild {
+            role: Role::PlayFab,
+            file: "mods/patches/libPlayFabMultiplayer.so",
+        }),
+        substitute_entry(RemoteZipError::SizeMismatch),
+        substitute_entry(RemoteZipError::CrcMismatch),
+    ] {
+        let text = format!("{error:?}");
+        assert_eq!(ready_kind(error), json!("check_failed"), "{text}");
+    }
+}
+
+#[test]
+fn a_download_sent_to_a_host_outside_the_list_is_refused() {
+    for error in [
+        launch_file_download(DownloadError::HostNotAllowed),
+        substitute_entry(RemoteZipError::Read(DownloadError::HostNotAllowed)),
+        ReadyError::Version(download_failure(DownloadError::HostNotAllowed)),
+    ] {
+        let text = format!("{error:?}");
+        assert_eq!(ready_kind(error), json!("refused"), "{text}");
+    }
+}
+
+#[test]
+fn other_launch_file_failures_map_onto_the_version_downloads_kinds() {
+    let write = |kind| {
+        ReadyError::LaunchFiles(FetchError::Write {
+            path: PathBuf::from("/data/launch-files/mods/libmcpelauncher-updates.so"),
+            source: io::Error::from(kind),
+        })
+    };
+    for (error, kind) in [
+        (launch_file_download(DownloadError::Cancelled), "cancelled"),
+        (substitute_entry(RemoteZipError::Cancelled), "cancelled"),
+        (launch_file_download(DownloadError::NotHttps), "network"),
+        (
+            launch_file_download(DownloadError::NoSpace {
+                needed: 2,
+                available: 1,
+            }),
+            "no_space",
+        ),
+        (write(io::ErrorKind::StorageFull), "no_space"),
+        (write(io::ErrorKind::PermissionDenied), "folder_unwritable"),
+        (
+            ReadyError::LaunchFiles(FetchError::LinkedFolder {
+                path: PathBuf::from("/data/launch-files/substitutes"),
+            }),
+            "folder_unwritable",
+        ),
+        (
+            ReadyError::LaunchFiles(FetchError::Archive {
+                archive: "graphics.zip".to_owned(),
+                problem: ArchiveProblem::DuplicateNames,
+            }),
+            "unusable",
+        ),
+        (substitute_entry(RemoteZipError::NotAZip), "unusable"),
+        (
+            ReadyError::LaunchFiles(FetchError::Plan {
+                role: LIBMAESDK,
+                file: "substitutes/1.26.0.2/libmaesdk.so",
+                error: DeliveryError::NotOffered { status: None },
+            }),
+            "not_offered",
+        ),
+        (
+            ReadyError::LaunchFiles(FetchError::ConflictingRecipes {
+                file: "mods/libmcpelauncher-updates.so",
+            }),
+            "internal",
+        ),
+        (
+            ReadyError::Version(InstallError::AlreadyInstalled {
+                version: "1.26.71.1".to_owned(),
+            }),
+            "already_installed",
+        ),
+    ] {
+        let text = format!("{error:?}");
+        assert_eq!(ready_kind(error), json!(kind), "{text}");
+    }
 }
