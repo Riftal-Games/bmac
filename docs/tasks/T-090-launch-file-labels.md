@@ -3,7 +3,7 @@ id: T-090
 title: Show the launch files as one row in the download's progress
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-088]
 e2e: false
 paths:

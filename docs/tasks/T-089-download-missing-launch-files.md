@@ -3,7 +3,7 @@ id: T-089
 title: Offer Download when an installed version's launch files are missing
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-088]
 e2e: true
 paths:
