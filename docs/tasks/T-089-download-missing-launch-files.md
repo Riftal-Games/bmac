@@ -25,6 +25,8 @@ main action is Download, and once that download finishes the game is checked aga
       `checkKey` part that changes per finished download), and Play turns on when the check says `ready`. Test.
 - [ ] A failed download of an installed version's launch files shows its failure line and Retry
       (`downloadFailureLines`), not Play. Test.
+- [ ] The header no longer shows the "Not downloaded" badge: the main action already reads Download. The sidebar's
+      version line keeps "· Not downloaded". Tests updated.
 - [ ] `scripts/gate.sh fast` and `BMAC_WDIO_PORT=4465 scripts/gate.sh full` pass (the existing specs unchanged).
 
 ## Out of scope
@@ -39,3 +41,5 @@ main action is Download, and once that download finishes the game is checked aga
 - ADR-008: the header's main action is Sign in to play, Download or Play.
 
 ## Log
+- 2026-12-21 Nasir, on the Mac Studio build: the header's "Not downloaded" badge has no point. Added here because it
+  is in the same files.
