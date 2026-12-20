@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { versionsDownload, versionsDownloadCancel, type DownloadErrorKind, type DownloadEvent } from "../ipc/versions";
-import type { CopyResult } from "./downloadText";
+import { overall } from "./downloadText";
 
 export type FileProgress = { file: string; done: number; total: number };
 
@@ -10,10 +10,17 @@ export type DownloadState =
       status: "running";
       name: string;
       phase: "starting" | "downloading" | "extracting";
+      /** Each file's bytes as last reported, one entry per file, in the order they first reported. */
       files: FileProgress[];
+      /** The planned bytes of the whole download, until `planned` arrives null. */
+      planned: number | null;
+      /** The file the last progress event named: the one being fetched now. */
+      current: string | null;
+      /** The percent the bar shows once a plan is known, which never goes back while the total grows. */
+      shown: number;
       cancelling: boolean;
     }
-  | { status: "finished"; name: string; path: string; apksLeft: number }
+  | { status: "finished"; name: string }
   | { status: "failed"; name: string; kind: DownloadErrorKind }
   | { status: "cancelled"; name: string };
 
@@ -27,7 +34,7 @@ function isLast(event: DownloadEvent): event is Extract<DownloadEvent, { event: 
 function ending(name: string, event: Extract<DownloadEvent, { event: "finished" | "failed" | "cancelled" }>): DownloadState {
   switch (event.event) {
     case "finished":
-      return { status: "finished", name, path: event.path, apksLeft: event.apksLeft };
+      return { status: "finished", name };
     case "failed":
       return { status: "failed", name, kind: event.kind };
     case "cancelled":
@@ -35,16 +42,33 @@ function ending(name: string, event: Extract<DownloadEvent, { event: "finished" 
   }
 }
 
+function percent(files: readonly FileProgress[], planned: number | null): number {
+  const { done, total } = overall(files, planned);
+  return total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0;
+}
+
+type Running = Extract<DownloadState, { status: "running" }>;
+
+// Without a plan there is no measured total, so the bar stays busy and nothing is held. With one, a total that grows,
+// from a later plan or files that outgrow it, would pull the bar back; the bar holds instead until the bytes catch up.
+function advance(state: Running, change: Partial<Running>): Running {
+  const next = { ...state, ...change, phase: "downloading" as const };
+  if (next.planned === null) return next;
+  return { ...next, shown: Math.max(state.shown, percent(next.files, next.planned)) };
+}
+
 function step(state: DownloadState, event: Exclude<DownloadEvent, { event: "finished" | "failed" | "cancelled" }>): DownloadState {
   if (state.status !== "running") return state;
   switch (event.event) {
     case "started":
       return state;
+    case "planned":
+      return advance(state, { planned: event.total });
     case "progress": {
       const known = state.files.some((file) => file.file === event.file);
       const next = { file: event.file, done: event.done, total: event.total };
       const files = known ? state.files.map((file) => (file.file === event.file ? next : file)) : [...state.files, next];
-      return { ...state, phase: "downloading", files };
+      return advance(state, { files, current: event.file });
     }
     case "extracting":
       return { ...state, phase: "extracting", cancelling: false };
@@ -57,13 +81,10 @@ function step(state: DownloadState, event: Exclude<DownloadEvent, { event: "fini
  */
 export function useDownload(): {
   state: DownloadState;
-  copied: CopyResult;
   start: (name: string) => void;
   cancel: () => void;
-  copyPath: () => void;
 } {
   const [state, setState] = useState<DownloadState>({ status: "idle" });
-  const [copied, setCopied] = useState<CopyResult>(null);
   // Refs, not state: two clicks can land before React re-renders, and the unmount cleanup needs the current name.
   const running = useRef<string | null>(null);
   const runs = useRef(0);
@@ -92,8 +113,16 @@ export function useDownload(): {
       running.current = null;
       setState(next);
     };
-    setCopied(null);
-    setState({ status: "running", name, phase: "starting", files: [], cancelling: false });
+    setState({
+      status: "running",
+      name,
+      phase: "starting",
+      files: [],
+      planned: null,
+      current: null,
+      shown: 0,
+      cancelling: false,
+    });
 
     const onEvent = (event: DownloadEvent) => {
       if (runs.current !== run || (ended && !timedOut)) return;
@@ -132,18 +161,5 @@ export function useDownload(): {
     );
   }, [name]);
 
-  const path = state.status === "finished" ? state.path : null;
-  const copyPath = useCallback(() => {
-    if (path === null) return;
-    try {
-      navigator.clipboard.writeText(path).then(
-        () => setCopied("copied"),
-        () => setCopied("failed"),
-      );
-    } catch {
-      setCopied("failed");
-    }
-  }, [path]);
-
-  return { state, copied, start, cancel, copyPath };
+  return { state, start, cancel };
 }

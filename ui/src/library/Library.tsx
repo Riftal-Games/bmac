@@ -184,7 +184,7 @@ export function Library() {
   const announcement =
     playNotice !== null && playNotice.during === download.state
       ? playNotice.reason
-      : downloadAnnouncement(download.state, download.copied);
+      : downloadAnnouncement(download.state);
 
   const retryProfiles = () => {
     profiles.retry();

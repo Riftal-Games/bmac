@@ -75,18 +75,14 @@ export const downloadFailures: Record<DownloadErrorKind, { title: string; body: 
   unknown: { title: "The download didn't finish", body: tryAgain },
 };
 
-export type CopyResult = "copied" | "failed" | null;
-
-/** What the frame's live region says: a start, an end or a copy, never a progress tick. */
-export function downloadAnnouncement(state: DownloadState, copied: CopyResult): string {
+/** What the frame's live region says: a start, an end or a cancel, never a progress tick. */
+export function downloadAnnouncement(state: DownloadState): string {
   switch (state.status) {
     case "idle":
       return "";
     case "running":
       return state.cancelling ? `Cancelling the download of ${state.name}.` : `Downloading ${state.name}.`;
     case "finished":
-      if (copied === "copied") return "Path copied.";
-      if (copied === "failed") return "Couldn't copy the path. Select it and copy it by hand.";
       return `${state.name} is downloaded.`;
     case "failed":
       // A version that turns out installed becomes Play, which needs no words.
@@ -97,43 +93,43 @@ export function downloadAnnouncement(state: DownloadState, copied: CopyResult): 
   }
 }
 
-/** Where launcher-core keeps a version's APKs, next to its `versions` folder; null when `path` isn't laid out so. */
-export function downloadsFolder(path: string, name: string): string | null {
-  const suffix = `/versions/${name}`;
-  return path.endsWith(suffix) ? `${path.slice(0, -suffix.length)}/downloads/${name}` : null;
-}
-
 /** A placeholder until Nasir picks the word. */
 export const OTHER_FILES = "Other files";
 
 // The source ids launcher-core's progress events give a recipe version's launch files.
 const launchFiles: ReadonlySet<string> = new Set(["playfab", "graphics", "mod", "libmaesdk"]);
-const LAUNCH_FILES_KEY = "launch-files";
 
-/** What the panel calls a progress event's `file`: one label for every launch file, anything else as it is. */
-export function fileLabel(file: string): string {
-  return launchFiles.has(file) ? OTHER_FILES : file;
-}
-
-export type FileRow = { key: string; label: string; done: number; total: number };
+const apkLabels: Readonly<Record<string, string>> = {
+  "base.apk": "Game",
+  "split_install_pack.apk": "Asset pack",
+};
 
 /**
- * The panel's rows for a download's files, in the order they first reported. The launch files share one row whose
- * bytes are their sums; an APK or a source this panel doesn't know keeps a row of its own.
+ * The short name the download card gives the file a progress event names: the game and its asset pack by what they
+ * are, every launch file by one label, any other APK without `.apk`, and a source the card doesn't know as it is.
  */
-export function fileRows(files: readonly FileProgress[]): FileRow[] {
-  const rows = new Map<string, FileRow>();
-  for (const { file, done, total } of files) {
-    const key = launchFiles.has(file) ? LAUNCH_FILES_KEY : file;
-    const row = rows.get(key);
-    if (row) {
-      row.done += done;
-      row.total += total;
-    } else {
-      rows.set(key, { key, label: fileLabel(file), done, total });
-    }
+export function fileLabel(file: string): string {
+  if (launchFiles.has(file)) return OTHER_FILES;
+  return apkLabels[file] ?? (file.endsWith(".apk") ? file.slice(0, -".apk".length) : file);
+}
+
+/**
+ * The whole download's bytes: every file's done against the planned total, or the sum of the known file totals
+ * without a plan. A plan that counts less than the files already known gives way to them.
+ */
+export function overall(files: readonly FileProgress[], planned: number | null): { done: number; total: number } {
+  let done = 0;
+  let known = 0;
+  for (const file of files) {
+    done += file.done;
+    known += file.total;
   }
-  return [...rows.values()];
+  return { done, total: Math.max(planned ?? 0, known) };
+}
+
+/** The download card's byte count, such as "120 MB of 770 MB". */
+export function progressText(done: number, total: number): string {
+  return `${formatBytes(done)} of ${formatBytes(total)}`;
 }
 
 export function formatBytes(bytes: number): string {

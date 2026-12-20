@@ -176,12 +176,16 @@ describe("The profile header's main action", () => {
 
     await userEvent.click(download);
     send({ event: "started" });
+    send({ event: "planned", files: 1, total: 100 });
     send({ event: "progress", file: "base.apk", done: 10, total: 100 });
 
     expect(calls("versions_download")).toEqual([["versions_download", { name: "1.21.80.03", onEvent: channels[0] }]]);
-    expect(mainButton("Downloading")).toHaveAttribute("aria-disabled", "true");
-    expect(within(main()).getByRole("progressbar", { name: "base.apk" })).toHaveAttribute("aria-valuenow", "10");
-    expect(mainButton("Cancel download")).toBeEnabled();
+    expect(within(main()).queryByRole("button", { name: /^Download/ })).toBeNull();
+    expect(within(main()).getByRole("progressbar", { name: "Downloading 1.21.80.03" })).toHaveAttribute(
+      "aria-valuenow",
+      "10",
+    );
+    expect(mainButton("Cancel download")).toHaveFocus();
     expect(sidebarItem("Survival")).toHaveAccessibleDescription("1.21.80.03 · Downloading");
     expect(within(main()).queryByText("Not downloaded")).toBeNull();
 
@@ -191,7 +195,10 @@ describe("The profile header's main action", () => {
 
     expect(calls("versions_download_cancel")).toHaveLength(0);
     expect(calls("versions_download")).toHaveLength(1);
-    expect(within(main()).getByRole("progressbar", { name: "base.apk" })).toHaveAttribute("aria-valuenow", "10");
+    expect(within(main()).getByRole("progressbar", { name: "Downloading 1.21.80.03" })).toHaveAttribute(
+      "aria-valuenow",
+      "10",
+    );
   });
 
   it("turns into Play once a finished download is in the installed list", async () => {
@@ -214,7 +221,7 @@ describe("The profile header's main action", () => {
     expect(within(main()).queryByText(/versions/)).toBeNull();
   });
 
-  it("says why a download failed in one line, and offers Download again", async () => {
+  it("says why a download failed in one line, and offers Retry", async () => {
     backend();
     render(<Library />);
     const download = await findMainButton("Download");
@@ -224,9 +231,10 @@ describe("The profile header's main action", () => {
 
     const alert = await within(main()).findByRole("alert");
     expect(alert).toHaveTextContent(/^Couldn't download\. Check your connection\.$/);
-    expect(mainButton("Download")).not.toHaveAttribute("aria-disabled");
+    expect(mainButton("Retry")).not.toHaveAttribute("aria-disabled");
+    expect(mainButton("Retry")).toHaveFocus();
 
-    await userEvent.click(mainButton("Download"));
+    await userEvent.click(mainButton("Retry"));
     expect(calls("versions_download")).toHaveLength(2);
   });
 
@@ -307,7 +315,7 @@ describe("The profile header's main action", () => {
     expect(screen.queryByText(/can't be used|already downloaded/)).toBeNull();
   });
 
-  it("says the game couldn't be saved when the version folder can't be written, and offers Download again", async () => {
+  it("says the game couldn't be saved when the version folder can't be written, and offers Retry", async () => {
     backend();
     render(<Library />);
     const download = await findMainButton("Download");
@@ -318,7 +326,7 @@ describe("The profile header's main action", () => {
     const alert = await within(main()).findByRole("alert");
     expect(alert).toHaveTextContent(/^Couldn't save the game\. Restart your Mac and try again\.$/);
     expect(alert).not.toHaveTextContent(/space/i);
-    expect(mainButton("Download")).not.toHaveAttribute("aria-disabled");
+    expect(mainButton("Retry")).not.toHaveAttribute("aria-disabled");
   });
 
   it("puts focus on the main action once terms reviewed from the header are accepted", async () => {
@@ -346,7 +354,7 @@ describe("The profile header's main action", () => {
 
 describe("MainActionButton's tooltip", () => {
   const greyed: MainAction = { kind: "play", state: "off", reason: "Playing isn't available yet" };
-  const download: MainAction = { kind: "download", off: false, busy: false, running: false, reason: null };
+  const download: MainAction = { kind: "download", off: false, busy: false, running: false, retry: false, reason: null };
   const button = (action: MainAction) => (
     <MainActionButton
       action={action}

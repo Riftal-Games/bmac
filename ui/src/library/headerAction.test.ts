@@ -53,6 +53,9 @@ describe("mainAction", () => {
       name: "1.21.60.10",
       phase: "downloading",
       files: [],
+      planned: null,
+      current: null,
+      shown: 0,
       cancelling: false,
     };
     expect(action({ download })).toMatchObject({
@@ -68,19 +71,23 @@ describe("mainAction", () => {
       name: "1.21.80.03",
       phase: "starting",
       files: [],
+      planned: null,
+      current: null,
+      shown: 0,
       cancelling: false,
     };
     expect(action({ download: running })).toMatchObject({ kind: "download", running: true, busy: true, off: true });
-    const finished: DownloadState = { status: "finished", name: "1.21.80.03", path: "/x", apksLeft: 0 };
+    const finished: DownloadState = { status: "finished", name: "1.21.80.03" };
     expect(action({ download: finished })).toMatchObject({ kind: "download", busy: true, off: true });
     expect(action({ download: finished, installed: ["1.21.80.03"] })).toEqual(play);
   });
 
-  it("keeps Download on after a failure, with the failure in one line", () => {
+  it("turns Download into Retry after a failure, with the failure in one line", () => {
     const failed: DownloadState = { status: "failed", name: "1.21.80.03", kind: "network" };
     expect(action({ download: failed })).toMatchObject({
       kind: "download",
       off: false,
+      retry: true,
       reason: { tone: "danger", alert: true, text: "Couldn't download. Check your connection." },
     });
   });
@@ -98,6 +105,7 @@ describe("mainAction", () => {
       off: false,
       busy: false,
       running: false,
+      retry: false,
       reason: null,
     });
   });
@@ -154,7 +162,7 @@ describe("mainAction for an installed version whose launch files are missing or 
   const installed = { version: "1.21.72.01", game: { status: "missing_files" } as GameView };
 
   it("offers Download, on, rather than the greyed Play", () => {
-    expect(action(installed)).toEqual({ kind: "download", off: false, busy: false, running: false, reason: null });
+    expect(action(installed)).toEqual({ kind: "download", off: false, busy: false, running: false, retry: false, reason: null });
   });
 
   it("keeps Download off only for downloadBlock's reasons", () => {
@@ -169,6 +177,9 @@ describe("mainAction for an installed version whose launch files are missing or 
       name: "1.21.80.03",
       phase: "downloading",
       files: [],
+      planned: null,
+      current: null,
+      shown: 0,
       cancelling: false,
     };
     expect(action({ ...installed, download: other })).toMatchObject({
@@ -188,6 +199,9 @@ describe("mainAction for an installed version whose launch files are missing or 
       name: "1.21.72.01",
       phase: "downloading",
       files: [],
+      planned: null,
+      current: null,
+      shown: 0,
       cancelling: false,
     };
     expect(action({ ...installed, download: running })).toMatchObject({
@@ -198,17 +212,18 @@ describe("mainAction for an installed version whose launch files are missing or 
     });
   });
 
-  it("shows a failed download's line with Download on, not Play", () => {
+  it("shows a failed download's line with Retry on, not Play", () => {
     const failed: DownloadState = { status: "failed", name: "1.21.72.01", kind: "check_failed" };
     expect(action({ ...installed, download: failed })).toMatchObject({
       kind: "download",
       off: false,
+      retry: true,
       reason: { text: "Download failed. Try again.", tone: "danger", alert: true },
     });
   });
 
   it("offers Download again when the check after a finished download still finds files missing", () => {
-    const finished: DownloadState = { status: "finished", name: "1.21.72.01", path: "/x", apksLeft: 0 };
+    const finished: DownloadState = { status: "finished", name: "1.21.72.01" };
     expect(action({ ...installed, download: finished })).toMatchObject({ kind: "download", off: false, busy: false });
     expect(action({ ...installed, download: finished, game: { status: "checking" } })).toEqual({
       kind: "play",
@@ -218,9 +233,16 @@ describe("mainAction for an installed version whose launch files are missing or 
     expect(action({ ...installed, download: finished, game: { status: "ready" } })).toEqual(play);
   });
 
-  it("offers Download when a download is refused as already installed but the files are still missing", () => {
+  it("offers Retry when a download is refused as already installed but the files are still missing", () => {
     const failed: DownloadState = { status: "failed", name: "1.21.72.01", kind: "already_installed" };
-    expect(action({ ...installed, download: failed })).toMatchObject({ kind: "download", off: false });
+    expect(action({ ...installed, download: failed })).toMatchObject({ kind: "download", off: false, retry: true });
+  });
+
+  it("offers Download, not Retry, after a cancel or a terms failure", () => {
+    const cancelled: DownloadState = { status: "cancelled", name: "1.21.72.01" };
+    expect(action({ ...installed, download: cancelled })).toMatchObject({ kind: "download", retry: false });
+    const terms: DownloadState = { status: "failed", name: "1.21.72.01", kind: "terms_changed" };
+    expect(action({ ...installed, download: terms })).toMatchObject({ kind: "download", retry: false });
   });
 
   it("keeps the greyed Play for the check's other refusals", () => {

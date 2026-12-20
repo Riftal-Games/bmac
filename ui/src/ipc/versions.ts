@@ -84,31 +84,35 @@ function toDownloadKind(wire: unknown): DownloadErrorKind {
 }
 
 /**
- * What a download reports: `started`, then `progress` per file (a file's first has `done` 0) and `extracting`, then
- * exactly one of `finished`, `failed` and `cancelled`.
+ * What a download reports: `started`, then `planned` once with the file count and bytes of the whole download when
+ * the plan is known, then `progress` per file (a file's first has `done` 0) and `extracting`, then exactly one of
+ * `finished`, `failed` and `cancelled`.
  */
 export type DownloadEvent =
   | { event: "started" }
+  | { event: "planned"; files: number; total: number }
   | { event: "progress"; file: string; done: number; total: number }
   | { event: "extracting" }
-  | { event: "finished"; path: string; apksLeft: number }
+  | { event: "finished" }
   | { event: "failed"; kind: DownloadErrorKind }
   | { event: "cancelled" };
 
-// Builds a fresh event from the known fields only, so nothing else the backend sends reaches a component.
+// Builds a fresh event from the known fields only, so nothing else the backend sends reaches a component: a finished
+// download's folder and leftover APKs stay behind, since the player can't act on them.
 function toEvent(wire: unknown): DownloadEvent | null {
-  const { event, file, done, total, path, apks_left, kind } = (wire ?? {}) as Record<string, unknown>;
+  const { event, file, files, done, total, kind } = (wire ?? {}) as Record<string, unknown>;
   switch (event) {
     case "started":
     case "extracting":
+    case "finished":
     case "cancelled":
       return { event };
+    case "planned":
+      if (typeof files !== "number" || typeof total !== "number") return null;
+      return { event, files, total };
     case "progress":
       if (typeof file !== "string" || typeof done !== "number" || typeof total !== "number") return null;
       return { event, file, done, total };
-    case "finished":
-      if (typeof path !== "string") return null;
-      return { event, path, apksLeft: typeof apks_left === "number" ? apks_left : 0 };
     case "failed":
       return { event, kind: toDownloadKind(kind) };
     default:

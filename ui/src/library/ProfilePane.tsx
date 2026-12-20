@@ -1,8 +1,8 @@
 import { motion } from "motion/react";
-import { useId, useRef, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, type ReactNode, type Ref } from "react";
 import type { GameLog } from "../game/gameLog";
 import type { Profile } from "../ipc/profiles";
-import { DownloadProgress } from "../versions/Download";
+import { DownloadCard } from "../versions/Download";
 import type { DownloadState } from "../versions/useDownload";
 import { GameLogDetails } from "./GameLogDetails";
 import { MainActionButton } from "./MainAction";
@@ -172,10 +172,31 @@ function Header({
   reviewRef?: Ref<HTMLButtonElement>;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const mainButton = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const reasonId = useId();
-  const { action } = control;
+  const { action, running } = control;
   const reason =
     action.kind === "sign_in" ? SIGN_IN_REASON : action.kind === "download" ? action.reason : null;
+
+  // The card takes the main action's place and gives it back, and unpacking takes Cancel away. Focus on whatever went
+  // moves to what stands in its place; focus anywhere else stays where it is.
+  const focusKey = running === null ? "action" : running.phase === "extracting" ? "card" : "cancel";
+  const lastFocusKey = useRef(focusKey);
+  useEffect(() => {
+    if (lastFocusKey.current === focusKey) return;
+    lastFocusKey.current = focusKey;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const target =
+      focusKey === "action"
+        ? mainButton.current
+        : focusKey === "cancel"
+          ? cancel.current
+          : card.current?.querySelector<HTMLElement>("[data-testid=download-card]");
+    target?.focus();
+  }, [focusKey]);
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -188,7 +209,7 @@ function Header({
           {profile.name}
         </h1>
         <span className="flex-1" />
-        {reason?.beside && (
+        {!running && reason?.beside && (
           <motion.span
             key={reason.text}
             id={reasonId}
@@ -200,32 +221,40 @@ function Header({
             {reason.text}
           </motion.span>
         )}
-        <div data-testid="profile-version" className="flex shrink-0">
-          <VersionPicker
-            value={profile.version}
-            installed={version.choices.installed}
-            available={version.choices.available}
-            loading={version.loading}
-            onChange={version.onChoose}
-            saving={version.saving}
-            triggerRef={trigger}
-          />
-        </div>
-        <MainActionButton
-          action={action}
-          describedBy={reason ? reasonId : undefined}
-          onSignIn={control.onSignIn}
-          onDownload={control.onDownload}
-          onPlay={control.onPlay}
-          onPlayOff={control.onPlayOff}
-          onStop={control.onStop}
-          refusal={control.refusal}
-        />
+        {/* A2: while this profile's version downloads, the card below stands in for the picker and main action. */}
+        {!running && (
+          <>
+            <div data-testid="profile-version" className="flex shrink-0">
+              <VersionPicker
+                value={profile.version}
+                installed={version.choices.installed}
+                available={version.choices.available}
+                loading={version.loading}
+                onChange={version.onChoose}
+                saving={version.saving}
+                triggerRef={trigger}
+              />
+            </div>
+            <MainActionButton
+              action={action}
+              describedBy={reason ? reasonId : undefined}
+              onSignIn={control.onSignIn}
+              onDownload={control.onDownload}
+              onPlay={control.onPlay}
+              onPlayOff={control.onPlayOff}
+              onStop={control.onStop}
+              refusal={control.refusal}
+              buttonRef={mainButton}
+            />
+          </>
+        )}
       </header>
-      {reason && !reason.beside && <ReasonLine reason={reason} id={reasonId} control={control} reviewRef={reviewRef} />}
-      {control.running && (
-        <div className="ml-auto w-full max-w-md">
-          <DownloadProgress state={control.running} onCancel={control.onCancel} />
+      {!running && reason && !reason.beside && (
+        <ReasonLine reason={reason} id={reasonId} control={control} reviewRef={reviewRef} />
+      )}
+      {running && (
+        <div ref={card}>
+          <DownloadCard state={running} onCancel={control.onCancel} cancelRef={cancel} />
         </div>
       )}
       {control.gameLine && !(control.gameCrashed && control.log) && (

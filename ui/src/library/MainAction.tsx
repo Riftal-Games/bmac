@@ -114,7 +114,7 @@ export function MainActionButton({
       disabled = action.off;
       look = action.busy ? waiting : action.off ? off : on;
       icon = action.busy ? <Spinner /> : <DownloadIcon />;
-      label = action.running ? "Downloading" : "Download";
+      label = action.retry ? "Retry" : "Download";
       onClick = () => {
         if (!action.off) onDownload();
       };

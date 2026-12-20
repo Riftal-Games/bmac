@@ -31,6 +31,7 @@ describe("versions download wrappers", () => {
     expect(invoke).toHaveBeenCalledWith("versions_download", { name: "1.21.72.01", onEvent: channel });
 
     channel!.onmessage({ event: "started" });
+    channel!.onmessage({ event: "planned", files: 12, total: 770_000_000 });
     channel!.onmessage({ event: "progress", file: "base.apk", done: 0, total: 200, url: "https://secret" });
     channel!.onmessage({ event: "extracting" });
     channel!.onmessage({ event: "finished", path: "/data/versions/1.21.72.01", apks_left: 2 });
@@ -39,10 +40,24 @@ describe("versions download wrappers", () => {
 
     expect(events).toEqual([
       { event: "started" },
+      { event: "planned", files: 12, total: 770_000_000 },
       { event: "progress", file: "base.apk", done: 0, total: 200 },
       { event: "extracting" },
-      { event: "finished", path: "/data/versions/1.21.72.01", apksLeft: 2 },
+      { event: "finished" },
     ]);
+    expect(JSON.stringify(events)).not.toContain("/data");
+  });
+
+  it("reads finished without a path, and drops a planned event it cannot read", async () => {
+    const events: DownloadEvent[] = [];
+    invoke.mockResolvedValue(null);
+
+    await versionsDownload("1.21.72.01", (event) => events.push(event));
+    channels[0]!.onmessage({ event: "planned", files: 3 });
+    channels[0]!.onmessage({ event: "planned", files: "12", total: 770 });
+    channels[0]!.onmessage({ event: "finished" });
+
+    expect(events).toEqual([{ event: "finished" }]);
   });
 
   it("reads a failure kind outside the contract as unknown, and drops events it cannot read", async () => {

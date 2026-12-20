@@ -27,12 +27,18 @@ export type MainAction =
    */
   | { kind: "play"; state: "on" | "off" | "checking" | "starting"; reason: string | null }
   | { kind: "stop"; stopping: boolean }
-  | { kind: "download"; off: boolean; busy: boolean; running: boolean; reason: Reason | null };
+  /** `running` while this version downloads, when the download card stands in its place; `retry` after a failure. */
+  | { kind: "download"; off: boolean; busy: boolean; running: boolean; retry: boolean; reason: Reason | null };
 
 const downloadAction = (
   off: boolean,
-  { busy = false, running = false, reason = null }: { busy?: boolean; running?: boolean; reason?: Reason | null } = {},
-): MainAction => ({ kind: "download", off, busy, running, reason });
+  {
+    busy = false,
+    running = false,
+    retry = false,
+    reason = null,
+  }: { busy?: boolean; running?: boolean; retry?: boolean; reason?: Reason | null } = {},
+): MainAction => ({ kind: "download", off, busy, running, retry, reason });
 
 const line = (text: string, tone: Reason["tone"], extra: Partial<Reason> = {}): Reason => ({
   text,
@@ -117,7 +123,10 @@ export function mainAction({
   if (mine?.status === "failed") {
     // Terms failures are read again by the frame, and the terms' own reason replaces this one.
     if (mine.kind !== "terms_not_accepted" && mine.kind !== "terms_changed") {
-      return downloadAction(false, { reason: line(downloadFailureLines[mine.kind], "danger", { alert: true }) });
+      return downloadAction(false, {
+        retry: true,
+        reason: line(downloadFailureLines[mine.kind], "danger", { alert: true }),
+      });
     }
   }
   return downloadAction(false);

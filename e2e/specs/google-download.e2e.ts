@@ -37,12 +37,15 @@ async function actionNow(): Promise<string> {
   });
 }
 
-/** Waits until the header's main action reads `label`, enabled. */
+/** Waits until the header's main action reads `label`, enabled. The download card hides it while a download runs. */
 async function waitForAction(label: string, timeout = 30_000) {
   try {
     await browser.waitUntil(
-      async () =>
-        (await mainAction().getText()) === label && (await mainAction().getAttribute("aria-disabled")) === null,
+      () =>
+        browser.execute((wanted) => {
+          const button = document.querySelector("main button[data-main-action]");
+          return button?.textContent === wanted && !button.hasAttribute("aria-disabled");
+        }, label),
       { timeout },
     );
   } catch {
@@ -243,14 +246,58 @@ describe("Google sign-in, terms and download against the local mock", () => {
     expect((await mockState()).accept_tos).toBe(2);
   });
 
-  // Play turns on only once the game check finds the version and its launch files in place, so the wait can outlast
-  // mocha's 60 s.
-  it("downloads the newest version from the header and turns Download into Play", async function () {
-    this.timeout(120_000);
+  // An observer records every frame of the download, which can end before a WebDriver poll sees it: how many bars the
+  // pane ever held, whether the card stood in for the main action, and every file name the card showed.
+  it("starts the download from the header, with one bar in the main action's place", async () => {
     const { newest } = await mockState();
     await waitForAction("Download");
+    await browser.execute(() => {
+      const record = { bars: 0, card: false, actionBesideCard: false, labels: [] as string[] };
+      (window as unknown as { downloadRecord: typeof record }).downloadRecord = record;
+      const look = () => {
+        const main = document.querySelector("main");
+        if (!main) return;
+        record.bars = Math.max(record.bars, main.querySelectorAll('[role="progressbar"]').length);
+        const card = main.querySelector('[data-testid="download-card"]');
+        if (!card) return;
+        record.card = true;
+        if (main.querySelector("button[data-main-action]")) record.actionBesideCard = true;
+        const label = card.querySelector("[data-current-file]")?.textContent;
+        if (label && !record.labels.includes(label)) record.labels.push(label);
+      };
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
     await mainAction().click();
+    const card = $('main [data-testid="download-card"]');
+    await card.waitForExist({ timeout: 5_000 }).catch(() => {});
+    const record = await browser.execute(
+      () => (window as unknown as { downloadRecord: { card: boolean } }).downloadRecord,
+    );
+    expect(record.card).toBe(true);
+    // The mock's download can end within a frame or two, so the screenshot after this test catches the card only
+    // when it is quick.
+    if (await card.isExisting()) {
+      await expect(card).toHaveText(expect.stringContaining(`Downloading ${newest}`));
+      await expect(mainAction()).not.toBeExisting();
+    }
+  });
+
+  // Play turns on only once the game check finds the version and its launch files in place, so the wait can outlast
+  // mocha's 60 s.
+  it("finishes the download and turns it into Play", async function () {
+    this.timeout(120_000);
+    const { newest } = await mockState();
     await waitForAction("Play", 90_000);
+    const record = await browser.execute(
+      () =>
+        (window as unknown as { downloadRecord: { bars: number; card: boolean; actionBesideCard: boolean; labels: string[] } })
+          .downloadRecord,
+    );
+    expect(record.bars).toBe(1);
+    expect(record.actionBesideCard).toBe(false);
+    expect(record.labels.length).toBeGreaterThan(0);
+    for (const label of record.labels) expect(label).not.toMatch(/\.apk$/);
+    await expect($('main [data-testid="download-card"]')).not.toBeExisting();
     const folder = path.join(dataDir, "versions", newest);
     expect(existsSync(path.join(folder, "lib/arm64-v8a/libminecraftpe.so"))).toBe(true);
     await expect($('nav[aria-label="Library"]')).not.toHaveText(expect.stringContaining("Not downloaded"));

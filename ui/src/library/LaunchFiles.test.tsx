@@ -93,12 +93,18 @@ describe("An installed version whose launch files are missing", () => {
 
     await userEvent.click(await enabledDownload());
     send({ event: "started" });
+    send({ event: "planned", files: 1, total: 100 });
     send({ event: "progress", file: "graphics", done: 30, total: 100 });
 
     expect(calls("versions_download")).toEqual([["versions_download", { name: "1.26.71.1", onEvent: channels[0] }]]);
-    expect(mainButton("Downloading")).toHaveAttribute("aria-disabled", "true");
-    expect(within(main()).getByRole("progressbar", { name: OTHER_FILES })).toHaveAttribute("aria-valuenow", "30");
+    const card = within(main()).getByTestId("download-card");
+    expect(within(card).getByText(OTHER_FILES)).toBeInTheDocument();
+    expect(within(main()).getByRole("progressbar", { name: "Downloading 1.26.71.1" })).toHaveAttribute(
+      "aria-valuenow",
+      "30",
+    );
     expect(mainButton("Cancel download")).toBeEnabled();
+    expect(within(main()).queryByRole("button", { name: "Play" })).toBeNull();
   });
 
   it("checks the game again once the download finishes, and turns on Play when the check is ready", async () => {
@@ -154,7 +160,7 @@ describe("An installed version whose launch files are missing", () => {
     expect(calls("game_launch")).toHaveLength(1);
   });
 
-  it("shows a failed download's line and Download again, not Play", async () => {
+  it("shows a failed download's line and Retry, not Play", async () => {
     backend({ check: async () => ({ state: "files_missing" }) });
     render(<Library />);
     await userEvent.click(await enabledDownload());
@@ -164,7 +170,7 @@ describe("An installed version whose launch files are missing", () => {
     expect(alert).toHaveTextContent(/^Download failed\. Try again\.$/);
     expect(within(main()).queryByRole("button", { name: "Play" })).toBeNull();
 
-    await userEvent.click(await enabledDownload());
+    await userEvent.click(mainButton("Retry"));
     expect(calls("versions_download")).toHaveLength(2);
   });
 });
