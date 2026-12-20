@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-093 (launch files end to end against the mock)
-In progress: T-097 (stop() and zombie process groups).
+Last merged: T-097 (stop() with a zombie-only process group)
+In progress: T-099 (left-behind test trap race).
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -58,8 +58,9 @@ Waiting on Nasir (S-1):
 | T-094 | Point the developer manual at bmac launch-files fetch | docs | done |
 | T-095 | Make the restored-game poll test count only its own checks | ui | done |
 | T-096 | Give the UI tests' waits room on a loaded machine | ui | done |
-| T-097 | Treat a game process group left only with zombies as stopped | backend | in_progress |
+| T-097 | Treat a game process group left only with zombies as stopped | backend | done |
 | T-098 | Send finished without path in the UI tests' download fixtures | ui | done |
+| T-099 | Write the left-behind test's pid file only once its exit trap is set | backend | in_progress |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |
