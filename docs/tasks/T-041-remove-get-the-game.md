@@ -9,6 +9,7 @@ e2e: true
 paths:
   - ui/src/**
   - e2e/specs/google-download.e2e.ts
+  - e2e/specs/app-version.e2e.ts
 ---
 
 ## Goal
@@ -37,3 +38,6 @@ The profile header is the only place a download starts; the Get the game screen 
 
 ## Log
 - 2026-12-18 Nasir: the picker lists only releases that run on this Mac; no Show all option for betas or versions that won't run.
+- 2026-12-21 Main session: paths widened to app-version.e2e.ts, whose `after` hook clicked Get the game; it now
+  clicks the first profile. The changed-terms step uses the newest version, since the picker hides the mock's older
+  one (no launch recipe); `accept_tos` 0, 1, 1, 2 checks are unchanged.
