@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-088 (the app's download brings a recipe version's launch files)
-In progress: T-089 (Download when launch files are missing), T-090 (launch files as one download row). Next: T-041, T-042 (one download bar), then T-093 (E2E).
+Last merged: T-090 (launch files as one "Other files" download row)
+In progress: T-089 (Download when launch files are missing). Next: T-041, T-042 (one download bar), then T-093 (E2E).
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -51,7 +51,7 @@ Waiting on Nasir (S-1):
 | T-087 | Fetch a recipe version's launch files as part of its download | backend | done |
 | T-088 | Send launch-file progress through the app's download command | backend | done |
 | T-089 | Offer Download when an installed version's launch files are missing | ui | in_progress |
-| T-090 | Show the launch files as one row in the download's progress | ui | in_progress |
+| T-090 | Show the launch files as one row in the download's progress | ui | done |
 | T-091 | Check a recipe's launch files with the stand-in client when asked | backend | done |
 | T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | done |
 | T-093 | Drive the launch files' download and Play end to end against the mock | infra | todo |
