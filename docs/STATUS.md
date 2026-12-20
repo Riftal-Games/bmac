@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-092 (E2E mock serves fixture launch files and 1.26.0.2's split by ranges)
-In progress: T-088 (launch-file progress through the app's download command; review fixes). Then T-089, T-090, T-093.
+Last merged: T-088 (the app's download brings a recipe version's launch files)
+In progress: none. Next: T-089 and T-090 (UI for launch files), then T-093 (E2E).
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -49,7 +49,7 @@ Waiting on Nasir (S-1):
 | T-085 | Keep the libmaesdk substitute in the launch-files folder instead of a version folder | backend | done |
 | T-086 | Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads | backend | done |
 | T-087 | Fetch a recipe version's launch files as part of its download | backend | done |
-| T-088 | Send launch-file progress through the app's download command | backend | in_progress |
+| T-088 | Send launch-file progress through the app's download command | backend | done |
 | T-089 | Offer Download when an installed version's launch files are missing | ui | todo |
 | T-090 | Show the launch files as one row in the download's progress | ui | todo |
 | T-091 | Check a recipe's launch files with the stand-in client when asked | backend | done |
