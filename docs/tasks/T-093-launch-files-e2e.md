@@ -42,3 +42,5 @@ missing launch file turns the header back to Download, and that Play turns on on
   libmaesdk, playfab and mod only).
 - 2026-12-21 Main session: wdio's `BMAC_LAUNCH_SOURCES` and `BMAC_LAUNCH_HASHES` moved to T-088, whose download
   broke the E2E specs without them.
+- 2026-12-21 From T-089: no spec reaches an installed version with a missing launch file (Download, then Play), a
+  launch refused with files_missing, or the header without the "Not downloaded" badge. Cover them here.
