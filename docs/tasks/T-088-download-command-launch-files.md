@@ -36,3 +36,9 @@ installed version with missing launch files can be completed from the app.
   (`install::PROGRESS_INTERVAL`).
 
 ## Log
+- 2026-12-21 From T-087's review: `ReadyError::Version` means the version step or the account refused, `LaunchFiles`
+  means the version is on disk; read the variant docs in install/ready.rs. Decide whether other "sign in again"
+  failures (`ServiceToken(Refused(BadAuthentication))`, `NoEmail`, `NotCheckedIn`) should share the not-signed-in
+  shape for the UI. `InstallError::LinkedFolder { folder: "substitutes" }` still says "game versions" in its message.
+  A cancel during the launch files keeps the version and the next download resumes; the app's cancel should be
+  tested end to end here.
