@@ -3,7 +3,7 @@ id: T-041
 title: Start downloads only from the profile header, removing the Get the game screen
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-040]
 e2e: true
 paths:
