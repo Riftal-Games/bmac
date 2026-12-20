@@ -1,19 +1,27 @@
-//! A local stand-in for every host bmac reaches while it signs in and downloads a game version, for
-//! `e2e/specs/google-download.e2e.ts`: the version list, a fake Google sign-in page, auth, check-in, Play's setup,
-//! terms and delivery, and two synthetic APKs from `apk::fixture`. No game file and no real token.
+//! A local stand-in for every host bmac reaches while it signs in and downloads a game version, for the E2E specs:
+//! the version list, a fake Google sign-in page, auth, check-in, Play's setup, terms and delivery, synthetic APKs
+//! from `apk::fixture`, and the launch files the newest version's recipe needs. No game file and no real token.
 //!
 //! The version list holds the newest version, which has a launch recipe and so is listed and offered, and an older
-//! one without a recipe, which bmac hides.
+//! one without a recipe, which bmac hides. Delivery also offers 1.26.0.2, whose native split the recipe reads
+//! `libmaesdk.so` out of: a fixture library and a 20 MB padding entry, stored, so only ranged reads keep the
+//! transfer small. `/apk/` answers `Range` with `206`.
+//!
+//! The launch files are fixtures too: a PlayFab-like zip, a graphics zip with the four `mvk-angle` files, and a mod
+//! file, under `/launch-files/`. `GET /__mock/launch-sources` answers a `BMAC_LAUNCH_SOURCES` file for them and
+//! `GET /__mock/launch-hashes` the `BMAC_LAUNCH_HASHES` lines for every file a download places, the substitute
+//! library included; a debug build checks the fixtures against those.
 //!
 //! Listens on 127.0.0.1 only, on a free port, and prints `http://localhost:<port>` as its first line. Logs every
-//! request to stderr as `<method> <path>`, without the query. A request meant for another host (a `CONNECT`, an
-//! absolute URL or another `Host`) is answered 403 and kept as foreign, logged by its host only.
-//! `GET /__mock/state` answers the log as JSON and is not logged itself. Exits when stdin closes.
+//! request to stderr as `<method> <path>`, without the query, and a ranged one under `/apk/` with its `Range`
+//! value after it. A request meant for another host (a `CONNECT`, an absolute URL or another `Host`) is answered
+//! 403 and kept as foreign, logged by its host only. `GET /__mock/state` answers the log as JSON; it and the two
+//! launch-file answers are not logged. Exits when stdin closes.
 //!
 //! `toc` keeps sending its terms after `acceptTos`, as Google's does. `POST /__mock/change-terms`, not logged
 //! either, makes it send other terms from then on.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -28,11 +36,16 @@ use launcher_core::google::proto::play::{
     AcceptTosResponse, AndroidAppDeliveryData, DeliveryResponse, HttpCookie, Payload,
     ResponseWrapper, SplitDeliveryData, TocResponse,
 };
+use launcher_core::launch::{LAUNCH_FILES_DIR, REQUIRED_LAUNCH_FILES, SUBSTITUTES_DIR};
 use prost::Message;
 use sha2::{Digest, Sha256};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
 
 const NEWEST: (&str, u32) = ("1.26.71.1", 972607101);
 const OLDER: (&str, u32) = ("1.21.60.10", 972106010);
+/// The version the newest one's recipe takes `libmaesdk.so` from. Offered by delivery, not in the version list.
+const SUBSTITUTE: (&str, u32) = ("1.26.0.2", 972600002);
 const EMAIL: &str = "player@example.test";
 const TERMS: &str = "Fake Google Play terms for bmac's E2E test.\n\nNothing here is Google's text.";
 const CHANGED_TERMS: &str =
@@ -40,6 +53,19 @@ const CHANGED_TERMS: &str =
 const SPLIT: &str = "config.arm64_v8a";
 /// The app's `devUrl` port. A sign-in page there could call bmac's commands (ADR-007 decision 4).
 const DEV_PORT: u16 = 1420;
+
+const NEWEST_BASE: &str = "base.apk";
+const NEWEST_SPLIT: &str = "split.apk";
+const SUBSTITUTE_BASE: &str = "1.26.0.2-base.apk";
+const SUBSTITUTE_SPLIT: &str = "1.26.0.2-split.apk";
+const MAESDK: &str = "libmaesdk.so";
+/// The padding entry's size in the substitute's split: far more than a download of the library alone should read.
+const PADDING: usize = 20 * 1024 * 1024;
+
+const PLAYFAB_ZIP: &str = "playfab.zip";
+const GRAPHICS_ZIP: &str = "mvk-angle.zip";
+const GRAPHICS_FOLDER: &str = "mvk-angle";
+const MOD_FILE: &str = "libmcpelauncher-updates.so";
 
 #[derive(Default)]
 struct State {
@@ -49,10 +75,39 @@ struct State {
     terms_changed: bool,
 }
 
+/// A file `/apk/<name>` serves, with its sha256 as Play's delivery gives it.
+struct Apk {
+    name: &'static str,
+    bytes: Vec<u8>,
+    sha256: String,
+}
+
+impl Apk {
+    fn new(name: &'static str, bytes: Vec<u8>) -> Self {
+        let sha256 = STANDARD.encode(Sha256::digest(&bytes));
+        Self {
+            name,
+            bytes,
+            sha256,
+        }
+    }
+}
+
+/// One version's delivery: its base APK and its native split.
+struct Delivery {
+    code: u32,
+    base: Apk,
+    split: Apk,
+}
+
 struct Mock {
     origin: String,
     hosts: [String; 2],
-    apks: [Vec<u8>; 2],
+    deliveries: [Delivery; 2],
+    /// Served under `/launch-files/`, by name.
+    launch_files: Vec<(&'static str, Vec<u8>)>,
+    launch_sources: String,
+    launch_hashes: String,
     state: Mutex<State>,
 }
 
@@ -82,33 +137,214 @@ fn wrapper(payload: Payload) -> Response {
     .encode_to_vec())
 }
 
-fn game_apk(split: Option<&str>, entry: Entry<'_>) -> Vec<u8> {
+/// `bytes`, or the part of it `range` asks for with `206`. Takes one `bytes=<first>-[<last>]` span, as bmac sends;
+/// anything else, or a span starting past the end, gets `416`.
+fn ranged(bytes: &[u8], range: Option<&str>) -> Response {
+    let Some(range) = range else {
+        return ok(bytes.to_vec());
+    };
+    let total = bytes.len();
+    let span = range
+        .strip_prefix("bytes=")
+        .and_then(|span| span.split_once('-'))
+        .and_then(|(first, last)| {
+            let first: usize = first.parse().ok()?;
+            let end = total.checked_sub(1)?;
+            let last = match last {
+                "" => end,
+                last => last.parse::<usize>().ok()?.min(end),
+            };
+            (first <= last).then_some((first, last))
+        });
+    match span {
+        Some((first, last)) => Response {
+            status: 206,
+            headers: vec![("Content-Range", format!("bytes {first}-{last}/{total}"))],
+            body: bytes[first..=last].to_vec(),
+        },
+        None => Response {
+            status: 416,
+            headers: vec![("Content-Range", format!("bytes */{total}"))],
+            body: Vec::new(),
+        },
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn game_apk(version: (&str, u32), split: Option<&str>, entry: Entry<'_>) -> Vec<u8> {
     let manifest = match split {
         None => Manifest::base(Encoding::Utf16).with(
             "versionName",
             true,
-            Value::Str(NEWEST.0.to_owned()),
+            Value::Str(version.0.to_owned()),
         ),
         Some(split) => Manifest::split(Encoding::Utf8, split),
     }
     .with("package", false, Value::Str(PACKAGE.to_owned()))
-    .with("versionCode", true, Value::Int(NEWEST.1))
+    .with("versionCode", true, Value::Int(version.1))
     .to_axml();
     zip_entries(&[Entry::File("AndroidManifest.xml", &manifest), entry])
 }
 
+/// The substitute version's native split. Stored, not deflated, as a real split stores its libraries: deflated, the
+/// zero padding would shrink to a few kilobytes and a whole-file download would pass for a ranged one.
+fn substitute_split(maesdk: &[u8]) -> Vec<u8> {
+    let manifest = Manifest::split(Encoding::Utf8, SPLIT)
+        .with("package", false, Value::Str(PACKAGE.to_owned()))
+        .with("versionCode", true, Value::Int(SUBSTITUTE.1))
+        .to_axml();
+    let library = format!("lib/arm64-v8a/{MAESDK}");
+    let padding = vec![0; PADDING];
+    let entries: [(&str, &[u8]); 3] = [
+        ("AndroidManifest.xml", &manifest),
+        (&library, maesdk),
+        ("assets/padding.bin", &padding),
+    ];
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for (name, bytes) in entries {
+        writer
+            .start_file(name, options)
+            .expect("start an in-memory zip entry");
+        writer
+            .write_all(bytes)
+            .expect("write an in-memory zip entry");
+    }
+    writer
+        .finish()
+        .expect("finish an in-memory zip")
+        .into_inner()
+}
+
+/// The launch files the mock serves, the `BMAC_LAUNCH_SOURCES` table for them, and the `BMAC_LAUNCH_HASHES` lines
+/// for each file they and `maesdk` yield.
+fn launch_files(origin: &str, maesdk: &[u8]) -> (Vec<(&'static str, Vec<u8>)>, String, String) {
+    let playfab_file = "mods/patches/libPlayFabMultiplayer.so";
+    let playfab = b"fixture PlayFab library for bmac's E2E test, not a real one".to_vec();
+    let graphics: Vec<(&str, Vec<u8>)> = REQUIRED_LAUNCH_FILES
+        .into_iter()
+        .filter(|file| file.starts_with("mvk-angle/"))
+        .map(|file| {
+            let bytes = format!("fixture {file} for bmac's E2E test, not a real one");
+            (file, bytes.into_bytes())
+        })
+        .collect();
+    let mod_file = "mods/libmcpelauncher-updates.so";
+    let mod_bytes = b"fixture compatibility mod for bmac's E2E test, not a real one".to_vec();
+
+    let playfab_zip = zip_entries(&[
+        Entry::Dir("bin/arm64-v8a/"),
+        Entry::File("bin/arm64-v8a/libPlayFabMultiplayer.so", &playfab),
+        Entry::File(
+            "bin/armeabi-v7a/libPlayFabMultiplayer.so",
+            b"fixture 32-bit PlayFab library, which bmac never reads",
+        ),
+    ]);
+    let mut graphics_entries: Vec<Entry<'_>> = graphics
+        .iter()
+        .map(|(file, bytes)| Entry::File(file, bytes))
+        .collect();
+    graphics_entries.push(Entry::File(
+        "__MACOSX/mvk-angle/._libEGL.dylib",
+        b"fixture resource fork, which bmac never reads",
+    ));
+    let graphics_zip = zip_entries(&graphics_entries);
+
+    let archive = |name: &str, bytes: &[u8]| {
+        serde_json::json!({
+            "name": name,
+            "url": format!("{origin}/launch-files/{name}"),
+            "size": bytes.len(),
+            "sha256": hex(&Sha256::digest(bytes)),
+        })
+    };
+    let mut playfab_source = archive(PLAYFAB_ZIP, &playfab_zip);
+    playfab_source["entries"] = serde_json::json!([
+        { "entry": "bin/arm64-v8a/libPlayFabMultiplayer.so", "file": playfab_file },
+    ]);
+    let mut graphics_source = archive(GRAPHICS_ZIP, &graphics_zip);
+    graphics_source["folder"] = GRAPHICS_FOLDER.into();
+    graphics_source["entries"] = graphics
+        .iter()
+        .map(|(file, _)| serde_json::json!({ "entry": file, "file": file }))
+        .collect();
+    let mut mod_source = archive(MOD_FILE, &mod_bytes);
+    mod_source["file"] = mod_file.into();
+    let sources = serde_json::json!([playfab_source, graphics_source, mod_source]).to_string();
+
+    let substitute = format!("{SUBSTITUTES_DIR}/{}/{MAESDK}", SUBSTITUTE.0);
+    let placed = [(playfab_file, playfab.as_slice()), (mod_file, &mod_bytes)]
+        .into_iter()
+        .chain(
+            graphics
+                .iter()
+                .map(|(file, bytes)| (*file, bytes.as_slice())),
+        )
+        .chain([(substitute.as_str(), maesdk)]);
+    let hashes = placed
+        .map(|(file, bytes)| {
+            format!(
+                "{}  {LAUNCH_FILES_DIR}/{file}\n",
+                hex(&Sha256::digest(bytes))
+            )
+        })
+        .collect();
+
+    let served = vec![
+        (PLAYFAB_ZIP, playfab_zip),
+        (GRAPHICS_ZIP, graphics_zip),
+        (MOD_FILE, mod_bytes),
+    ];
+    (served, sources, hashes)
+}
+
 impl Mock {
     fn new(port: u16) -> Self {
+        let origin = format!("http://localhost:{port}");
+        let maesdk = b"fixture libmaesdk.so for bmac's E2E test, not a real one";
+        let (launch_files, launch_sources, launch_hashes) = launch_files(&origin, maesdk);
         Self {
-            origin: format!("http://localhost:{port}"),
             hosts: [format!("localhost:{port}"), format!("127.0.0.1:{port}")],
-            apks: [
-                game_apk(None, Entry::File("assets/fake.txt", b"a fake asset")),
-                game_apk(
-                    Some(SPLIT),
-                    Entry::File(GAME_LIBRARY, b"not a real library"),
-                ),
+            deliveries: [
+                Delivery {
+                    code: NEWEST.1,
+                    base: Apk::new(
+                        NEWEST_BASE,
+                        game_apk(
+                            NEWEST,
+                            None,
+                            Entry::File("assets/fake.txt", b"a fake asset"),
+                        ),
+                    ),
+                    split: Apk::new(
+                        NEWEST_SPLIT,
+                        game_apk(
+                            NEWEST,
+                            Some(SPLIT),
+                            Entry::File(GAME_LIBRARY, b"not a real library"),
+                        ),
+                    ),
+                },
+                Delivery {
+                    code: SUBSTITUTE.1,
+                    base: Apk::new(
+                        SUBSTITUTE_BASE,
+                        game_apk(
+                            SUBSTITUTE,
+                            None,
+                            Entry::File("assets/fake.txt", b"a fake asset"),
+                        ),
+                    ),
+                    split: Apk::new(SUBSTITUTE_SPLIT, substitute_split(maesdk)),
+                },
             ],
+            launch_files,
+            launch_sources,
+            launch_hashes,
+            origin,
             state: Mutex::default(),
         }
     }
@@ -119,13 +355,20 @@ impl Mock {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    fn apk(&self, name: &str) -> Option<&Apk> {
+        self.deliveries
+            .iter()
+            .flat_map(|delivery| [&delivery.base, &delivery.split])
+            .find(|apk| apk.name == name)
+    }
+
     fn serve(&self, stream: TcpStream) -> io::Result<()> {
         let mut reader = BufReader::new(stream.try_clone()?);
         let mut line = String::new();
         reader.read_line(&mut line)?;
         let mut parts = line.split_whitespace();
         let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        let (mut host, mut length) = (None, 0);
+        let (mut host, mut range, mut length) = (None, None, 0);
         loop {
             let mut header = String::new();
             if reader.read_line(&mut header)? == 0 || header.trim().is_empty() {
@@ -134,6 +377,7 @@ impl Mock {
             if let Some((name, value)) = header.split_once(':') {
                 match name.trim().to_ascii_lowercase().as_str() {
                     "host" => host = Some(value.trim().to_owned()),
+                    "range" => range = Some(value.trim().to_owned()),
                     "content-length" => length = value.trim().parse().unwrap_or(0),
                     _ => {}
                 }
@@ -141,10 +385,12 @@ impl Mock {
         }
         let mut body = vec![0; length];
         reader.read_exact(&mut body)?;
-        let response = self.answer(method, target, host.as_deref(), &body);
+        let response = self.answer(method, target, host.as_deref(), range.as_deref(), &body);
         let reason = match response.status {
             200 => "OK",
+            206 => "Partial Content",
             403 => "Forbidden",
+            416 => "Range Not Satisfiable",
             _ => "Not Found",
         };
         let mut head = format!(
@@ -161,7 +407,14 @@ impl Mock {
         stream.write_all(&response.body)
     }
 
-    fn answer(&self, method: &str, target: &str, host: Option<&str>, body: &[u8]) -> Response {
+    fn answer(
+        &self,
+        method: &str,
+        target: &str,
+        host: Option<&str>,
+        range: Option<&str>,
+        body: &[u8],
+    ) -> Response {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let local =
             path.starts_with('/') && host.is_some_and(|host| self.hosts.contains(&host.to_owned()));
@@ -181,6 +434,12 @@ impl Mock {
             self.state().terms_changed = true;
             return ok("");
         }
+        if local && method == "GET" && path == "/__mock/launch-sources" {
+            return ok(self.launch_sources.clone());
+        }
+        if local && method == "GET" && path == "/__mock/launch-hashes" {
+            return ok(self.launch_hashes.clone());
+        }
         let mut state = self.state();
         if !local {
             let entry = format!("{method} {}", host.unwrap_or(target));
@@ -188,8 +447,24 @@ impl Mock {
             state.foreign.push(entry);
             return status(403);
         }
-        eprintln!("{method} {path}");
-        state.requests.push(format!("{method} {path}"));
+        let apk = path.strip_prefix("/apk/");
+        let logged = match range {
+            Some(range) if apk.is_some() => format!("{method} {path} {range}"),
+            _ => format!("{method} {path}"),
+        };
+        eprintln!("{logged}");
+        state.requests.push(logged);
+        if method == "GET" {
+            if let Some(apk) = apk.and_then(|name| self.apk(name)) {
+                return ranged(&apk.bytes, range);
+            }
+            let launch_file = path
+                .strip_prefix("/launch-files/")
+                .and_then(|name| self.launch_files.iter().find(|(served, _)| *served == name));
+            if let Some((_, bytes)) = launch_file {
+                return ok(bytes.clone());
+            }
+        }
         match (method, path) {
             ("GET", "/versiondb/versions.arm64-v8a.json.min") => ok(format!(
                 r#"[[{},"{}",0],[{},"{}",0]]"#,
@@ -247,42 +522,39 @@ impl Mock {
                 delivery_response: Some(self.delivery(query)),
                 ..Payload::default()
             }),
-            ("GET", "/apk/base.apk") => ok(self.apks[0].clone()),
-            ("GET", "/apk/split.apk") => ok(self.apks[1].clone()),
             _ => status(404),
         }
     }
 
-    /// Offers the newest version only; any other version code gets Play's "not offered" answer.
+    /// Offers the newest version and the substitute's; any other version code gets Play's "not offered" answer.
     fn delivery(&self, query: &str) -> DeliveryResponse {
-        if !query
-            .split('&')
-            .any(|pair| pair == format!("vc={}", NEWEST.1))
-        {
+        let asked = |code: u32| query.split('&').any(|pair| pair == format!("vc={code}"));
+        let Some(Delivery { base, split, .. }) =
+            self.deliveries.iter().find(|delivery| asked(delivery.code))
+        else {
             return DeliveryResponse {
                 status: Some(3),
                 app_delivery_data: None,
             };
-        }
-        let sha256 = |apk: &[u8]| Some(STANDARD.encode(Sha256::digest(apk)));
-        let [base, split] = &self.apks;
+        };
+        let url = |apk: &Apk| Some(format!("{}/apk/{}", self.origin, apk.name));
         DeliveryResponse {
             status: Some(1),
             app_delivery_data: Some(AndroidAppDeliveryData {
-                download_size: Some(base.len() as i64),
-                download_url: Some(format!("{}/apk/base.apk", self.origin)),
+                download_size: Some(base.bytes.len() as i64),
+                download_url: url(base),
                 download_auth_cookie: vec![HttpCookie {
                     name: Some("FakeDownload".to_owned()),
                     value: Some("fake-download-cookie".to_owned()),
                 }],
                 split_delivery_data: vec![SplitDeliveryData {
                     id: Some(SPLIT.to_owned()),
-                    download_size: Some(split.len() as i64),
-                    download_url: Some(format!("{}/apk/split.apk", self.origin)),
-                    sha256: sha256(split),
+                    download_size: Some(split.bytes.len() as i64),
+                    download_url: url(split),
+                    sha256: Some(split.sha256.clone()),
                     signature: None,
                 }],
-                sha256: sha256(base),
+                sha256: Some(base.sha256.clone()),
                 signature: None,
             }),
         }
@@ -489,5 +761,305 @@ mod tests {
         assert_eq!(state.accept_tos, 1);
         assert!(!state.requests.iter().any(|line| line.contains("__mock")));
         assert!(state.foreign.is_empty());
+    }
+
+    /// The body of a local `GET path`, which must answer 200.
+    fn body(mock: &Mock, path: &str) -> String {
+        let answer = raw(
+            mock,
+            &format!("GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n", mock.hosts[0]),
+        );
+        assert!(answer.starts_with("HTTP/1.1 200"), "{path}: {answer}");
+        answer.split_once("\r\n\r\n").unwrap().1.to_owned()
+    }
+
+    /// The status line and `Content-Range` of a ranged `GET path`, and the body's length.
+    fn ranged_get(mock: &Mock, path: &str, range: &str) -> (String, Option<String>, usize) {
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: {}\r\nRange: {range}\r\n\r\n",
+            mock.hosts[0]
+        );
+        let port = mock.origin.rsplit(':').next().unwrap();
+        let mut stream = TcpStream::connect(("127.0.0.1", port.parse().unwrap())).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        let split = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8(answer[..split].to_vec()).unwrap();
+        let status = head.lines().next().unwrap().to_owned();
+        let content_range = head
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Range: "))
+            .map(str::to_owned);
+        (status, content_range, answer.len() - split - 4)
+    }
+
+    #[test]
+    fn apks_answer_ranges_and_each_is_logged_with_its_range() {
+        let mock = start().unwrap();
+        let split = format!("/apk/{SUBSTITUTE_SPLIT}");
+        let total = mock.apk(SUBSTITUTE_SPLIT).unwrap().bytes.len();
+        assert!(total > PADDING, "{total}");
+
+        let (status, range, len) = ranged_get(&mock, &split, "bytes=0-0");
+        assert_eq!(status, "HTTP/1.1 206 Partial Content");
+        assert_eq!(range, Some(format!("bytes 0-0/{total}")));
+        assert_eq!(len, 1);
+
+        let (status, range, len) = ranged_get(&mock, &split, &format!("bytes={}-", total - 10));
+        assert_eq!(status, "HTTP/1.1 206 Partial Content");
+        assert_eq!(
+            range,
+            Some(format!("bytes {}-{}/{total}", total - 10, total - 1))
+        );
+        assert_eq!(len, 10);
+
+        let (status, range, len) = ranged_get(&mock, &split, &format!("bytes={total}-"));
+        assert_eq!(status, "HTTP/1.1 416 Range Not Satisfiable");
+        assert_eq!(range, Some(format!("bytes */{total}")));
+        assert_eq!(len, 0);
+
+        let (status, _, len) = ranged_get(&mock, "/apk/base.apk", "bytes=x");
+        assert_eq!(status, "HTTP/1.1 416 Range Not Satisfiable");
+        assert_eq!(len, 0);
+
+        assert!(body(&mock, "/__mock/launch-sources").starts_with('['));
+        assert!(!body(&mock, "/__mock/launch-hashes").is_empty());
+        let state = mock.state();
+        assert_eq!(
+            state.requests,
+            [
+                format!("GET {split} bytes=0-0"),
+                format!("GET {split} bytes={}-", total - 10),
+                format!("GET {split} bytes={total}-"),
+                "GET /apk/base.apk bytes=x".to_owned(),
+            ]
+        );
+        assert!(state.foreign.is_empty());
+    }
+
+    #[test]
+    fn launch_sources_are_refused_for_another_host() {
+        let mock = start().unwrap();
+        let request = "GET /__mock/launch-sources HTTP/1.1\r\nHost: example.com\r\n\r\n";
+        assert!(raw(&mock, request).starts_with("HTTP/1.1 403"));
+        assert_eq!(mock.state().foreign, ["GET example.com"]);
+    }
+
+    /// Set in the child process [`newest_download_brings_the_launch_files_from_the_mock`] starts: the parent's mock,
+    /// and the data folder.
+    #[cfg(debug_assertions)]
+    const CHILD_ORIGIN: &str = "MOCK_GOOGLE_TEST_ORIGIN";
+    #[cfg(debug_assertions)]
+    const CHILD_DATA: &str = "MOCK_GOOGLE_TEST_DATA";
+
+    /// What T-093's spec drives through the app: launch-sources and launch-hashes written to files the way the E2E
+    /// setup will, then `install::make_ready` with them, with every other host sent to the mock as a proxy request.
+    /// `std::env::set_var` is unsafe in edition 2024 and the workspace forbids unsafe code, so the download runs in a
+    /// child process of this test binary with the variables set; this process holds the mock and reads its log.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn newest_download_brings_the_launch_files_from_the_mock() {
+        use launcher_core::launch::LAUNCH_HASHES_ENV;
+        use launcher_core::launch_files::SOURCES_ENV;
+
+        if let Some(origin) = std::env::var_os(CHILD_ORIGIN) {
+            let data = std::env::var_os(CHILD_DATA).unwrap();
+            download_in_child(&origin.into_string().unwrap(), data.as_ref());
+            return;
+        }
+        let mock = start().unwrap();
+        let temp = TempDir::new("launch-files");
+        let (sources, hashes) = (temp.0.join("sources.json"), temp.0.join("hashes.txt"));
+        std::fs::write(&sources, body(&mock, "/__mock/launch-sources")).unwrap();
+        std::fs::write(&hashes, body(&mock, "/__mock/launch-hashes")).unwrap();
+        let port = mock.origin.rsplit(':').next().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::newest_download_brings_the_launch_files_from_the_mock",
+                "--nocapture",
+            ])
+            .env(CHILD_ORIGIN, &mock.origin)
+            .env(CHILD_DATA, temp.0.join("data"))
+            .env(SOURCES_ENV, &sources)
+            .env(LAUNCH_HASHES_ENV, &hashes)
+            .env("ALL_PROXY", format!("http://127.0.0.1:{port}"))
+            .env("NO_PROXY", "localhost")
+            .output()
+            .unwrap();
+        let (stdout, stderr) = (
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        assert!(
+            stdout.contains("1 passed"),
+            "the child ran no test: {stdout}"
+        );
+
+        let state = mock.state();
+        let split = format!("GET /apk/{SUBSTITUTE_SPLIT}");
+        let ranges: Vec<(u64, u64)> = state
+            .requests
+            .iter()
+            .filter_map(|line| line.strip_prefix(&split))
+            .map(|range| {
+                let (first, last) = range
+                    .strip_prefix(" bytes=")
+                    .and_then(|span| span.split_once('-'))
+                    .unwrap_or_else(|| {
+                        panic!("the split was not read by a bounded range: {range:?}")
+                    });
+                (first.parse().unwrap(), last.parse().unwrap())
+            })
+            .collect();
+        let read: u64 = ranges.iter().map(|(first, last)| last - first + 1).sum();
+        eprintln!("split {SUBSTITUTE_SPLIT} read by ranges {ranges:?}, {read} bytes in all");
+        assert!(!ranges.is_empty());
+        assert!(read < 1024 * 1024, "{read} bytes of the split were read");
+        for request in [
+            "GET /apk/base.apk",
+            "GET /apk/split.apk",
+            "GET /launch-files/playfab.zip",
+            "GET /launch-files/mvk-angle.zip",
+            "GET /launch-files/libmcpelauncher-updates.so",
+        ] {
+            assert!(
+                state.requests.iter().any(|line| line == request),
+                "{request}: {:?}",
+                state.requests
+            );
+        }
+        assert!(
+            !state
+                .requests
+                .iter()
+                .any(|line| line.contains(SUBSTITUTE_BASE)),
+            "the substitute's base was downloaded"
+        );
+        assert!(!state.requests.iter().any(|line| line.contains("__mock")));
+        assert_eq!(state.foreign, Vec::<String>::new());
+    }
+
+    #[cfg(debug_assertions)]
+    fn download_in_child(origin: &str, data: &std::path::Path) {
+        use std::sync::atomic::AtomicBool;
+
+        use launcher_core::endpoints::{Endpoints, Google};
+        use launcher_core::google::auth::Client;
+        use launcher_core::google::play::{self, TermsConsent};
+        use launcher_core::http::Http;
+        use launcher_core::install::{Event, InstallError, ReadyError};
+        use launcher_core::keychain::{Backend, Secret};
+        use launcher_core::launch::LAUNCH_HASHES_ENV;
+        use launcher_core::launch_files::LaunchFiles;
+        use launcher_core::{google, install, versiondb};
+
+        let (http, store) = (Http::new(), Backend::Memory.open());
+        let google = Google {
+            base: origin.to_owned(),
+        };
+        let endpoints = Endpoints {
+            versiondb: format!("{origin}/versiondb"),
+        };
+        let oauth = Secret::new("fake-oauth-token-for-e2e");
+        google::sign_in(&Client::new(&http, &google), &*store, &oauth).unwrap();
+        google::checkin::check_in(&http, &google, &*store).unwrap();
+        play::setup(&http, &google, &*store).unwrap();
+        play::accept_shown_terms(
+            &http,
+            &google,
+            &*store,
+            TERMS,
+            TermsConsent::from_user_action,
+        )
+        .unwrap();
+        let code = versiondb::code_of(&http, &endpoints, NEWEST.0).unwrap();
+
+        let launch_files = LaunchFiles::for_version(NEWEST.0).unwrap();
+        let mut files = Vec::new();
+        let ready = install::make_ready(
+            &http,
+            &google,
+            &*store,
+            data,
+            NEWEST.0,
+            code,
+            &launch_files,
+            &mut |event| {
+                if let Event::File { name, .. } = event {
+                    files.push(name.to_owned());
+                }
+            },
+            &AtomicBool::new(false),
+        );
+        let folder = ready.unwrap();
+        assert!(folder.join(GAME_LIBRARY).is_file());
+        assert_eq!(
+            files,
+            [
+                "base.apk",
+                "split_config.arm64_v8a.apk",
+                "libmaesdk",
+                "playfab",
+                "graphics",
+                "mod"
+            ]
+        );
+
+        let hashes = std::fs::read_to_string(std::env::var_os(LAUNCH_HASHES_ENV).unwrap()).unwrap();
+        let lines: Vec<(&str, &str)> = hashes
+            .lines()
+            .map(|line| line.split_once("  ").unwrap())
+            .collect();
+        assert_eq!(lines.len(), 7);
+        for (hex, file) in lines {
+            let bytes =
+                std::fs::read(data.join(file)).unwrap_or_else(|error| panic!("{file}: {error}"));
+            assert_eq!(super::hex(&Sha256::digest(&bytes)), hex, "{file}");
+        }
+
+        // Nothing is left to fetch, so a second download is refused as installed.
+        let again = install::make_ready(
+            &http,
+            &google,
+            &*store,
+            data,
+            NEWEST.0,
+            code,
+            &launch_files,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
+        assert!(
+            matches!(
+                again,
+                Err(ReadyError::Version(InstallError::AlreadyInstalled { .. }))
+            ),
+            "{again:?}"
+        );
+    }
+
+    /// Deletes the folder when the test ends, whether it passes or panics.
+    #[cfg(debug_assertions)]
+    struct TempDir(std::path::PathBuf);
+
+    #[cfg(debug_assertions)]
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("bmac-mock-google-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 }
