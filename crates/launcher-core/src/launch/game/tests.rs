@@ -363,10 +363,12 @@ fn a_stop_kills_what_the_client_left_behind_when_it_quit() {
     // A stop that reached the kill path would take the whole grace period; one this long keeps a loaded machine's
     // slow trap from looking like that.
     let grace = Duration::from_secs(5);
+    // The child starts while TERM is ignored, so it is left behind. The exit trap is set before the pid file is
+    // written: the test stops the game as soon as it reads that file, and a TERM caught in between would be ignored.
     let client = stand_in(
         &s.0,
         &format!(
-            "trap '' TERM\nsleep 30 &\necho $! > {}\ntrap 'exit 0' TERM\n\
+            "trap '' TERM\nsleep 30 &\ntrap 'exit 0' TERM\necho $! > {}\n\
              while :; do sleep 0.05; done\n",
             child_pid.display()
         ),
