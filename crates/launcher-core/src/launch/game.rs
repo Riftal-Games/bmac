@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
 /// How long a stop waits for the client to quit after SIGTERM before killing it. bedrock-mc's quit watchdog
 /// allows 30 s; 10 s is enough for upstream's client to save and quit, and a client that hangs at 100% CPU
@@ -139,7 +139,7 @@ impl Game {
                     return Ok(outcome);
                 }
                 if stop.load(Ordering::SeqCst) && state.term_sent.is_none() {
-                    self.signal(Signal::TERM)?;
+                    self.signal(&state, Signal::TERM)?;
                     state.term_sent = Some(Instant::now());
                 }
             }
@@ -193,7 +193,7 @@ impl Game {
             let outcome = Outcome::of(status, stopping);
             state.outcome = Some(outcome);
             if stopping {
-                self.signal(Signal::KILL)?;
+                self.signal(state, Signal::KILL)?;
             }
             return Ok(Some(outcome));
         }
@@ -201,21 +201,50 @@ impl Game {
             && !state.killed
             && sent.elapsed() >= self.grace
         {
-            self.signal(Signal::KILL)?;
+            self.signal(state, Signal::KILL)?;
             state.killed = true;
         }
         Ok(None)
     }
 
-    fn signal(&self, signal: Signal) -> io::Result<()> {
+    /// Whether the client has exited, reaped or not. It looks without reaping, so the client's pid stays its own
+    /// until [`Game::step`] reaps it and sweeps the group under the same lock.
+    fn client_exited(&self, state: &State) -> io::Result<bool> {
+        if state.outcome.is_some() {
+            return Ok(true);
+        }
+        let pid = i32::try_from(self.pid)
+            .ok()
+            .and_then(Pid::from_raw)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        Ok(waitid(WaitId::Pid(pid), options)?.is_some())
+    }
+
+    /// Sends `signal` to the client's group. The group holds only the client and what it started, all running as
+    /// this user, so while the client lives the signal reaches it: an EPERM then is a real permission error.
+    fn signal(&self, state: &State, signal: Signal) -> io::Result<()> {
         let group = i32::try_from(self.pid)
             .ok()
             .and_then(Pid::from_raw)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        match kill_process_group(group, signal) {
-            // The group emptied between the try_wait and the signal.
-            Ok(()) | Err(Errno::SRCH) => Ok(()),
-            Err(errno) => Err(errno.into()),
-        }
+        settle(kill_process_group(group, signal), || {
+            self.client_exited(state)
+        })
+    }
+}
+
+/// Reads a group signal's result. XNU's killpg answers EPERM, not ESRCH, when every process left in the group is a
+/// zombie, as when the client and what it started die between a `try_wait` and the signal, or the client's orphaned
+/// children wait for launchd to reap them after the client's reap. So EPERM counts as an empty group once the
+/// client has exited, and `client_exited` is asked only then.
+fn settle(
+    sent: Result<(), Errno>,
+    client_exited: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<()> {
+    match sent {
+        Ok(()) | Err(Errno::SRCH) => Ok(()),
+        Err(Errno::PERM) if client_exited()? => Ok(()),
+        Err(errno) => Err(errno.into()),
     }
 }

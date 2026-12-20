@@ -1,13 +1,13 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, getpgid, test_kill_process};
+use rustix::process::{Pid, WaitId, WaitIdOptions, getpgid, test_kill_process, waitid};
 
 use super::*;
 
@@ -65,6 +65,28 @@ fn wait_for(path: &Path) {
         );
         thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Blocks until this process's child `pid` has exited, and leaves it unreaped.
+fn wait_until_exited(pid: u32) {
+    let pid = Pid::from_raw(pid as i32).unwrap();
+    waitid(
+        WaitId::Pid(pid),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+    )
+    .unwrap();
+}
+
+/// Puts a process that has already exited into `game`'s group, unreaped until the returned child is waited on. A
+/// stopped client leaves an orphaned zombie behind for launchd to reap at a time no test controls; this zombie's
+/// parent is the test, so it stays in the group for as long as the test needs it.
+fn zombie_in_group(game: &Game) -> Child {
+    let zombie = Command::new("/usr/bin/true")
+        .process_group(game.pid() as i32)
+        .spawn()
+        .unwrap();
+    wait_until_exited(zombie.id());
+    zombie
 }
 
 fn finished(code: &str) -> Outcome {
@@ -222,6 +244,66 @@ fn a_stop_from_another_thread_ends_the_wait_with_stopped() {
     thread::sleep(Duration::from_millis(100));
     assert_eq!(game.stop().unwrap(), Outcome::Stopped);
     assert_eq!(waiter.join().unwrap(), Outcome::Stopped);
+}
+
+#[test]
+fn a_stop_ends_as_stopped_when_the_client_leaves_only_a_zombie_in_its_group() {
+    let s = scratch("zombie-left");
+    let ready = s.0.join("ready");
+    let game = start(
+        &s.0,
+        &format!(
+            "trap 'exit 0' TERM\ntouch {}\nwhile :; do sleep 0.05; done\n",
+            ready.display()
+        ),
+    );
+    wait_for(&ready);
+    let mut zombie = zombie_in_group(&game);
+    let stopped = game.stop();
+    zombie.wait().unwrap();
+    assert_eq!(stopped.unwrap(), Outcome::Stopped);
+}
+
+#[test]
+fn a_signal_to_a_group_whose_client_exited_unreaped_is_no_error() {
+    let s = scratch("exited-unreaped");
+    let game = start(&s.0, "exit 0\n");
+    let mut zombie = zombie_in_group(&game);
+    wait_until_exited(game.pid());
+    let signalled = game.signal(&game.lock(), Signal::TERM);
+    zombie.wait().unwrap();
+    signalled.unwrap();
+    assert_eq!(game.wait(&AtomicBool::new(false)).unwrap(), Outcome::Quit);
+}
+
+#[test]
+fn a_permission_error_while_the_client_runs_is_an_error() {
+    let error = settle(Err(Errno::PERM), || Ok(false)).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(settle(Err(Errno::PERM), || Ok(true)).is_ok());
+    assert!(settle(Err(Errno::INVAL), || Ok(true)).is_err());
+    assert!(settle(Ok(()), || unreachable!()).is_ok());
+    assert!(settle(Err(Errno::SRCH), || unreachable!()).is_ok());
+}
+
+#[test]
+fn the_client_counts_as_exited_only_once_it_has() {
+    let s = scratch("exited");
+    let ready = s.0.join("ready");
+    let game = start(
+        &s.0,
+        &format!(
+            "trap 'exit 0' TERM\ntouch {}\nwhile :; do sleep 0.05; done\n",
+            ready.display()
+        ),
+    );
+    wait_for(&ready);
+    assert!(!game.client_exited(&game.lock()).unwrap());
+    kill_process_group(Pid::from_raw(game.pid() as i32).unwrap(), Signal::TERM).unwrap();
+    wait_until_exited(game.pid());
+    assert!(game.client_exited(&game.lock()).unwrap());
+    assert_eq!(game.wait(&AtomicBool::new(false)).unwrap(), Outcome::Quit);
+    assert!(game.client_exited(&game.lock()).unwrap());
 }
 
 #[test]
