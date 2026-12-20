@@ -34,9 +34,10 @@
 //! A debug build with `$BMAC_GAME_CLIENT` set starts that program instead, a stand-in client such as
 //! `examples/fake_game.rs`, so tests can run a launch without the game. It gets the same arguments, environment,
 //! log and running-game record; [`plan`] then asks only for an installed version, and [`prepare`] leaves the engine
-//! and the helper bundle alone. Its argv[0] is the helper bundle's executable, which the running-game record checks.
-//! The stand-in must be a compiled program: for a `#!` script the kernel puts the interpreter's path in argv[0], so
-//! its game would never read as running.
+//! and the helper bundle alone. With `$BMAC_STAND_IN_CHECKS_FILES` set to `1` as well, [`plan`] also checks the
+//! launch files of a version with a recipe, so tests see the refusals a player would. The stand-in's argv[0] is the
+//! helper bundle's executable, which the running-game record checks. It must be a compiled program: for a `#!` script
+//! the kernel puts the interpreter's path in argv[0], so its game would never read as running.
 
 mod game;
 mod log;
@@ -77,6 +78,10 @@ pub const CORE_CACHE_ENV: &str = "BMAC_CORE_CACHE";
 /// Debug builds only: the absolute path of a compiled program, not a script, a launch starts in place of the
 /// engine's client.
 pub const GAME_CLIENT_ENV: &str = "BMAC_GAME_CLIENT";
+
+/// Debug builds only: `1` makes a launch of [`GAME_CLIENT_ENV`]'s program check the launch files too. Without that
+/// program, or with any other value, it does nothing.
+pub const STAND_IN_CHECKS_FILES_ENV: &str = "BMAC_STAND_IN_CHECKS_FILES";
 
 /// The engine cache's location under the home folder; `scripts/fetch-core.sh` builds into it.
 pub const DEFAULT_CORE_CACHE: &str = "Library/Caches/bmac/core";
@@ -181,15 +186,28 @@ pub fn engine_dir() -> Result<PathBuf, LaunchError> {
     Ok(core_cache_dir()?.join(core_commit()))
 }
 
-/// `$BMAC_GAME_CLIENT` when set in a debug build: the program a launch starts in place of the engine's client.
-pub fn stand_in() -> Result<Option<PathBuf>, LaunchError> {
-    stand_in_from(std::env::var_os(GAME_CLIENT_ENV), ALLOW_OVERRIDE)
+/// The program a launch starts in place of the engine's client, and what [`plan`] checks for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StandIn {
+    client: PathBuf,
+    /// Whether the launch files of a version with a recipe are checked.
+    checks_files: bool,
+}
+
+/// `$BMAC_GAME_CLIENT` and `$BMAC_STAND_IN_CHECKS_FILES` when the first is set in a debug build.
+fn stand_in() -> Result<Option<StandIn>, LaunchError> {
+    stand_in_from(
+        std::env::var_os(GAME_CLIENT_ENV),
+        std::env::var_os(STAND_IN_CHECKS_FILES_ENV),
+        ALLOW_OVERRIDE,
+    )
 }
 
 fn stand_in_from(
     value: Option<OsString>,
+    checks_files: Option<OsString>,
     allow_override: bool,
-) -> Result<Option<PathBuf>, LaunchError> {
+) -> Result<Option<StandIn>, LaunchError> {
     let Some(value) = value.filter(|value| allow_override && !value.is_empty()) else {
         return Ok(None);
     };
@@ -197,7 +215,10 @@ fn stand_in_from(
     if !client.is_absolute() {
         return Err(LaunchError::RelativeGameClient);
     }
-    Ok(Some(client))
+    Ok(Some(StandIn {
+        client,
+        checks_files: checks_files.is_some_and(|value| value == "1"),
+    }))
 }
 
 /// The program a launch starts.
@@ -310,7 +331,7 @@ fn check_for(
     data_dir: &Path,
     engine_dir: &Path,
     profile_id: &str,
-    stand_in: Option<PathBuf>,
+    stand_in: Option<StandIn>,
 ) -> Result<Launch, LaunchError> {
     refuse_while_playing(data_dir)?;
     plan_for(data_dir, engine_dir, profile_id, stand_in)
@@ -336,19 +357,31 @@ fn plan_for(
     data_dir: &Path,
     engine_dir: &Path,
     profile_id: &str,
-    stand_in: Option<PathBuf>,
+    stand_in: Option<StandIn>,
 ) -> Result<Launch, LaunchError> {
     match stand_in {
-        Some(client) => plan_stand_in(data_dir, profile_id, client),
+        Some(StandIn {
+            client,
+            checks_files,
+        }) => plan_stand_in(data_dir, profile_id, client, || {
+            if checks_files {
+                recipe::for_this_build()
+            } else {
+                Ok(Vec::new())
+            }
+        }),
         None => plan_with(data_dir, engine_dir, profile_id, &recipe::for_this_build()?),
     }
 }
 
-/// A launch of `client` in place of the engine's: the version must be installed, and nothing else is looked at.
+/// A launch of `client` in place of the engine's: the version must be installed, and its launch files are checked if
+/// the recipes `recipes` gives have one for it. Nothing else is looked at. `recipes` is called once `client` passed
+/// its checks, so a bad client is reported before an unusable `$BMAC_LAUNCH_HASHES`.
 fn plan_stand_in(
     data_dir: &Path,
     profile_id: &str,
     client: PathBuf,
+    recipes: impl FnOnce() -> Result<Vec<recipe::Recipe>, LaunchError>,
 ) -> Result<Launch, LaunchError> {
     if !is_executable_file(&client) {
         return Err(LaunchError::GameClientNotExecutable);
@@ -356,7 +389,11 @@ fn plan_stand_in(
     if is_script(&client)? {
         return Err(LaunchError::GameClientIsScript);
     }
+    let recipes = recipes()?;
     let (profile, version) = installed_profile(data_dir, profile_id)?;
+    if let Some(recipe) = recipes.iter().find(|recipe| recipe.version == version) {
+        check_launch_files(data_dir, recipe)?;
+    }
     Ok(launch_for(
         data_dir,
         &profile,
@@ -392,6 +429,17 @@ fn installed_profile(
         return Err(LaunchError::NotInstalled { version });
     }
     Ok((profile, version))
+}
+
+/// Refuses a launch file of `recipe` that is missing or another build, and a patch folder the mod would copy into
+/// the game folder.
+fn check_launch_files(data_dir: &Path, recipe: &recipe::Recipe) -> Result<(), LaunchError> {
+    recipe::verify(data_dir, recipe)?;
+    let stray = data_dir.join(LAUNCH_FILES_DIR).join(STRAY_PATCHES);
+    if fs::symlink_metadata(stray).is_ok() {
+        return Err(LaunchError::StrayPatches);
+    }
+    Ok(())
 }
 
 fn plan_with(
@@ -432,12 +480,8 @@ fn plan_with(
         return Err(LaunchError::UncheckedGraphicsFolder);
     }
 
-    let launch_files = data_dir.join(LAUNCH_FILES_DIR);
-    recipe::verify(data_dir, recipe)?;
+    check_launch_files(data_dir, recipe)?;
     let substitutes = recipe.substitutes(data_dir);
-    if fs::symlink_metadata(launch_files.join(STRAY_PATCHES)).is_ok() {
-        return Err(LaunchError::StrayPatches);
-    }
 
     let socket = socket_path(data_dir);
     if socket.as_os_str().len() > SOCKET_PATH_MAX {
@@ -449,7 +493,7 @@ fn plan_with(
     let program = Program::Engine {
         client,
         angle_link,
-        angle_target: launch_files.join("mvk-angle"),
+        angle_target: data_dir.join(LAUNCH_FILES_DIR).join("mvk-angle"),
     };
     Ok(launch_for(
         data_dir,

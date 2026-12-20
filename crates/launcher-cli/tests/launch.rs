@@ -1092,6 +1092,40 @@ fn with_a_stand_in_check_is_ready_and_launch_runs_it_without_the_engine_or_launc
 }
 
 #[test]
+fn with_the_variable_a_stand_ins_check_names_missing_playfab_then_is_ready_without_the_engine() {
+    let mut s = setup_binary("stand-in-files", "");
+    let client = s.data.with_file_name("client");
+    fs::copy(s.engine().join(CLIENT), &client).unwrap();
+    fs::remove_dir_all(&s.cache).unwrap();
+    s.stand_in = Some(client);
+    let playfab = s.data.join(PLAYFAB);
+    let away = playfab.with_extension("so.away");
+    fs::rename(&playfab, &away).unwrap();
+
+    let unset = bmac(&s, &["launch", "p2", "--check"]);
+    assert_eq!(unset.status.code(), Some(0), "{unset:?}");
+    assert_eq!(String::from_utf8(unset.stdout).unwrap(), "ready\n");
+
+    let check = || {
+        bmac_command(&s, &["launch", "p2", "--check"])
+            .env(launch::STAND_IN_CHECKS_FILES_ENV, "1")
+            .output()
+            .expect("run bmac")
+    };
+    let missing = check();
+    assert_eq!(missing.status.code(), Some(1), "{missing:?}");
+    assert_eq!(
+        String::from_utf8(missing.stdout).unwrap(),
+        format!("{PLAYFAB_MISSING}\n")
+    );
+
+    fs::rename(&away, &playfab).unwrap();
+    let ready = check();
+    assert_eq!(ready.status.code(), Some(0), "{ready:?}");
+    assert_eq!(String::from_utf8(ready.stdout).unwrap(), "ready\n");
+}
+
+#[test]
 fn a_stand_in_script_is_refused_naming_why() {
     let mut s = setup("stand-in-script");
     s.stand_in = Some(s.engine().join(CLIENT));

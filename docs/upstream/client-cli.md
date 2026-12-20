@@ -327,6 +327,14 @@ Debug builds only: `BMAC_LAUNCH_HASHES` names a file of `shasum -a 256` lines (`
 folder>`) that replaces the expected hash of each file it names. The CLI tests point it at hashes of their fixture
 files. A line naming a file the recipe does not hash is refused.
 
+Debug builds only: `BMAC_GAME_CLIENT` names, by absolute path, a compiled program that a launch starts in place of the
+engine's client, with the same arguments, environment and log (T-061). The check then asks only for an installed
+version, not for the engine, a recipe or the launch files. `BMAC_STAND_IN_CHECKS_FILES=1` beside it makes the check
+also look at the launch files of a version with a recipe, and refuse a missing file, another build or a
+`launch-files/mods/patches/v1.26.0.2` folder as it does for the engine's client; the engine is still not looked at,
+and a version with no recipe is ready (T-091). Any other value, or the variable without `BMAC_GAME_CLIENT`, changes
+nothing. A release build ignores both.
+
 ### Fetching them: `bmac launch-files fetch` (T-080, T-081, T-082, T-086)
 
 `bmac launch-files fetch` (crates/launcher-core/src/launch_files) downloads the launch files bmac can fetch from

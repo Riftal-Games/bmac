@@ -1131,6 +1131,14 @@ fn a_linked_logs_folder_refuses_the_launch_and_writes_nothing_through_it() {
 /// A compiled program, as a stand-in must be.
 const COMPILED: &str = "/bin/sleep";
 
+/// `client` as a stand-in whose launch files are not checked.
+fn unchecked(client: impl Into<PathBuf>) -> Option<StandIn> {
+    Some(StandIn {
+        client: client.into(),
+        checks_files: false,
+    })
+}
+
 /// A `/bin/sh` stand-in that writes its arguments, its `XDG_*` variables and its working folder to `record`, one
 /// per line, prints a line, and exits 0.
 fn recording_stand_in(dir: &Path, record: &Path) -> PathBuf {
@@ -1154,20 +1162,41 @@ fn recording_stand_in(dir: &Path, record: &Path) -> PathBuf {
 fn the_stand_in_override_is_debug_only_absolute_and_unset_when_empty() {
     let value = || Some(OsString::from("/opt/fake_game"));
     assert_eq!(
-        stand_in_from(value(), true).unwrap(),
-        Some(PathBuf::from("/opt/fake_game"))
+        stand_in_from(value(), None, true).unwrap(),
+        unchecked("/opt/fake_game")
     );
-    assert_eq!(stand_in_from(value(), false).unwrap(), None);
-    assert_eq!(stand_in_from(Some(OsString::new()), true).unwrap(), None);
-    assert_eq!(stand_in_from(None, true).unwrap(), None);
+    assert_eq!(stand_in_from(value(), None, false).unwrap(), None);
+    assert_eq!(
+        stand_in_from(Some(OsString::new()), None, true).unwrap(),
+        None
+    );
+    assert_eq!(stand_in_from(None, None, true).unwrap(), None);
     assert!(matches!(
-        stand_in_from(Some(OsString::from("fake_game")), true),
+        stand_in_from(Some(OsString::from("fake_game")), None, true),
         Err(LaunchError::RelativeGameClient)
     ));
     assert!(matches!(
-        stand_in_from(Some(OsString::from("fake_game")), false),
+        stand_in_from(Some(OsString::from("fake_game")), None, false),
         Ok(None)
     ));
+}
+
+#[test]
+fn the_file_check_is_for_a_stand_in_in_a_debug_build_with_the_value_1_only() {
+    let client = || Some(OsString::from("/opt/fake_game"));
+    let checks = |value: &str| {
+        stand_in_from(client(), Some(OsString::from(value)), true)
+            .unwrap()
+            .unwrap()
+            .checks_files
+    };
+    assert!(checks("1"));
+    for other in ["", "0", "true"] {
+        assert!(!checks(other), "{other:?}");
+    }
+    let one = || Some(OsString::from("1"));
+    assert_eq!(stand_in_from(client(), one(), false).unwrap(), None);
+    assert_eq!(stand_in_from(None, one(), true).unwrap(), None);
 }
 
 #[test]
@@ -1178,22 +1207,98 @@ fn a_stand_in_is_ready_without_the_engine_a_recipe_or_the_launch_files() {
     fs::remove_dir_all(s.data.join(LAUNCH_FILES_DIR)).unwrap();
     install(&s.data, "1.21.72.01", &[]);
     write_profiles(&s.data, Some("1.21.72.01"));
-    let launch = check_for(&s.data, &s.engine, ID, Some(client.clone())).unwrap();
+    let launch = check_for(&s.data, &s.engine, ID, unchecked(client.clone())).unwrap();
     assert_eq!(launch.executable(), client);
     assert!(matches!(s.check(ID), Err(LaunchError::NoRecipe { .. })));
+}
+
+#[test]
+fn a_stand_in_that_checks_files_refuses_each_as_the_engines_launch_does() {
+    let s = setup("stand-in-files");
+    let plan = || {
+        plan_stand_in(&s.data, ID, PathBuf::from(COMPILED), || {
+            Ok(s.recipes.clone())
+        })
+    };
+    let refused = |expected: fn(&LaunchError) -> bool| {
+        let error = plan().unwrap_err();
+        assert!(expected(&error), "{error:?}");
+        assert_eq!(error.to_string(), refusal(&s));
+    };
+    plan().unwrap();
+    for file in REQUIRED_LAUNCH_FILES
+        .iter()
+        .map(|file| Path::new(LAUNCH_FILES_DIR).join(file))
+        .chain([PathBuf::from(SUBSTITUTE)])
+    {
+        let path = s.data.join(file);
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        refused(|error| matches!(error, LaunchError::MissingFile { .. }));
+        fs::write(&path, b"another build").unwrap();
+        refused(|error| matches!(error, LaunchError::WrongBuild { .. }));
+        fs::write(&path, bytes).unwrap();
+    }
+    let stray = s.data.join(LAUNCH_FILES_DIR).join(STRAY_PATCHES);
+    fs::create_dir_all(&stray).unwrap();
+    refused(|error| matches!(error, LaunchError::StrayPatches));
+    fs::remove_dir(&stray).unwrap();
+    plan().unwrap();
+}
+
+#[test]
+fn a_stand_in_that_checks_files_names_a_bad_client_before_reading_the_recipes() {
+    let s = setup("stand-in-files-order");
+    let bad_hashes = || {
+        Err(LaunchError::BadHashOverride {
+            reason: "the path must be absolute".to_owned(),
+        })
+    };
+    let missing = s.data.join("no-such-client");
+    let error = plan_stand_in(&s.data, ID, missing, bad_hashes).unwrap_err();
+    assert!(
+        matches!(error, LaunchError::GameClientNotExecutable),
+        "{error:?}"
+    );
+    let script = recording_stand_in(&s.data, &s.data.join("record"));
+    let error = plan_stand_in(&s.data, ID, script, bad_hashes).unwrap_err();
+    assert!(
+        matches!(error, LaunchError::GameClientIsScript),
+        "{error:?}"
+    );
+    let error = plan_stand_in(&s.data, ID, PathBuf::from(COMPILED), bad_hashes).unwrap_err();
+    assert!(
+        matches!(error, LaunchError::BadHashOverride { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_stand_in_that_checks_files_needs_neither_the_engine_nor_a_recipe() {
+    let s = setup("stand-in-files-only");
+    let client = PathBuf::from(COMPILED);
+    let plan = || plan_stand_in(&s.data, ID, client.clone(), || Ok(s.recipes.clone()));
+    fs::remove_dir_all(&s.engine).unwrap();
+    assert_eq!(plan().unwrap().executable(), client);
+    assert!(matches!(s.plan(), Err(LaunchError::EngineNotBuilt { .. })));
+    fs::remove_dir_all(s.data.join(LAUNCH_FILES_DIR)).unwrap();
+    assert!(matches!(plan(), Err(LaunchError::MissingFile { .. })));
+    install(&s.data, "1.21.72.01", &[]);
+    write_profiles(&s.data, Some("1.21.72.01"));
+    plan().unwrap();
 }
 
 #[test]
 fn a_stand_in_still_needs_an_installed_version_and_no_running_game() {
     let s = setup("stand-in-refused");
     let client = PathBuf::from(COMPILED);
-    let check = || check_for(&s.data, &s.engine, ID, Some(client.clone()));
+    let check = || check_for(&s.data, &s.engine, ID, unchecked(client.clone()));
     write_profiles(&s.data, Some("1.26.99.1"));
     assert!(matches!(check(), Err(LaunchError::NotInstalled { .. })));
     write_profiles(&s.data, None);
     assert!(matches!(check(), Err(LaunchError::NoVersion { .. })));
     assert!(matches!(
-        check_for(&s.data, &s.engine, "p9", Some(client.clone())),
+        check_for(&s.data, &s.engine, "p9", unchecked(client.clone())),
         Err(LaunchError::UnknownProfile { .. })
     ));
     write_profiles(&s.data, Some(VERSION));
@@ -1208,17 +1313,17 @@ fn a_stand_in_that_is_not_an_executable_file_is_refused() {
     let s = setup("stand-in-missing");
     let missing = s.data.join("no-such-client");
     assert!(matches!(
-        check_for(&s.data, &s.engine, ID, Some(missing)),
+        check_for(&s.data, &s.engine, ID, unchecked(missing)),
         Err(LaunchError::GameClientNotExecutable)
     ));
     let plain = s.data.join("plain");
     fs::write(&plain, b"#!/bin/sh\n").unwrap();
     assert!(matches!(
-        check_for(&s.data, &s.engine, ID, Some(plain)),
+        check_for(&s.data, &s.engine, ID, unchecked(plain)),
         Err(LaunchError::GameClientNotExecutable)
     ));
     assert!(matches!(
-        check_for(&s.data, &s.engine, ID, Some(s.data.clone())),
+        check_for(&s.data, &s.engine, ID, unchecked(s.data.clone())),
         Err(LaunchError::GameClientNotExecutable)
     ));
 }
@@ -1227,7 +1332,7 @@ fn a_stand_in_that_is_not_an_executable_file_is_refused() {
 fn a_stand_in_script_is_refused_as_its_argv0_would_not_be_the_bundles() {
     let s = setup("stand-in-script");
     let script = recording_stand_in(&s.data, &s.data.join("record"));
-    let error = check_for(&s.data, &s.engine, ID, Some(script)).unwrap_err();
+    let error = check_for(&s.data, &s.engine, ID, unchecked(script)).unwrap_err();
     assert!(
         matches!(error, LaunchError::GameClientIsScript),
         "{error:?}"
@@ -1236,7 +1341,7 @@ fn a_stand_in_script_is_refused_as_its_argv0_would_not_be_the_bundles() {
     let empty = s.data.join("empty");
     fs::write(&empty, b"").unwrap();
     fs::set_permissions(&empty, fs::Permissions::from_mode(0o755)).unwrap();
-    check_for(&s.data, &s.engine, ID, Some(empty)).unwrap();
+    check_for(&s.data, &s.engine, ID, unchecked(empty)).unwrap();
 }
 
 #[test]
@@ -1249,7 +1354,7 @@ fn a_stand_in_is_ready_where_the_clients_socket_path_would_be_too_long() {
         s.plan_at(&deep, ID),
         Err(LaunchError::SocketPathTooLong { .. })
     ));
-    check_for(&deep, &s.engine, ID, Some(PathBuf::from(COMPILED))).unwrap();
+    check_for(&deep, &s.engine, ID, unchecked(COMPILED)).unwrap();
 }
 
 #[test]
@@ -1257,7 +1362,7 @@ fn a_stand_in_gets_the_engines_arguments_environment_and_folders() {
     let s = setup("stand-in-same");
     let client = PathBuf::from(COMPILED);
     let engine = s.plan().unwrap();
-    let stand_in = plan_for(&s.data, &s.engine, ID, Some(client)).unwrap();
+    let stand_in = plan_for(&s.data, &s.engine, ID, unchecked(client)).unwrap();
     assert_eq!(stand_in.args(), engine.args());
     assert_eq!(stand_in.env(), engine.env());
     assert_eq!(stand_in.env_removed(), engine.env_removed());
@@ -1271,7 +1376,7 @@ fn a_stand_in_runs_with_the_launchs_arguments_environment_folder_and_log() {
     let s = setup("stand-in-run");
     let record = s.data.join("record");
     fs::remove_dir_all(&s.engine).unwrap();
-    let mut launch = check_for(&s.data, &s.engine, ID, Some(PathBuf::from(COMPILED))).unwrap();
+    let mut launch = check_for(&s.data, &s.engine, ID, unchecked(COMPILED)).unwrap();
     // A script shows what the program was started with; check refuses one only for the running-game record's sake.
     launch.program = Program::StandIn(recording_stand_in(&s.data, &record));
     let claimed = claim(&s.data).unwrap();
@@ -1303,7 +1408,7 @@ fn a_stand_in_runs_with_the_launchs_arguments_environment_folder_and_log() {
 fn preparing_a_stand_in_leaves_the_engine_and_the_helper_bundle_alone() {
     let s = setup("stand-in-prepare");
     let client = PathBuf::from(COMPILED);
-    let launch = plan_for(&s.data, &s.engine, ID, Some(client)).unwrap();
+    let launch = plan_for(&s.data, &s.engine, ID, unchecked(client)).unwrap();
     prepare(&launch).unwrap();
     assert!(fs::symlink_metadata(s.engine.join(ANGLE_LINK)).is_err());
     assert!(fs::symlink_metadata(gamebundle::bundle_dir(&s.data)).is_err());
@@ -1318,7 +1423,7 @@ fn preparing_a_stand_in_leaves_the_engine_and_the_helper_bundle_alone() {
 #[test]
 fn a_running_stand_in_is_recorded_as_the_running_game() {
     let s = setup("stand-in-record");
-    let mut launch = plan_for(&s.data, &s.engine, ID, Some(PathBuf::from("/bin/sleep"))).unwrap();
+    let mut launch = plan_for(&s.data, &s.engine, ID, unchecked("/bin/sleep")).unwrap();
     launch.args = vec![OsString::from("30")];
     let claimed = claim(&s.data).unwrap();
     prepare(&launch).unwrap();
@@ -1334,13 +1439,16 @@ fn a_running_stand_in_is_recorded_as_the_running_game() {
     assert!(running(&s.data).unwrap().is_none());
 }
 
-/// Runs this test binary again with `$BMAC_GAME_CLIENT` set, as `std::env::set_var` is unsafe and the workspace
-/// forbids unsafe code; the child runs `test` and checks [`stand_in`] there.
-fn stand_in_in_a_child(test: &str, child: &str, value: &str) {
+/// Runs this test binary again with `$BMAC_GAME_CLIENT` set to `value`, the variables in `env` set and `child` set to
+/// `1`, as `std::env::set_var` is unsafe and the workspace forbids unsafe code. The child runs only `test`, whose
+/// `child` branch reads the overrides from its environment.
+fn stand_in_in_a_child(test: &str, child: &str, value: &str, env: &[(&str, &str)]) {
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture"])
         .env(child, "1")
         .env(GAME_CLIENT_ENV, value)
+        .env_remove(STAND_IN_CHECKS_FILES_ENV)
+        .envs(env.iter().copied())
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1356,13 +1464,14 @@ fn stand_in_in_a_child(test: &str, child: &str, value: &str) {
 fn a_debug_build_reads_the_stand_in_from_the_environment() {
     const CHILD: &str = "BMAC_STAND_IN_TEST_CHILD";
     if std::env::var_os(CHILD).is_some() {
-        assert_eq!(stand_in().unwrap(), Some(PathBuf::from("/opt/fake_game")));
+        assert_eq!(stand_in().unwrap(), unchecked("/opt/fake_game"));
         return;
     }
     stand_in_in_a_child(
         "launch::tests::a_debug_build_reads_the_stand_in_from_the_environment",
         CHILD,
         "/opt/fake_game",
+        &[],
     );
 }
 
@@ -1387,6 +1496,7 @@ fn check_reports_a_running_game_before_reading_the_stand_in_variable() {
         "launch::tests::check_reports_a_running_game_before_reading_the_stand_in_variable",
         CHILD,
         "fake_game",
+        &[],
     );
 }
 
@@ -1407,6 +1517,78 @@ fn a_release_build_ignores_the_stand_in_variable() {
         "launch::tests::a_release_build_ignores_the_stand_in_variable",
         CHILD,
         "/bin/sleep",
+        &[],
+    );
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_debug_builds_check_reads_the_file_check_variable_from_the_environment() {
+    const CHILD: &str = "BMAC_STAND_IN_TEST_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let s = setup("stand-in-files-env");
+        fs::remove_dir_all(&s.engine).unwrap();
+        // The fixture files are not the builds the built-in recipe expects.
+        let error = check(&s.data, &s.engine, ID).unwrap_err();
+        assert!(matches!(error, LaunchError::WrongBuild { .. }), "{error:?}");
+        return;
+    }
+    stand_in_in_a_child(
+        "launch::tests::a_debug_builds_check_reads_the_file_check_variable_from_the_environment",
+        CHILD,
+        COMPILED,
+        &[(STAND_IN_CHECKS_FILES_ENV, "1")],
+    );
+}
+
+/// `$BMAC_LAUNCH_HASHES` is relative, which the recipes refuse, and `$BMAC_GAME_CLIENT` names no file: the check
+/// names the client.
+#[cfg(debug_assertions)]
+#[test]
+fn a_debug_builds_check_names_a_bad_stand_in_before_a_bad_hash_override() {
+    const CHILD: &str = "BMAC_STAND_IN_TEST_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let s = setup("stand-in-files-env-order");
+        let error = check(&s.data, &s.engine, ID).unwrap_err();
+        assert!(
+            matches!(error, LaunchError::GameClientNotExecutable),
+            "{error:?}"
+        );
+        return;
+    }
+    stand_in_in_a_child(
+        "launch::tests::a_debug_builds_check_names_a_bad_stand_in_before_a_bad_hash_override",
+        CHILD,
+        "/no/such/client",
+        &[
+            (STAND_IN_CHECKS_FILES_ENV, "1"),
+            (LAUNCH_HASHES_ENV, "hashes.txt"),
+        ],
+    );
+}
+
+/// With the engine gone, a stand-in that checks files would refuse the fixtures as another build, and one that
+/// checks none would be ready; only the engine's own launch asks for the engine.
+#[cfg(not(debug_assertions))]
+#[test]
+fn a_release_build_ignores_the_file_check_variable() {
+    const CHILD: &str = "BMAC_STAND_IN_TEST_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        assert_eq!(stand_in().unwrap(), None);
+        let s = setup("stand-in-files-release");
+        fs::remove_dir_all(&s.engine).unwrap();
+        let error = check(&s.data, &s.engine, ID).unwrap_err();
+        assert!(
+            matches!(error, LaunchError::EngineNotBuilt { .. }),
+            "{error:?}"
+        );
+        return;
+    }
+    stand_in_in_a_child(
+        "launch::tests::a_release_build_ignores_the_file_check_variable",
+        CHILD,
+        COMPILED,
+        &[(STAND_IN_CHECKS_FILES_ENV, "1")],
     );
 }
 
@@ -1471,7 +1653,7 @@ fn stand_in_check(
 ) -> impl FnOnce() -> Result<Launch, LaunchError> + Send + use<> {
     let (data, engine, args) = (s.data.clone(), s.engine.clone(), os(args));
     move || {
-        let mut launch = check_for(&data, &engine, ID, Some(PathBuf::from(COMPILED)))?;
+        let mut launch = check_for(&data, &engine, ID, unchecked(COMPILED))?;
         launch.program = Program::StandIn(program);
         launch.args = args;
         Ok(launch)
