@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-043 (no folder path in download events)
-In progress: none. Next: T-093 (E2E), T-097 (stop EPERM), T-098 (UI fixtures).
+In progress: T-093 (launch files end to end), T-098 (UI fixtures). Next: T-097 (stop EPERM).
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -54,12 +54,12 @@ Waiting on Nasir (S-1):
 | T-090 | Show the launch files as one row in the download's progress | ui | done |
 | T-091 | Check a recipe's launch files with the stand-in client when asked | backend | done |
 | T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | done |
-| T-093 | Drive the launch files' download and Play end to end against the mock | infra | todo |
+| T-093 | Drive the launch files' download and Play end to end against the mock | infra | in_progress |
 | T-094 | Point the developer manual at bmac launch-files fetch | docs | done |
 | T-095 | Make the restored-game poll test count only its own checks | ui | done |
 | T-096 | Give the UI tests' waits room on a loaded machine | ui | done |
 | T-097 | Treat a game process group left only with zombies as stopped | backend | todo |
-| T-098 | Send finished without path in the UI tests' download fixtures | ui | todo |
+| T-098 | Send finished without path in the UI tests' download fixtures | ui | in_progress |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
 | S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |

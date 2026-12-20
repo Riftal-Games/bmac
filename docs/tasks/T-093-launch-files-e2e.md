@@ -3,7 +3,7 @@ id: T-093
 title: Drive the launch files' download and Play end to end against the mock
 milestone: M3b
 area: infra
-status: todo
+status: in_progress
 depends_on: [T-089, T-090, T-091, T-092]
 e2e: true
 paths:

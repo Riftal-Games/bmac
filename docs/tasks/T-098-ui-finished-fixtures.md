@@ -3,7 +3,7 @@ id: T-098
 title: Send finished without path in the UI tests' download fixtures
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-043]
 e2e: false
 paths:
