@@ -1,6 +1,6 @@
 ---
 id: T-042
-title: Show one overall download bar with the current file, keeping the file list behind Details
+title: Show one overall download bar with the current file, and no per-file list
 milestone: M3b
 area: ui
 status: todo
@@ -13,7 +13,7 @@ paths:
 
 ## Goal
 While a version downloads, the profile header shows one bar for the whole version with the file being fetched now;
-the per-file list sits behind a closed Details.
+there is no per-file list.
 
 ## Acceptance
 - [ ] The wrapper parses `planned {files, total}`; `finished` no longer needs or exposes `path`. Tests, including a
@@ -21,8 +21,8 @@ the per-file list sits behind a closed Details.
 - [ ] A2's card replaces the main action: "Downloading <version>", "<done> of <total>" (for example "120 MB of
       770 MB"), one `role="progressbar"` with `aria-valuenow` as a percent and that text as `aria-valuetext`, the
       current file as a short label ("Game" for base.apk, "Asset pack" for split_install_pack.apk, otherwise the name
-      without `.apk`), and Cancel. Unpacking shows its own indeterminate bar. Tests.
-- [ ] "Details" is a button with `aria-expanded`, closed by default; open, it shows the per-file rows. Test.
+      without `.apk`; a launch file uses T-090's `fileLabel`), and Cancel. Unpacking shows its own indeterminate bar. Tests.
+- [ ] No per-file rows anywhere, open or behind a toggle. Unused row code (T-090's `fileRows`) is removed. Test.
 - [ ] Endings: a failure shows its title, one line and Retry; a cancel returns to Download; a finish shows Play. No
       path, Copy path, "Downloaded" panel or leftover-APK note remains: `downloadsFolder`, `copyPath` and the
       clipboard E2E test are deleted. Tests.
@@ -42,3 +42,6 @@ the per-file list sits behind a closed Details.
   launcher-core (clean up leftover APKs itself).
 
 ## Log
+- 2026-12-21 Nasir, on a real 1.26.71.1 download (13 per-file bars): "bad ux, looks spammy"; wants one bar over the
+  measured total, with the name changing as files change. The Details list is dropped: nothing in it is actionable.
+  Runs after T-089 and T-090 (both touch ui/src/versions or ui/src/library) and T-041.
