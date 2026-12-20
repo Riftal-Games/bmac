@@ -2,8 +2,8 @@ import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { Spinner } from "../google/Spinner";
 import { danger, enter, primary, quiet } from "../google/styles";
-import { downloadFailures, downloadsFolder, formatBytes, type CopyResult } from "./downloadText";
-import type { DownloadState, FileProgress } from "./useDownload";
+import { downloadFailures, downloadsFolder, fileRows, formatBytes, type CopyResult, type FileRow } from "./downloadText";
+import type { DownloadState } from "./useDownload";
 
 type Ended = Extract<DownloadState, { status: "finished" | "failed" | "cancelled" }>;
 type Running = Extract<DownloadState, { status: "running" }>;
@@ -62,7 +62,7 @@ function Bar({ label, value, text }: { label: string; value: number | null; text
   );
 }
 
-function percent({ done, total }: FileProgress): number {
+function percent({ done, total }: FileRow): number {
   return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
 }
 
@@ -75,18 +75,18 @@ function Progress({ state, onCancel }: { state: Running; onCancel: () => void })
         </span>
       )}
       {state.phase !== "extracting" &&
-        state.files.map((file) => (
-          <div key={file.file} className="flex flex-col gap-1.5">
+        fileRows(state.files).map((row) => (
+          <div key={row.key} className="flex flex-col gap-1.5">
             <span className="flex items-baseline justify-between gap-3 font-mono text-2xs">
-              <span className="truncate text-text">{file.file}</span>
+              <span className="truncate text-text">{row.label}</span>
               <span className="shrink-0 text-text-faint">
-                {formatBytes(file.done)} / {formatBytes(file.total)}
+                {formatBytes(row.done)} / {formatBytes(row.total)}
               </span>
             </span>
             <Bar
-              label={file.file}
-              value={percent(file)}
-              text={`${formatBytes(file.done)} of ${formatBytes(file.total)}`}
+              label={row.label}
+              value={percent(row)}
+              text={`${formatBytes(row.done)} of ${formatBytes(row.total)}`}
             />
           </div>
         ))}

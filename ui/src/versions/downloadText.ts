@@ -1,5 +1,5 @@
 import type { DownloadErrorKind } from "../ipc/versions";
-import type { DownloadState } from "./useDownload";
+import type { DownloadState, FileProgress } from "./useDownload";
 
 const tryAgain = "Something unexpected went wrong. Retry the download.";
 const reviewTerms = "Review and accept Google Play's terms, then download again.";
@@ -101,6 +101,39 @@ export function downloadAnnouncement(state: DownloadState, copied: CopyResult): 
 export function downloadsFolder(path: string, name: string): string | null {
   const suffix = `/versions/${name}`;
   return path.endsWith(suffix) ? `${path.slice(0, -suffix.length)}/downloads/${name}` : null;
+}
+
+/** A placeholder until Nasir picks the word. */
+export const OTHER_FILES = "Other files";
+
+// The source ids launcher-core's progress events give a recipe version's launch files.
+const launchFiles: ReadonlySet<string> = new Set(["playfab", "graphics", "mod", "libmaesdk"]);
+const LAUNCH_FILES_KEY = "launch-files";
+
+/** What the panel calls a progress event's `file`: one label for every launch file, anything else as it is. */
+export function fileLabel(file: string): string {
+  return launchFiles.has(file) ? OTHER_FILES : file;
+}
+
+export type FileRow = { key: string; label: string; done: number; total: number };
+
+/**
+ * The panel's rows for a download's files, in the order they first reported. The launch files share one row whose
+ * bytes are their sums; an APK or a source this panel doesn't know keeps a row of its own.
+ */
+export function fileRows(files: readonly FileProgress[]): FileRow[] {
+  const rows = new Map<string, FileRow>();
+  for (const { file, done, total } of files) {
+    const key = launchFiles.has(file) ? LAUNCH_FILES_KEY : file;
+    const row = rows.get(key);
+    if (row) {
+      row.done += done;
+      row.total += total;
+    } else {
+      rows.set(key, { key, label: fileLabel(file), done, total });
+    }
+  }
+  return [...rows.values()];
 }
 
 export function formatBytes(bytes: number): string {

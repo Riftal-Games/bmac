@@ -154,6 +154,40 @@ describe("Downloading a game version", () => {
     expect(announcer()).toHaveTextContent("Downloading 1.21.72.01.");
   });
 
+  it("shows a recipe version's launch files as one row of their summed bytes, updated in place", async () => {
+    backend();
+    await startDownload();
+
+    send({ event: "progress", file: "base.apk", done: 0, total: 200_000_000 });
+    send({ event: "progress", file: "playfab", done: 0, total: 30_000_000 });
+    send({ event: "progress", file: "graphics", done: 0, total: 10_000_000 });
+    send({ event: "progress", file: "mod", done: 0, total: 6_000_000 });
+    send({ event: "progress", file: "libmaesdk", done: 0, total: 4_000_000 });
+    send({ event: "progress", file: "playfab", done: 30_000_000, total: 30_000_000 });
+    send({ event: "progress", file: "graphics", done: 5_000_000, total: 10_000_000 });
+
+    const bars = screen.getAllByRole("progressbar");
+    expect(bars.map((bar) => bar.getAttribute("aria-label"))).toEqual(["base.apk", "Other files"]);
+    const other = screen.getByRole("progressbar", { name: "Other files" });
+    expect(other).toHaveAttribute("aria-valuenow", "70");
+    expect(other).toHaveAttribute("aria-valuetext", "35 MB of 50 MB");
+    expect(screen.getByText("Other files")).toBeInTheDocument();
+    for (const id of ["playfab", "graphics", "mod", "libmaesdk"]) {
+      expect(screen.queryByText(id)).toBeNull();
+    }
+  });
+
+  it("gives a launch-file source the panel doesn't know its own row", async () => {
+    backend();
+    await startDownload();
+
+    send({ event: "progress", file: "playfab", done: 1_000_000, total: 2_000_000 });
+    send({ event: "progress", file: "shaders", done: 3_000_000, total: 4_000_000 });
+
+    expect(screen.getByRole("progressbar", { name: "Other files" })).toHaveAttribute("aria-valuenow", "50");
+    expect(screen.getByRole("progressbar", { name: "shaders" })).toHaveAttribute("aria-valuenow", "75");
+  });
+
   it("runs one download at a time: the other buttons are off while it runs", async () => {
     backend();
     await startDownload();
