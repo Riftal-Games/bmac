@@ -24,6 +24,8 @@
 //! [`fetch_substitutes`] places the libraries a recipe takes from another game version, read out of Google Play's
 //! delivery of that version with the player's account ([`substitutes`]).
 //!
+//! [`LaunchFiles`] holds both kinds for one game version, for [`install::make_ready`] to fetch with the version.
+//!
 //! Errors hold no URL: release asset redirects carry signed query strings, and Google Play's URLs and cookie are
 //! secrets.
 
@@ -49,8 +51,11 @@ use crate::http::{self, Http, HttpError};
 use crate::install::{self, DOWNLOADS_DIR, PROGRESS_INTERVAL};
 use crate::launch::{self, HashedFile, LAUNCH_FILES_DIR, LaunchError, REQUIRED_LAUNCH_FILES, Role};
 
+mod for_version;
 mod substitutes;
 
+pub use for_version::LaunchFiles;
+pub(crate) use for_version::Missing;
 pub use substitutes::{NATIVE_SPLIT, fetch_substitutes};
 
 /// Debug builds only: the absolute path of a JSON file in the sources table's shape, which replaces [`builtin`].
@@ -404,16 +409,8 @@ fn fetch_archive(
     cancel: &AtomicBool,
 ) -> Result<(), FetchError> {
     let launch_files = data_dir.join(LAUNCH_FILES_DIR);
-    let needed: Vec<&HashedFile> = files
-        .iter()
-        .filter(|file| !in_place(&launch_files, file))
-        .collect();
+    let needed = needed(&launch_files, archive, files);
     if needed.is_empty() {
-        if let Some(folder) = &archive.folder {
-            // Left by a killed run or by an old set the last swap could not delete. Failing to remove it costs only
-            // disk space, and the next fetch tries again.
-            let _ = remove_any(&folder_temp(&launch_files, folder));
-        }
         return Ok(());
     }
 
@@ -449,6 +446,24 @@ fn fetch_archive(
         path: target,
         source,
     })
+}
+
+/// Those of `archive`'s `files` that are missing or not the expected build. When there are none, removes what a killed
+/// run or an old set the last swap could not delete left at the folder's temp path.
+fn needed<'a>(
+    launch_files: &Path,
+    archive: &Archive,
+    files: &'a [HashedFile],
+) -> Vec<&'a HashedFile> {
+    let needed: Vec<&HashedFile> = files
+        .iter()
+        .filter(|file| !in_place(launch_files, file))
+        .collect();
+    if let (true, Some(folder)) = (needed.is_empty(), &archive.folder) {
+        // Failing to remove it costs only disk space, and the next fetch tries again.
+        let _ = remove_any(&folder_temp(launch_files, folder));
+    }
+    needed
 }
 
 fn part(target: &Path) -> PathBuf {

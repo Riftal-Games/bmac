@@ -1,6 +1,6 @@
-//! `install::download_version` against one mockito server that plays Google (auth, toc, delivery) and serves
+//! `install::download_version` and `install::make_ready` against one mockito server that plays Google (auth, toc, delivery) and serves
 //! synthetic APKs from `apk::fixture`, with the in-memory token store and a data folder under Cargo's per-target
-//! temporary directory. No real game file and no real token is used.
+//! temporary directory. No real game file, launch file or token is used.
 //!
 //! Debug builds only: plain http to the mock server is allowed only there.
 #![cfg(debug_assertions)]
@@ -10,7 +10,8 @@ mod install {
     use std::io;
     use std::os::unix::fs::symlink;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
@@ -18,9 +19,13 @@ mod install {
     use launcher_core::apk::fixture::{Encoding, Entry, Manifest, Value, zip_entries};
     use launcher_core::download::DownloadError;
     use launcher_core::endpoints::Google;
+    use launcher_core::google::play::PlayError;
+    use launcher_core::google::play::delivery::DeliveryError;
     use launcher_core::http::Http;
-    use launcher_core::install::{self, Event, InstallError};
+    use launcher_core::install::{self, Event, InstallError, ReadyError};
     use launcher_core::keychain::{Backend, Key, Secret, TokenStore};
+    use launcher_core::launch::{HashedFile, Role, SubstituteFile};
+    use launcher_core::launch_files::{self, Archive, FetchError, LaunchFiles};
     use mockito::{Matcher, Mock, ServerGuard};
     use sha2::{Digest as _, Sha256};
 
@@ -748,5 +753,694 @@ mod install {
         assert!(!scratch.data.join("downloads").exists());
         delivery.assert();
         apks.assert();
+    }
+
+    /// The version a substitute comes from, with a fixture split of its own. The code is not that of any real build
+    /// these tests download.
+    const SUBSTITUTE_VERSION: &str = "1.26.0.2";
+    const SUBSTITUTE_CODE: u64 = 972_600_002;
+    const PLAYFAB: &str = "mods/patches/libPlayFabMultiplayer.so";
+    const GRAPHICS: [&str; 2] = ["mvk-angle/libEGL.dylib", "mvk-angle/MoltenVK_icd.json"];
+    const MOD: &str = "mods/libmcpelauncher-updates.so";
+    const LIBMAESDK: &str = "substitutes/1.26.0.2/libmaesdk.so";
+
+    fn hex(bytes: &[u8]) -> String {
+        sha256(bytes).map(|byte| format!("{byte:02x}")).concat()
+    }
+
+    /// `len` bytes that differ by `seed`. Not a real library.
+    fn pattern(seed: usize, len: usize) -> Vec<u8> {
+        (0..len).map(|i| ((i * seed) % 251) as u8).collect()
+    }
+
+    fn asked(request: &mockito::Request) -> (usize, usize) {
+        let value = request.header("range")[0].to_str().unwrap().to_owned();
+        let (start, last) = value
+            .strip_prefix("bytes=")
+            .and_then(|span| span.split_once('-'))
+            .unwrap();
+        (start.parse().unwrap(), last.parse().unwrap())
+    }
+
+    /// The launch files a recipe would need, each as it must end up and as its source serves it.
+    struct Fixtures {
+        placed: Vec<(&'static str, Vec<u8>)>,
+        playfab_zip: Vec<u8>,
+        graphics_zip: Vec<u8>,
+        module: Vec<u8>,
+        split: Vec<u8>,
+        libmaesdk: Vec<u8>,
+    }
+
+    impl Fixtures {
+        fn new() -> Self {
+            let playfab = pattern(3, 90_000);
+            let graphics = [pattern(5, 70_000), pattern(7, 179)];
+            let module = pattern(11, 50_000);
+            let libmaesdk = pattern(13, 120_000);
+            Self {
+                playfab_zip: zip_entries(&[Entry::File("bin/playfab.so", &playfab)]),
+                graphics_zip: zip_entries(&[
+                    Entry::File(GRAPHICS[0], &graphics[0]),
+                    Entry::File(GRAPHICS[1], &graphics[1]),
+                ]),
+                split: zip_entries(&[
+                    Entry::File("lib/arm64-v8a/libother.so", &[7u8; 40_000]),
+                    Entry::File("lib/arm64-v8a/libmaesdk.so", &libmaesdk),
+                ]),
+                placed: [LIBMAESDK, PLAYFAB, GRAPHICS[0], GRAPHICS[1], MOD]
+                    .into_iter()
+                    .zip([&libmaesdk, &playfab, &graphics[0], &graphics[1], &module])
+                    .map(|(file, bytes)| (file, bytes.clone()))
+                    .collect(),
+                module,
+                libmaesdk,
+            }
+        }
+
+        fn launch_files(&self, url: &str) -> LaunchFiles {
+            let source = |name: &str, bytes: &[u8]| Archive {
+                name: name.to_owned(),
+                url: format!("{url}/public/{name}"),
+                size: bytes.len() as u64,
+                sha256: hex(bytes),
+                folder: None,
+                entries: Vec::new(),
+                file: None,
+            };
+            let entry = |entry: &str, file: &str| launch_files::Entry {
+                entry: entry.to_owned(),
+                file: file.to_owned(),
+            };
+            let archives = vec![
+                Archive {
+                    entries: vec![entry("bin/playfab.so", PLAYFAB)],
+                    ..source("playfab.zip", &self.playfab_zip)
+                },
+                Archive {
+                    folder: Some("mvk-angle".to_owned()),
+                    entries: GRAPHICS.map(|file| entry(file, file)).to_vec(),
+                    ..source("graphics.zip", &self.graphics_zip)
+                },
+                Archive {
+                    file: Some(MOD.to_owned()),
+                    ..source("mod.so", &self.module)
+                },
+            ];
+            let hashed: Vec<HashedFile> = self.placed[1..]
+                .iter()
+                .map(|(file, bytes)| HashedFile {
+                    role: match *file {
+                        PLAYFAB => Role::PlayFab,
+                        MOD => Role::CompatibilityMod,
+                        _ => Role::Graphics,
+                    },
+                    file,
+                    sha256: hex(bytes),
+                    size: Some(bytes.len() as u64),
+                })
+                .collect();
+            let substitute = SubstituteFile {
+                role: Role::Libmaesdk {
+                    from: SUBSTITUTE_VERSION,
+                },
+                version: SUBSTITUTE_VERSION,
+                version_code: SUBSTITUTE_CODE,
+                library: "libmaesdk.so",
+                sha256: hex(&self.libmaesdk),
+                size: Some(self.libmaesdk.len() as u64),
+            };
+            LaunchFiles::from_parts(archives, &hashed, vec![substitute]).unwrap()
+        }
+
+        /// `(source id, bytes to fetch)` in the order they are fetched.
+        fn sizes(&self) -> [(&'static str, usize); 4] {
+            [
+                ("libmaesdk", self.libmaesdk.len()),
+                ("playfab", self.playfab_zip.len()),
+                ("graphics", self.graphics_zip.len()),
+                ("mod", self.module.len()),
+            ]
+        }
+    }
+
+    /// The events of launch files fetched whole.
+    fn fetched(files: &[(&str, usize)]) -> Vec<String> {
+        files
+            .iter()
+            .flat_map(|(id, size)| {
+                [
+                    format!("file {id} hash=true"),
+                    format!("progress {id} {size}/{size}"),
+                ]
+            })
+            .collect()
+    }
+
+    impl Scratch {
+        fn run_ready(
+            &self,
+            launch_files: &LaunchFiles,
+        ) -> (Result<PathBuf, ReadyError>, Vec<String>) {
+            self.run_ready_cancelling(launch_files, None)
+        }
+
+        /// [`Scratch::run_ready`], setting the cancel flag once the file `cancel_at` starts.
+        fn run_ready_cancelling(
+            &self,
+            launch_files: &LaunchFiles,
+            cancel_at: Option<&str>,
+        ) -> (Result<PathBuf, ReadyError>, Vec<String>) {
+            let cancel = AtomicBool::new(false);
+            let mut events = Vec::new();
+            let google = Google {
+                base: self.server.url(),
+            };
+            let result = install::make_ready(
+                &Http::new(),
+                &google,
+                &*self.store,
+                &self.data,
+                NAME,
+                u64::from(CODE),
+                launch_files,
+                &mut |event| {
+                    if let Event::File { name, .. } = event
+                        && Some(name) == cancel_at
+                    {
+                        cancel.store(true, Ordering::SeqCst);
+                    }
+                    events.push(describe(&event));
+                },
+                &cancel,
+            );
+            (result, events)
+        }
+
+        /// The public sources `names`, each expecting one request.
+        fn serve_public(&mut self, fixtures: &Fixtures, names: &[&str]) -> Vec<Mock> {
+            names
+                .iter()
+                .map(|name| {
+                    let body = match *name {
+                        "playfab.zip" => &fixtures.playfab_zip,
+                        "graphics.zip" => &fixtures.graphics_zip,
+                        _ => &fixtures.module,
+                    };
+                    self.server
+                        .mock("GET", format!("/public/{name}").as_str())
+                        .match_header("cookie", Matcher::Missing)
+                        .with_body(body)
+                        .expect(1)
+                        .create()
+                })
+                .collect()
+        }
+
+        /// 1.26.0.2's delivery, asked once, and its split by ranges with the download cookie.
+        fn serve_substitute(&mut self, fixtures: &Fixtures) -> Vec<Mock> {
+            let split = Arc::new(fixtures.split.clone());
+            let offered = |path, size| Offered {
+                path,
+                size,
+                sha256: None,
+            };
+            let plan = self
+                .plan_for(
+                    SUBSTITUTE_CODE,
+                    &offered("/apk/other-base", 1_000),
+                    &offered("/apk/other-split", split.len()),
+                )
+                .expect(1);
+            let base = self
+                .server
+                .mock("GET", "/apk/other-base")
+                .expect(0)
+                .create();
+            let body = Arc::clone(&split);
+            let ranges = self
+                .server
+                .mock("GET", "/apk/other-split")
+                .match_header("range", Matcher::Regex(r"^bytes=\d+-\d+$".into()))
+                .match_header("cookie", format!("Fake={COOKIE}").as_str())
+                .with_status(206)
+                .with_header_from_request("content-range", move |request| {
+                    let (start, last) = asked(request);
+                    format!("bytes {start}-{last}/{}", split.len())
+                })
+                .with_body_from_request(move |request| {
+                    let (start, last) = asked(request);
+                    body[start..=last].to_vec()
+                })
+                .expect_at_least(1)
+                .create();
+            vec![plan, base, ranges]
+        }
+
+        /// The game version's delivery and APKs, each asked for `requests` times.
+        fn serve_version(&mut self, requests: usize) -> Vec<Mock> {
+            let (base, split) = (self.offered(0), self.offered(1));
+            vec![
+                self.plan(&base, &split).expect(requests),
+                self.serve(0).expect(requests),
+                self.serve(1).expect(requests),
+            ]
+        }
+
+        fn put_version(&self) {
+            let library = self.version().join(GAME_LIBRARY);
+            fs::create_dir_all(library.parent().unwrap()).unwrap();
+            fs::write(&library, LIBRARY).unwrap();
+            fs::write(self.version().join("AndroidManifest.xml"), "").unwrap();
+            fs::write(self.version().join("kept.txt"), "kept").unwrap();
+        }
+
+        fn launch_file(&self, file: &str) -> PathBuf {
+            self.data.join("launch-files").join(file)
+        }
+
+        fn put_launch_files(&self, fixtures: &Fixtures) {
+            for (file, bytes) in &fixtures.placed {
+                let path = self.launch_file(file);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, bytes).unwrap();
+            }
+        }
+
+        fn assert_launch_files(&self, fixtures: &Fixtures) {
+            for (file, bytes) in &fixtures.placed {
+                assert!(
+                    fs::read(self.launch_file(file)).unwrap() == *bytes,
+                    "{file}"
+                );
+            }
+        }
+    }
+
+    fn assert_all(mocks: &[Mock]) {
+        for mock in mocks {
+            mock.assert();
+        }
+    }
+
+    const PUBLIC: [&str; 3] = ["playfab.zip", "graphics.zip", "mod.so"];
+
+    #[test]
+    fn make_ready_fetches_the_version_then_its_launch_files_under_one_plan() {
+        let mut scratch = Scratch::new("ready_full", &no_terms());
+        let fixtures = Fixtures::new();
+        let launch_files = fixtures.launch_files(&scratch.server.url());
+        let version = scratch.serve_version(1);
+        let substitute = scratch.serve_substitute(&fixtures);
+        let public = scratch.serve_public(&fixtures, &PUBLIC);
+
+        let (result, events) = scratch.run_ready(&launch_files);
+
+        assert_eq!(result.unwrap(), scratch.version());
+        assert_eq!(
+            fs::read(scratch.version().join(GAME_LIBRARY)).unwrap(),
+            LIBRARY
+        );
+        scratch.assert_launch_files(&fixtures);
+        let [base, split] = scratch.apks.each_ref().map(Vec::len);
+        let sizes = fixtures.sizes();
+        let total = base + split + sizes.iter().map(|(_, size)| size).sum::<usize>();
+        let mut expected = vec![
+            format!("planned 6 files {total} bytes"),
+            "file base.apk hash=true".to_owned(),
+            format!("progress base.apk {base}/{base}"),
+            format!("file {SPLIT_FILE} hash=true"),
+            format!("progress {SPLIT_FILE} {split}/{split}"),
+            "extracting".to_owned(),
+        ];
+        expected.extend(fetched(&sizes));
+        assert_eq!(events, expected);
+
+        let (again, events) = scratch.run_ready(&launch_files);
+        assert!(
+            matches!(
+                &again,
+                Err(ReadyError::Version(InstallError::AlreadyInstalled { version })) if version == NAME
+            ),
+            "{again:?}"
+        );
+        assert!(events.is_empty(), "{events:?}");
+        for mocks in [version, substitute, public] {
+            assert_all(&mocks);
+        }
+    }
+
+    #[test]
+    fn an_installed_version_gets_only_the_launch_files_that_are_missing_or_wrong() {
+        let mut scratch = Scratch::new("ready_rest", &no_terms());
+        let fixtures = Fixtures::new();
+        let launch_files = fixtures.launch_files(&scratch.server.url());
+        let google = scratch
+            .server
+            .mock("GET", Matcher::Regex("^/(fdfe|apk)/".into()))
+            .expect(0)
+            .create();
+        let playfab = scratch
+            .server
+            .mock("GET", "/public/playfab.zip")
+            .expect(0)
+            .create();
+        let public = scratch.serve_public(&fixtures, &PUBLIC[1..]);
+        scratch.put_version();
+        scratch.put_launch_files(&fixtures);
+        fs::write(scratch.launch_file(GRAPHICS[1]), "another build").unwrap();
+        fs::remove_file(scratch.launch_file(MOD)).unwrap();
+
+        let (result, events) = scratch.run_ready(&launch_files);
+
+        assert_eq!(result.unwrap(), scratch.version());
+        scratch.assert_launch_files(&fixtures);
+        assert_eq!(
+            fs::read_to_string(scratch.version().join("kept.txt")).unwrap(),
+            "kept"
+        );
+        let rest = &fixtures.sizes()[2..];
+        let mut expected = vec![format!("planned 2 files {} bytes", rest[0].1 + rest[1].1)];
+        expected.extend(fetched(rest));
+        assert_eq!(events, expected);
+        google.assert();
+        playfab.assert();
+        assert_all(&public);
+    }
+
+    #[test]
+    fn a_failed_launch_file_keeps_the_version_and_the_next_run_fetches_only_the_rest() {
+        let mut scratch = Scratch::new("ready_failure", &no_terms());
+        let fixtures = Fixtures::new();
+        let launch_files = fixtures.launch_files(&scratch.server.url());
+        let version = scratch.serve_version(1);
+        let substitute = scratch.serve_substitute(&fixtures);
+        let playfab = scratch.serve_public(&fixtures, &PUBLIC[..1]);
+        let gone = scratch
+            .server
+            .mock("GET", "/public/graphics.zip")
+            .with_status(404)
+            .expect(1)
+            .create();
+
+        let (first, events) = scratch.run_ready(&launch_files);
+
+        let error = first.unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                ReadyError::LaunchFiles(FetchError::Download { archive, error: DownloadError::Http(_) })
+                    if archive == "graphics.zip"
+            ),
+            "{error:?}"
+        );
+        let text = format!("{error} {error:?} {events:?}");
+        assert!(!text.contains("http:") && !text.contains(COOKIE), "{text}");
+        assert_eq!(
+            fs::read(scratch.version().join(GAME_LIBRARY)).unwrap(),
+            LIBRARY
+        );
+        assert!(scratch.launch_file(LIBMAESDK).is_file());
+        assert!(scratch.launch_file(PLAYFAB).is_file());
+        assert!(!scratch.launch_file(MOD).exists());
+        gone.assert();
+        gone.remove();
+        let rest = scratch.serve_public(&fixtures, &PUBLIC[1..]);
+
+        let (second, events) = scratch.run_ready(&launch_files);
+
+        assert_eq!(second.unwrap(), scratch.version());
+        scratch.assert_launch_files(&fixtures);
+        let sizes = &fixtures.sizes()[2..];
+        assert_eq!(
+            events[0],
+            format!("planned 2 files {} bytes", sizes[0].1 + sizes[1].1)
+        );
+        assert_eq!(events[1..], fetched(sizes));
+        for mocks in [version, substitute, playfab, rest] {
+            assert_all(&mocks);
+        }
+    }
+
+    #[test]
+    fn terms_for_the_substitutes_version_fail_as_they_do_for_the_version() {
+        let terms = [field(3, b"<p>Fake terms</p>"), field(7, b"fake-tos-token")].concat();
+        let mut scratch = Scratch::new("ready_terms", &terms);
+        let fixtures = Fixtures::new();
+        let launch_files = fixtures.launch_files(&scratch.server.url());
+        let untouched = [
+            scratch
+                .server
+                .mock("GET", Matcher::Regex("^/(public|apk)/".into()))
+                .expect(0)
+                .create(),
+            scratch
+                .server
+                .mock("GET", Matcher::Regex("^/fdfe/delivery".into()))
+                .expect(0)
+                .create(),
+            scratch
+                .server
+                .mock("POST", Matcher::Regex("acceptTos".into()))
+                .expect(0)
+                .create(),
+        ];
+
+        let (not_installed, not_installed_events) = scratch.run_ready(&launch_files);
+        scratch.put_version();
+        let (installed, installed_events) = scratch.run_ready(&launch_files);
+
+        for (result, events) in [
+            (not_installed, not_installed_events),
+            (installed, installed_events),
+        ] {
+            let error = result.unwrap_err();
+            assert!(
+                matches!(error, ReadyError::Version(InstallError::Plan(_))),
+                "{error:?}"
+            );
+            assert_eq!(
+                error.to_string(),
+                "Google Play terms not accepted: run \"bmac google terms\" to read them"
+            );
+            assert!(events.is_empty(), "{events:?}");
+        }
+        assert!(scratch.version().join("kept.txt").is_file());
+        assert!(!scratch.data.join("launch-files").exists());
+        assert_all(&untouched);
+    }
+
+    #[test]
+    fn a_version_without_a_recipe_is_downloaded_and_refused_as_before() {
+        let mut scratch = Scratch::new("ready_no_recipe", &no_terms());
+        let launch_files = LaunchFiles::for_version(NAME).unwrap();
+        let version = scratch.serve_version(1);
+
+        let (first, events) = scratch.run_ready(&launch_files);
+        let (second, none) = scratch.run_ready(&launch_files);
+
+        assert_eq!(first.unwrap(), scratch.version());
+        let total: usize = scratch.apks.iter().map(Vec::len).sum();
+        assert_eq!(events[0], format!("planned 2 files {total} bytes"));
+        assert_eq!(events.last().map(String::as_str), Some("extracting"));
+        assert!(!scratch.data.join("launch-files").exists());
+        assert_eq!(
+            second.unwrap_err().to_string(),
+            "game version 1.21.72.01 is already installed"
+        );
+        assert!(none.is_empty(), "{none:?}");
+        assert_all(&version);
+    }
+
+    /// Mocks for every request outside the account's setup, none expected.
+    fn no_downloads(scratch: &mut Scratch) -> [Mock; 2] {
+        [
+            scratch
+                .server
+                .mock("GET", Matcher::Regex("^/(public|apk)/".into()))
+                .expect(0)
+                .create(),
+            scratch
+                .server
+                .mock("GET", Matcher::Regex("^/fdfe/delivery".into()))
+                .expect(0)
+                .create(),
+        ]
+    }
+
+    #[test]
+    fn signed_out_fails_the_same_way_whether_or_not_the_version_is_installed() {
+        let mut scratch = Scratch::new("ready_signed_out", &no_terms());
+        scratch.store.delete(Key::AccountToken).unwrap();
+        let fixtures = Fixtures::new();
+        let launch_files = fixtures.launch_files(&scratch.server.url());
+        let untouched = no_downloads(&mut scratch);
+
+        let (version_download, _) = scratch.run();
+        let (not_installed, not_installed_events) = scratch.run_ready(&launch_files);
+        scratch.put_version();
+        let (installed, installed_events) = scratch.run_ready(&launch_files);
+
+        let expected = version_download.unwrap_err().to_string();
+        for (result, events) in [
+            (not_installed, not_installed_events),
+            (installed, installed_events),
+        ] {
+            let error = result.unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    ReadyError::Version(InstallError::Plan(DeliveryError::Setup(
+                        PlayError::NotSignedIn
+                    )))
+                ),
+                "{error:?}"
+            );
+            assert_eq!(error.to_string(), expected);
+            assert!(events.is_empty(), "{events:?}");
+        }
+        assert!(!scratch.data.join("launch-files").exists());
+        assert_all(&untouched);
+    }
+
+    #[test]
+    fn a_failed_request_for_the_substitutes_version_is_the_launch_files() {
+        // An unreadable toc fails the account's setup without Google refusing the account.
+        for (test, toc, failed_delivery) in [
+            ("ready_substitute_plan", no_terms(), true),
+            ("ready_substitute_setup", vec![0xff, 0xff, 0xff], false),
+        ] {
+            let mut scratch = Scratch::new(test, &toc);
+            let fixtures = Fixtures::new();
+            let launch_files = fixtures.launch_files(&scratch.server.url());
+            let delivery = scratch
+                .server
+                .mock("GET", delivery_path(SUBSTITUTE_CODE).as_str())
+                .with_status(500)
+                .expect(usize::from(failed_delivery))
+                .create();
+            let public = scratch
+                .server
+                .mock("GET", Matcher::Regex("^/(public|apk)/".into()))
+                .expect(0)
+                .create();
+            scratch.put_version();
+
+            let (result, events) = scratch.run_ready(&launch_files);
+
+            let error = result.unwrap_err();
+            let ReadyError::LaunchFiles(FetchError::Plan {
+                role: Role::Libmaesdk { .. },
+                error,
+                ..
+            }) = &error
+            else {
+                panic!("{test}: {error:?}");
+            };
+            assert_eq!(
+                matches!(error, DeliveryError::Request(_)),
+                failed_delivery,
+                "{test}: {error:?}"
+            );
+            assert!(events.is_empty(), "{test}: {events:?}");
+            assert!(scratch.version().join("kept.txt").is_file());
+            delivery.assert();
+            public.assert();
+        }
+    }
+
+    #[test]
+    fn a_linked_substitutes_folder_is_refused_before_the_version_is_downloaded() {
+        let mut scratch = Scratch::new("ready_linked_substitutes", &no_terms());
+        let fixtures = Fixtures::new();
+        let launch_files = fixtures.launch_files(&scratch.server.url());
+        let untouched = no_downloads(&mut scratch);
+        let outside = scratch.data.with_extension("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let link = scratch.data.join("launch-files/substitutes");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&outside, &link).unwrap();
+
+        let (result, events) = scratch.run_ready(&launch_files);
+
+        let error = result.unwrap_err();
+        assert!(
+            matches!(
+                error,
+                ReadyError::Version(InstallError::LinkedFolder {
+                    folder: "substitutes"
+                })
+            ),
+            "{error:?}"
+        );
+        assert!(events.is_empty(), "{events:?}");
+        assert!(!scratch.data.join("versions").exists());
+        assert!(!scratch.data.join("downloads").exists());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        assert_all(&untouched);
+    }
+
+    #[test]
+    fn a_cancel_during_the_launch_files_keeps_the_version_and_the_next_run_fetches_the_rest() {
+        let mut scratch = Scratch::new("ready_cancel", &no_terms());
+        let fixtures = Fixtures::new();
+        let launch_files = fixtures.launch_files(&scratch.server.url());
+        let version = scratch.serve_version(1);
+        let substitute = scratch.serve_substitute(&fixtures);
+        let cancelled = scratch
+            .server
+            .mock("GET", "/public/playfab.zip")
+            .with_body(&fixtures.playfab_zip)
+            .expect_at_most(1)
+            .create();
+        let later = scratch
+            .server
+            .mock(
+                "GET",
+                Matcher::Regex("^/public/(graphics.zip|mod.so)$".into()),
+            )
+            .expect(0)
+            .create();
+
+        let (first, events) = scratch.run_ready_cancelling(&launch_files, Some("playfab"));
+
+        let error = first.unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                ReadyError::LaunchFiles(FetchError::Download {
+                    archive,
+                    error: DownloadError::Cancelled,
+                }) if archive == "playfab.zip"
+            ),
+            "{error:?}"
+        );
+        assert_eq!(
+            events.last().map(String::as_str),
+            Some("file playfab hash=true")
+        );
+        assert_eq!(
+            fs::read(scratch.version().join(GAME_LIBRARY)).unwrap(),
+            LIBRARY
+        );
+        assert!(scratch.launch_file(LIBMAESDK).is_file());
+        assert!(!scratch.launch_file(PLAYFAB).exists());
+        cancelled.assert();
+        later.assert();
+        cancelled.remove();
+        later.remove();
+        let rest = scratch.serve_public(&fixtures, &PUBLIC);
+
+        let (second, events) = scratch.run_ready(&launch_files);
+
+        assert_eq!(second.unwrap(), scratch.version());
+        scratch.assert_launch_files(&fixtures);
+        let sizes = &fixtures.sizes()[1..];
+        let total: usize = sizes.iter().map(|(_, size)| size).sum();
+        assert_eq!(events[0], format!("planned 3 files {total} bytes"));
+        assert_eq!(events[1..], fetched(sizes));
+        for mocks in [version, substitute, rest] {
+            assert_all(&mocks);
+        }
     }
 }

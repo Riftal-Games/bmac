@@ -10,9 +10,14 @@
 //! `<file>.part`, which the next run checks again without fetching it, and a partly downloaded `.part` is resumed.
 //! When the files themselves are at fault (another version, or an extraction that refuses them), the whole
 //! download folder goes, so the next run fetches them again. Errors and events hold no URL or cookie.
+//!
+//! [`make_ready`] downloads a version and then the launch files its recipe needs, as one download.
 
+mod ready;
 #[cfg(test)]
 mod tests;
+
+pub use ready::{ReadyError, make_ready};
 
 use std::fmt;
 use std::fs;
@@ -38,8 +43,9 @@ pub const DOWNLOADS_DIR: &str = "downloads";
 /// The shortest time between two progress events of one file.
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(500);
 
-/// ADR-006 decision 7, as upstream sends with the download cookie.
-const USER_AGENT: &str =
+/// ADR-006 decision 7, as upstream sends with the download cookie: for every file Google Play delivers, a substitute
+/// library's split included.
+pub(crate) const DOWNLOAD_USER_AGENT: &str =
     "AndroidDownloadManager/6.0.1 (Linux; U; Android 6.0.1; DIY_D001 Build/DSKTOP)";
 
 /// `apk::extract` names its temp folders `.extract-<version>-<pid>-<n>`.
@@ -47,12 +53,14 @@ const EXTRACT_PREFIX: &str = ".extract-";
 
 #[derive(Debug)]
 pub enum Event<'a> {
-    /// Google's plan is known: `files` APKs of `total` bytes in all. Sent once, before the first [`Event::File`].
+    /// What the download fetches is known: `files` files of `total` bytes in all, the APKs of Google's plan and, with
+    /// [`make_ready`], the launch files still needed. Sent once, before the first [`Event::File`].
     Planned {
         files: usize,
         total: u64,
     },
-    /// A file's download starts. `no_digest` says why only its size can be checked.
+    /// A file's download starts: an APK, or a launch file named by its source id (see [`make_ready`]). `no_digest`
+    /// says why only its size can be checked.
     File {
         name: &'a str,
         size: u64,
@@ -113,6 +121,18 @@ pub fn download_version_with(
     cancel: &AtomicBool,
     free_space: &dyn Fn(&Path) -> io::Result<u64>,
 ) -> Result<PathBuf, InstallError> {
+    check_folders(data_dir, name)?;
+    make_room(&paths::versions_dir(data_dir), name)?;
+    let plan = delivery::plan(http, google, store, version_code).map_err(InstallError::Plan)?;
+    on_event(Event::Planned {
+        files: plan.files().count(),
+        total: plan.total_size(),
+    });
+    install_planned(http, &plan, data_dir, name, on_event, cancel, free_space)
+}
+
+/// Refuses a name that is not a plain folder name, and a link at any folder the download writes to.
+fn check_folders(data_dir: &Path, name: &str) -> Result<(), InstallError> {
     if !plain_name(name) {
         return Err(InstallError::BadName);
     }
@@ -129,15 +149,23 @@ pub fn download_version_with(
             return Err(InstallError::LinkedFolder { folder });
         }
     }
-    make_room(&versions, name)?;
-    let plan = delivery::plan(http, google, store, version_code).map_err(InstallError::Plan)?;
+    Ok(())
+}
+
+/// Downloads and extracts what `plan` offers, once [`check_folders`] and [`make_room`] have passed.
+fn install_planned(
+    http: &Http,
+    plan: &Plan,
+    data_dir: &Path,
+    name: &str,
+    on_event: &mut dyn FnMut(Event<'_>),
+    cancel: &AtomicBool,
+    free_space: &dyn Fn(&Path) -> io::Result<u64>,
+) -> Result<PathBuf, InstallError> {
+    let folder = data_dir.join(DOWNLOADS_DIR).join(name);
     let apks: Vec<PathBuf> = plan.files().map(|file| folder.join(file.name())).collect();
-    on_event(Event::Planned {
-        files: apks.len(),
-        total: plan.total_size(),
-    });
-    let result = fetch_all(http, &plan, &apks, on_event, cancel)
-        .and_then(|()| extract(&plan, name, &apks, data_dir, on_event, free_space));
+    let result = fetch_all(http, plan, &apks, on_event, cancel)
+        .and_then(|()| extract(plan, name, &apks, data_dir, on_event, free_space));
     match &result {
         Ok(_) => {
             let files = remove_apks(&apks);
@@ -265,7 +293,7 @@ fn fetch_all(
         });
         let request = Download {
             url: file.url().expose(),
-            user_agent: USER_AGENT,
+            user_agent: DOWNLOAD_USER_AGENT,
             headers,
             size,
             digest: file.digest().ok().copied(),
@@ -420,8 +448,8 @@ pub enum InstallError {
     AlreadyInstalled {
         version: String,
     },
-    /// A folder bmac writes to is a symbolic link: `folder` is `data`, `versions`, `downloads`, `download` or
-    /// `version`.
+    /// A folder bmac writes to is a symbolic link: `folder` is `data`, `versions`, `downloads`, `download`,
+    /// `version`, or `substitutes` for a substitute library's folder (see [`make_ready`]).
     LinkedFolder {
         folder: &'static str,
     },

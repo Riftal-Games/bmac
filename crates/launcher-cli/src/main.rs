@@ -20,7 +20,7 @@ use launcher_core::install::{self, Event};
 use launcher_core::installed;
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
 use launcher_core::launch::{self, Crash, GameLog, Launch, Outcome};
-use launcher_core::launch_files::{self, Sources};
+use launcher_core::launch_files::{self, LaunchFiles, Sources};
 use launcher_core::paths;
 use launcher_core::profiles::{self, Profile};
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
@@ -194,9 +194,11 @@ enum VersionsCommand {
         name: String,
     },
     /// Download a game version from Google Play, named as in the version list, into bmac's versions folder, and
-    /// delete the APKs. Prints the file count and total size once Google's plan is known, a line per file when
-    /// only its size can be checked, a progress line per file at most every 500 ms, then the folder path. Never
-    /// accepts Google Play's terms, and never prints a download URL, cookie or token.
+    /// delete the APKs. For a version bmac can launch, also fetch the launch files that are missing or not the
+    /// expected build; an installed version gets only those. Prints the file count and total size once Google's
+    /// plan is known, a line per file when only its size can be checked, a progress line per file at most every
+    /// 500 ms, then the folder path. Never accepts Google Play's terms, and never prints a download URL, cookie or
+    /// token.
     Download {
         /// The version name, for example 1.21.72.01.
         name: String,
@@ -776,13 +778,15 @@ fn versions_download(name: &str) -> ExitCode {
     let result = version_code(name).and_then(|code| {
         let store = open_store()?;
         let data_dir = paths::data_dir()?;
-        let path = install::download_version(
+        let launch_files = LaunchFiles::for_version(name)?;
+        let path = install::make_ready(
             &Http::new(),
             &Google::from_env(),
             &*store,
             &data_dir,
             name,
             code,
+            &launch_files,
             &mut on_event,
             &AtomicBool::new(false),
         )?;
@@ -803,7 +807,7 @@ fn progress_line(name: &str, done: u64, size: u64) -> String {
     format!("{name}: {percent}% of {:.1} MB", size as f64 / 1_000_000.0)
 }
 
-/// `12 files, 770.1 MB`: what a download fetches, once Google's plan is known.
+/// `12 files, 770.1 MB`: what a download fetches, launch files included.
 fn planned_line(files: usize, total: u64) -> String {
     let noun = if files == 1 { "file" } else { "files" };
     format!("{files} {noun}, {:.1} MB", total as f64 / 1_000_000.0)

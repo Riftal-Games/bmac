@@ -17,8 +17,9 @@ use crate::apk::remote::{self, HttpSource};
 use crate::download::Remote;
 use crate::endpoints::Google;
 use crate::google::play::PlayError;
-use crate::google::play::delivery::{self, DeliveryError};
+use crate::google::play::delivery::{self, DeliveryError, Plan};
 use crate::http::Http;
+use crate::install::DOWNLOAD_USER_AGENT;
 use crate::keychain::TokenStore;
 use crate::launch::{LAUNCH_FILES_DIR, SUBSTITUTES_DIR, SubstituteFile};
 
@@ -27,10 +28,6 @@ pub const NATIVE_SPLIT: &str = "config.arm64_v8a";
 
 /// Where an arm64 library sits in [`NATIVE_SPLIT`].
 const NATIVE_LIBRARIES: &str = "lib/arm64-v8a";
-
-/// ADR-006 decision 7: the user agent upstream sends with the download cookie, as a version download does.
-const USER_AGENT: &str =
-    "AndroidDownloadManager/6.0.1 (Linux; U; Android 6.0.1; DIY_D001 Build/DSKTOP)";
 
 /// Places each of `substitutes` that is missing or not the expected build under `<data_dir>/launch-files`, asking
 /// Google Play through the account in `store`. Asks nothing when every one is in place. Fails with
@@ -46,6 +43,17 @@ pub fn fetch_substitutes(
     on_event: &mut dyn FnMut(Event<'_>),
     cancel: &AtomicBool,
 ) -> Result<(), FetchError> {
+    check_conflicts(substitutes)?;
+    let launch_files = data_dir.join(LAUNCH_FILES_DIR);
+    for file in missing(&launch_files, substitutes) {
+        let plan = plan(http, google, store, &launch_files, file)?;
+        fetch_planned(http, &plan, &launch_files, file, on_event, cancel)?;
+    }
+    Ok(())
+}
+
+/// Refuses substitutes of one name that two recipes expect different builds of.
+pub(super) fn check_conflicts(substitutes: &[SubstituteFile]) -> Result<(), FetchError> {
     for (i, file) in substitutes.iter().enumerate() {
         let conflicting = substitutes[..i].iter().any(|other| {
             other.file() == file.file() && (other.sha256 != file.sha256 || other.size != file.size)
@@ -54,41 +62,38 @@ pub fn fetch_substitutes(
             return Err(FetchError::ConflictingRecipes { file: file.library });
         }
     }
-    let launch_files = data_dir.join(LAUNCH_FILES_DIR);
-    let mut done: Vec<String> = Vec::new();
-    for file in substitutes {
-        let relative = file.file();
-        if done.contains(&relative)
-            || file_matches(&launch_files.join(&relative), &file.sha256, file.size)
-        {
-            continue;
-        }
-        fetch_one(http, google, store, &launch_files, file, on_event, cancel)?;
-        done.push(relative);
-    }
     Ok(())
 }
 
-fn fetch_one(
+/// Those of `substitutes` that are missing or not the expected build, each once however many recipes name it.
+pub(super) fn missing<'a>(
+    launch_files: &Path,
+    substitutes: &'a [SubstituteFile],
+) -> Vec<&'a SubstituteFile> {
+    substitutes
+        .iter()
+        .enumerate()
+        .filter(|(i, file)| {
+            !substitutes[..*i]
+                .iter()
+                .any(|other| other.file() == file.file())
+                && !file_matches(&launch_files.join(file.file()), &file.sha256, file.size)
+        })
+        .map(|(_, file)| file)
+        .collect()
+}
+
+/// Asks Google Play for the delivery `file` is read out of, what [`fetch_planned`] takes. Refuses a linked folder
+/// first.
+pub(super) fn plan(
     http: &Http,
     google: &Google,
     store: &dyn TokenStore,
     launch_files: &Path,
     file: &SubstituteFile,
-    on_event: &mut dyn FnMut(Event<'_>),
-    cancel: &AtomicBool,
-) -> Result<(), FetchError> {
-    let target = launch_files.join(file.file());
-    let dir = target.parent().unwrap_or(launch_files);
-    // A link would put a game file wherever it points, outside bmac's data folder.
-    for folder in [&launch_files.join(SUBSTITUTES_DIR), dir] {
-        if fs::symlink_metadata(folder).is_ok_and(|meta| meta.is_symlink()) {
-            return Err(FetchError::LinkedFolder {
-                path: folder.to_path_buf(),
-            });
-        }
-    }
-    let plan_error = |error| match error {
+) -> Result<Plan, FetchError> {
+    check_folders(launch_files, file)?;
+    delivery::plan(http, google, store, file.version_code).map_err(|error| match error {
         DeliveryError::Setup(PlayError::NotSignedIn) => FetchError::SignInNeeded {
             role: file.role,
             file: file.library,
@@ -98,13 +103,41 @@ fn fetch_one(
             file: file.library,
             error,
         },
-    };
-    let plan = delivery::plan(http, google, store, file.version_code).map_err(plan_error)?;
+    })
+}
+
+/// Refuses a folder `file` goes in that is a link: it would put a game file wherever it points, outside bmac's data
+/// folder.
+pub(super) fn check_folders(launch_files: &Path, file: &SubstituteFile) -> Result<(), FetchError> {
+    let substitutes = launch_files.join(SUBSTITUTES_DIR);
+    for folder in [substitutes.clone(), substitutes.join(file.version)] {
+        if fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_symlink()) {
+            return Err(FetchError::LinkedFolder { path: folder });
+        }
+    }
+    Ok(())
+}
+
+/// Reads `file` out of the delivery `plan` offers and renames it into place once it is the expected build.
+pub(super) fn fetch_planned(
+    http: &Http,
+    plan: &Plan,
+    launch_files: &Path,
+    file: &SubstituteFile,
+    on_event: &mut dyn FnMut(Event<'_>),
+    cancel: &AtomicBool,
+) -> Result<(), FetchError> {
+    let target = launch_files.join(file.file());
+    let dir = target.parent().unwrap_or(launch_files);
     let split = plan
         .splits()
         .iter()
         .find(|split| split.split_id() == Some(NATIVE_SPLIT))
-        .ok_or_else(|| plan_error(DeliveryError::BadPlan("it has no config.arm64_v8a split")))?;
+        .ok_or(FetchError::Plan {
+            role: file.role,
+            file: file.library,
+            error: DeliveryError::BadPlan("it has no config.arm64_v8a split"),
+        })?;
 
     let write_error = |path: &Path| {
         let path = path.to_path_buf();
@@ -124,7 +157,7 @@ fn fetch_one(
     let http_origins = plan.http_origins();
     let request = Remote {
         url: split.url().expose(),
-        user_agent: USER_AGENT,
+        user_agent: DOWNLOAD_USER_AGENT,
         headers,
         http_origins: &http_origins,
         // Google Play's download hosts are not fixed, as for a version download.
