@@ -47,10 +47,9 @@ pub enum DownloadEvent {
         total: u64,
     },
     Extracting,
-    /// `path` is the version folder. `apks_left` downloaded APKs could not be deleted after the install; they
-    /// stay in the downloads folder.
+    /// `apks_left` downloaded APKs could not be deleted after the install; they stay in the downloads folder. No
+    /// event holds a file system path (ADR-008).
     Finished {
-        path: String,
         apks_left: usize,
     },
     Failed {
@@ -197,10 +196,7 @@ async fn run(
     let last = tauri::async_runtime::spawn_blocking(move || {
         let result = fetch(&job, &name, &slot.cancel, &progress);
         let last = match result {
-            Ok((path, apks_left)) => DownloadEvent::Finished {
-                path: path.to_string_lossy().into_owned(),
-                apks_left,
-            },
+            Ok(apks_left) => DownloadEvent::Finished { apks_left },
             Err(_) if slot.cancel.load(Ordering::SeqCst) => DownloadEvent::Cancelled,
             Err(kind) => DownloadEvent::Failed { kind },
         };
@@ -216,13 +212,13 @@ async fn run(
 }
 
 /// Looks the version code up with launcher-core's `versiondb::code_of`, as `bmac versions download` does, then
-/// downloads the version and its launch files. Returns the version folder and how many APKs could not be deleted.
+/// downloads the version and its launch files. Returns how many APKs could not be deleted.
 fn fetch(
     job: &Job,
     name: &str,
     cancel: &AtomicBool,
     emit: &dyn Fn(DownloadEvent),
-) -> Result<(PathBuf, usize), ErrorKind> {
+) -> Result<usize, ErrorKind> {
     let store = job.store.clone()?;
     let data_dir = job.data_dir.clone()?;
     let launch_files = job.launch_files.clone()?;
@@ -232,7 +228,7 @@ fn fetch(
         return Err(ErrorKind::Cancelled);
     }
     let mut apks_left = 0;
-    let path = install::make_ready(
+    install::make_ready(
         &http,
         &job.google,
         &*store,
@@ -243,7 +239,7 @@ fn fetch(
         &mut |event| forward(&event, &mut apks_left, emit),
         cancel,
     )?;
-    Ok((path, apks_left))
+    Ok(apks_left)
 }
 
 /// Sends `event` to the UI, or adds the APKs it reports as not deleted to `apks_left`.

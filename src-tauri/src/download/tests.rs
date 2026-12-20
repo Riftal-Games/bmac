@@ -444,7 +444,23 @@ impl Fake {
         {
             assert!(!text.contains(secret), "{secret:?} leaked in {text}");
         }
+        for folder in self.data_folder_names() {
+            assert!(!text.contains(&folder), "{folder:?} leaked in {text}");
+        }
         without_intermediate_progress(values)
+    }
+
+    /// The data folder as the download is given it and as the file system resolves it, then the run folder's own
+    /// name, which no event has a reason to hold either.
+    fn data_folder_names(&self) -> Vec<String> {
+        let mut names = vec![self.data.to_string_lossy().into_owned()];
+        if let Ok(resolved) = fs::canonicalize(&self.data) {
+            names.push(resolved.to_string_lossy().into_owned());
+        }
+        if let Some(run) = self.data.parent().and_then(|run| run.file_name()) {
+            names.push(run.to_string_lossy().into_owned());
+        }
+        names
     }
 }
 
@@ -529,10 +545,7 @@ fn every_download_event_serialises_to_its_event_tag_and_fields() {
             total: 10,
         },
         DownloadEvent::Extracting,
-        DownloadEvent::Finished {
-            path: "/data/versions/1.21.72.01".to_owned(),
-            apks_left: 2,
-        },
+        DownloadEvent::Finished { apks_left: 2 },
         DownloadEvent::Failed {
             kind: ErrorKind::TermsNotAccepted,
         },
@@ -545,11 +558,13 @@ fn every_download_event_serialises_to_its_event_tag_and_fields() {
             { "event": "planned", "files": 2, "total": 770_100_000 },
             { "event": "progress", "file": "base.apk", "done": 5, "total": 10 },
             { "event": "extracting" },
-            { "event": "finished", "path": "/data/versions/1.21.72.01", "apks_left": 2 },
+            { "event": "finished", "apks_left": 2 },
             { "event": "failed", "kind": "terms_not_accepted" },
             { "event": "cancelled" },
         ])
     );
+    let finished = serde_json::to_value(DownloadEvent::Finished { apks_left: 0 }).unwrap();
+    assert!(finished.get("path").is_none(), "{finished}");
 }
 
 #[test]
@@ -585,7 +600,7 @@ fn a_full_download_reports_progress_then_finished_and_frees_the_place() {
             json!({ "event": "progress", "file": "base.apk", "done": 0, "total": size }),
             json!({ "event": "progress", "file": "base.apk", "done": size, "total": size }),
             json!({ "event": "extracting" }),
-            json!({ "event": "finished", "path": path.to_str().unwrap(), "apks_left": 0 }),
+            json!({ "event": "finished", "apks_left": 0 }),
         ]
     );
     assert!(path.join(GAME_LIBRARY).is_file());
@@ -705,9 +720,7 @@ fn a_recipe_versions_download_plans_its_launch_files_and_names_their_progress_by
         json!({ "event": "extracting" }),
     ];
     expected.extend(fetched(&SOURCES));
-    expected.push(
-        json!({ "event": "finished", "path": fake.version().to_str().unwrap(), "apks_left": 0 }),
-    );
+    expected.push(json!({ "event": "finished", "apks_left": 0 }));
     assert_eq!(events, expected);
     assert!(fake.version().join(GAME_LIBRARY).is_file());
     fake.assert_launch_files();
@@ -715,6 +728,34 @@ fn a_recipe_versions_download_plans_its_launch_files_and_names_their_progress_by
         mock.assert();
     }
     fake.accept.assert();
+}
+
+#[test]
+fn no_event_of_a_full_download_holds_the_data_folders_path() {
+    let mut fake = Fake::new("no_path", false).with_launch_files();
+    let _offer = fake.offer();
+    let _substitute = fake.serve_substitute();
+    let _public = [
+        fake.serve_public("playfab.so", 1),
+        fake.serve_public("mod.so", 1),
+    ];
+
+    let events = fake.run(&Downloads::default(), NAME, false);
+
+    assert_eq!(
+        events.last(),
+        Some(&json!({ "event": "finished", "apks_left": 0 }))
+    );
+    assert!(fake.version().join(GAME_LIBRARY).is_file());
+    fake.assert_launch_files();
+    let folders = fake.data_folder_names();
+    assert!(folders[0].starts_with(std::env::temp_dir().to_str().unwrap()));
+    for event in &events {
+        let text = serde_json::to_string(event).unwrap();
+        for folder in &folders {
+            assert!(!text.contains(folder.as_str()), "{folder:?} in {text}");
+        }
+    }
 }
 
 #[test]
@@ -739,9 +780,7 @@ fn an_installed_recipe_version_with_a_launch_file_missing_finishes_with_only_tha
         json!({ "event": "planned", "files": 1, "total": SOURCES[2].1 }),
     ];
     expected.extend(fetched(&SOURCES[2..]));
-    expected.push(
-        json!({ "event": "finished", "path": fake.version().to_str().unwrap(), "apks_left": 0 }),
-    );
+    expected.push(json!({ "event": "finished", "apks_left": 0 }));
     assert_eq!(events, expected);
     fake.assert_launch_files();
     google.assert();
@@ -794,9 +833,7 @@ fn a_cancel_during_the_launch_files_keeps_the_version_and_the_next_download_fetc
         json!({ "event": "planned", "files": 2, "total": launch_total }),
     ];
     expected.extend(fetched(&SOURCES[1..]));
-    expected.push(
-        json!({ "event": "finished", "path": fake.version().to_str().unwrap(), "apks_left": 0 }),
-    );
+    expected.push(json!({ "event": "finished", "apks_left": 0 }));
     assert_eq!(second, expected);
     fake.assert_launch_files();
     for mock in substitute.iter().chain(&rest).chain([&plan, &file]) {
