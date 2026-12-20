@@ -53,6 +53,9 @@ export function MainActionButton({
     // This profile's launch came back refused: say why without waiting for the player to ask.
     if (refusal !== null) setTip(true);
   }
+  const offReason = action.kind === "play" && action.state === "off" ? action.reason : null;
+  // A tooltip asked for by a greyed Play ends with it, so a later greyed Play doesn't open one unasked.
+  if (offReason === null && tip) setTip(false);
 
   if (action.kind === "checking") {
     return <span aria-hidden data-testid="main-action-loading" className="h-14 w-40 shrink-0 animate-pulse rounded-md bg-surface" />;
@@ -65,7 +68,6 @@ export function MainActionButton({
   let busy = false;
   let onClick: (event: React.MouseEvent) => void = () => {};
   let description = describedBy;
-  const offReason = action.kind === "play" && action.state === "off" ? action.reason : null;
 
   switch (action.kind) {
     case "sign_in":

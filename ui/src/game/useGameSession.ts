@@ -54,6 +54,8 @@ export function useGameSession(profileId: string | null, checkKey: string) {
   const current = useRef<GameSession>(session);
   // Bumped when a game starts or ends, so the slower of a stop and the game's own end does nothing.
   const run = useRef(0);
+  // The key a launch's refusal answers for: the launch ran the check just now.
+  const latestKey = useRef(checkKey);
 
   const setSession = useCallback((next: GameSession) => {
     current.current = next;
@@ -67,6 +69,7 @@ export function useGameSession(profileId: string | null, checkKey: string) {
   }, [setSession]);
 
   useEffect(() => {
+    latestKey.current = checkKey;
     if (profileId === null) return;
     let overtaken = false;
     checking.current = true;
@@ -74,7 +77,7 @@ export function useGameSession(profileId: string | null, checkKey: string) {
       (state) => {
         if (overtaken) return;
         checking.current = false;
-        setCheck({ status: "ready", profileId, state });
+        setCheck({ status: "ready", profileId, key: checkKey, state });
         const now = current.current;
         if (state.state === "playing") {
           if (now.status === "idle") {
@@ -136,7 +139,7 @@ export function useGameSession(profileId: string | null, checkKey: string) {
         if (run.current !== mine) return;
         const state = refusedState(kind);
         if (state) {
-          setCheck({ status: "ready", profileId: id, state });
+          setCheck({ status: "ready", profileId: id, key: latestKey.current, state });
           setRefusal({ profileId: id, id: mine });
         } else setNotice({ profileId: id, line: launchFailure(kind), crashed: false });
         end();

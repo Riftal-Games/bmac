@@ -149,3 +149,86 @@ describe("mainAction", () => {
     expect(action({ version: null, game: { status: "stopping" } })).toEqual({ kind: "stop", stopping: true });
   });
 });
+
+describe("mainAction for an installed version whose launch files are missing or wrong", () => {
+  const installed = { version: "1.21.72.01", game: { status: "missing_files" } as GameView };
+
+  it("offers Download, on, rather than the greyed Play", () => {
+    expect(action(installed)).toEqual({ kind: "download", off: false, busy: false, running: false, reason: null });
+  });
+
+  it("keeps Download off only for downloadBlock's reasons", () => {
+    const terms = { state: { status: "required" }, termsRequired: true, ready: false } as Terms;
+    expect(action({ ...installed, terms })).toMatchObject({
+      kind: "download",
+      off: true,
+      reason: { text: "Accept Google Play's terms to download", action: "review" },
+    });
+    const other: DownloadState = {
+      status: "running",
+      name: "1.21.80.03",
+      phase: "downloading",
+      files: [],
+      cancelling: false,
+    };
+    expect(action({ ...installed, download: other })).toMatchObject({
+      kind: "download",
+      off: true,
+      reason: { text: "1.21.80.03 is downloading. One version downloads at a time.", tone: "muted" },
+    });
+    expect(action({ ...installed, account: { status: "signed_out", failure: null } })).toEqual({
+      kind: "sign_in",
+      waiting: false,
+    });
+  });
+
+  it("reads Downloading while that version's download runs", () => {
+    const running: DownloadState = {
+      status: "running",
+      name: "1.21.72.01",
+      phase: "downloading",
+      files: [],
+      cancelling: false,
+    };
+    expect(action({ ...installed, download: running })).toMatchObject({
+      kind: "download",
+      off: true,
+      busy: true,
+      running: true,
+    });
+  });
+
+  it("shows a failed download's line with Download on, not Play", () => {
+    const failed: DownloadState = { status: "failed", name: "1.21.72.01", kind: "check_failed" };
+    expect(action({ ...installed, download: failed })).toMatchObject({
+      kind: "download",
+      off: false,
+      reason: { text: "Download failed. Try again.", tone: "danger", alert: true },
+    });
+  });
+
+  it("offers Download again when the check after a finished download still finds files missing", () => {
+    const finished: DownloadState = { status: "finished", name: "1.21.72.01", path: "/x", apksLeft: 0 };
+    expect(action({ ...installed, download: finished })).toMatchObject({ kind: "download", off: false, busy: false });
+    expect(action({ ...installed, download: finished, game: { status: "checking" } })).toEqual({
+      kind: "play",
+      state: "checking",
+      reason: null,
+    });
+    expect(action({ ...installed, download: finished, game: { status: "ready" } })).toEqual(play);
+  });
+
+  it("offers Download when a download is refused as already installed but the files are still missing", () => {
+    const failed: DownloadState = { status: "failed", name: "1.21.72.01", kind: "already_installed" };
+    expect(action({ ...installed, download: failed })).toMatchObject({ kind: "download", off: false });
+  });
+
+  it("keeps the greyed Play for the check's other refusals", () => {
+    const game: GameView = { status: "blocked", reason: "Playing isn't available yet" };
+    expect(action({ version: "1.21.72.01", game })).toEqual({
+      kind: "play",
+      state: "off",
+      reason: "Playing isn't available yet",
+    });
+  });
+});

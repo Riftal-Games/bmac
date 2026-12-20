@@ -8,7 +8,7 @@ import { GameLogDetails } from "./GameLogDetails";
 import { MainActionButton } from "./MainAction";
 import { SIGN_IN_LINE, type MainAction, type Reason } from "./headerAction";
 import { ease, focusRing } from "./motion";
-import { NOT_DOWNLOADED, notDownloaded, VERSIONS_FAILED } from "./profileText";
+import { VERSIONS_FAILED } from "./profileText";
 import type { ProfilesView } from "./ProfileList";
 import type { VersionChoices } from "./versionChoices";
 import { VersionPicker } from "./VersionPicker";
@@ -162,18 +162,15 @@ const SIGN_IN_REASON: Reason = {
 
 function Header({
   profile,
-  installed,
   version,
   control,
   reviewRef,
 }: {
   profile: Profile;
-  installed: readonly string[] | null;
   version: VersionControl;
   control: ActionControl;
   reviewRef?: Ref<HTMLButtonElement>;
 }) {
-  const missing = notDownloaded(profile.version, installed) && control.running === null;
   const trigger = useRef<HTMLButtonElement>(null);
   const reasonId = useId();
   const { action } = control;
@@ -201,16 +198,6 @@ function Header({
             className="max-w-44 shrink text-right text-[13px] leading-snug text-text-muted"
           >
             {reason.text}
-          </motion.span>
-        )}
-        {missing && (
-          <motion.span
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.2, ease }}
-            className="shrink-0 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-2xs font-medium whitespace-nowrap text-warning"
-          >
-            {NOT_DOWNLOADED}
           </motion.span>
         )}
         <div data-testid="profile-version" className="flex shrink-0">
@@ -315,7 +302,7 @@ export function ProfilePane({
         {view.status === "error" && <Outline pulse={false} />}
         {view.status === "ready" &&
           (profile ? (
-            <Header key={profile.id} profile={profile} installed={view.installed} version={version} control={control} reviewRef={reviewRef} />
+            <Header key={profile.id} profile={profile} version={version} control={control} reviewRef={reviewRef} />
           ) : (
             <Outline pulse={false} />
           ))}

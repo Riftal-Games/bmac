@@ -138,8 +138,6 @@ describe("Play and Stop", () => {
   it.each([
     ["no_recipe", "This version can't be played yet"],
     ["engine_missing", "Playing isn't available yet"],
-    ["files_missing", "Playing isn't available yet"],
-    ["files_wrong", "Playing isn't available yet"],
   ])("keeps Play greyed for %s, with %j in its tooltip", async (state, reason) => {
     backend({ check: async () => ({ state }) });
     render(<Library />);
@@ -535,22 +533,22 @@ describe("Play and Stop", () => {
       let saving = false;
       const save = deferred<unknown>();
       backend({
-        // The chosen version is ready while its save runs; the stored one has lost its files.
-        check: async (id) => (id === "p1" && !saving ? { state: "files_missing" } : { state: "ready" }),
+        // The chosen version is ready while its save runs; bmac can't start the stored one.
+        check: async (id) => (id === "p1" && !saving ? { state: "no_recipe" } : { state: "ready" }),
         setVersion: () => {
           saving = true;
           return save.promise;
         },
       });
       render(<Library />);
-      await vi.waitFor(() => expect(mainButton("Play")).toHaveAccessibleDescription("Playing isn't available yet"));
+      await vi.waitFor(() => expect(mainButton("Play")).toHaveAccessibleDescription("This version can't be played yet"));
       await chooseVersion("1.21.80.03");
       await enabledPlay();
 
       saving = false;
       await act(async () => save.reject("disk"));
 
-      await vi.waitFor(() => expect(mainButton("Play")).toHaveAccessibleDescription("Playing isn't available yet"));
+      await vi.waitFor(() => expect(mainButton("Play")).toHaveAccessibleDescription("This version can't be played yet"));
       expect(mainButton("Play")).toHaveAttribute("aria-disabled", "true");
       expect(within(main()).getByRole("combobox")).toHaveAccessibleName("Version 1.21.72.01");
     });

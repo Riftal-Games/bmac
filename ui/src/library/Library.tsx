@@ -131,13 +131,17 @@ export function Library() {
 
   const installedNames = installed.state.status === "ready" ? installed.state.value : null;
   const savingVersion = profile !== null && chooser.savingId === profile.id;
-  // A new version or a changed installed list can change whether the shown profile's game can start. A chosen version
-  // shows before its save lands, and the backend checks the stored profile, so the end of the save checks again and
-  // drops any answer from a check started before it.
-  const game = useGameSession(
-    profile?.id ?? null,
-    `${profile?.version ?? ""}|${installedNames?.join(",") ?? ""}|${savingVersion ? "saving" : ""}`,
-  );
+  // A new version, a changed installed list or a finished download can change whether the shown profile's game can
+  // start; a download that only brings launch files leaves the installed list as it was. A chosen version shows
+  // before its save lands, and the backend checks the stored profile, so the end of the save checks again and drops
+  // any answer from a check started before it.
+  const checkKey = [
+    profile?.version ?? "",
+    installedNames?.join(",") ?? "",
+    savingVersion ? "saving" : "",
+    download.finishes,
+  ].join("|");
+  const game = useGameSession(profile?.id ?? null, checkKey);
   const version: VersionControl = {
     choices: versionChoices(installedNames, remote.state.status === "ready" ? remote.state.versions : null),
     loading: remote.state.status === "loading",
@@ -158,7 +162,7 @@ export function Library() {
       download: download.state,
       version: profile?.version ?? null,
       installed: installedNames,
-      game: profile ? gameView(profile.id, game.session, game.check) : { status: "checking" },
+      game: profile ? gameView(profile.id, game.session, game.check, checkKey) : { status: "checking" },
     }),
     running: running && profile !== null && running.name === profile.version ? running : null,
     onSignIn: account.signIn,

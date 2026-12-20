@@ -109,7 +109,7 @@ describe("Library", () => {
     expect(buttons).toHaveLength(order.length);
   });
 
-  it("shows the selected profile's name and version in the main pane", async () => {
+  it("shows the selected profile's name and version in the main pane, with no Not downloaded badge", async () => {
     backend();
     render(<Library />);
     const main = screen.getByRole("main");
@@ -125,7 +125,9 @@ describe("Library", () => {
     expect(place("Survival")).not.toHaveAttribute("aria-current");
     expect(within(main).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Creative builds"]);
     expect(picker()).toHaveAccessibleName("Version 1.21.80.03");
-    expect(within(main).getByText("Not downloaded")).toBeVisible();
+    // The main action reads Download, so only the sidebar says the version isn't on this Mac.
+    expect(within(main).queryByText("Not downloaded")).toBeNull();
+    expect(place("Creative builds")).toHaveAccessibleDescription("1.21.80.03 · Not downloaded");
 
     await userEvent.click(place("Fresh"));
 

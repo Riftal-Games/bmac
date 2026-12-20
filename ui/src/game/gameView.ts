@@ -11,10 +11,10 @@ export type GameSession =
   | { status: "playing"; profileId: string; attached: boolean }
   | { status: "stopping"; profileId: string; attached: boolean };
 
-/** The last game check, and the profile it is for. */
+/** The last game check, the profile it is for, and the check key it answered for. */
 export type GameCheck =
   | { status: "loading"; profileId: string | null }
-  | { status: "ready"; profileId: string; state: GameState }
+  | { status: "ready"; profileId: string; key: string; state: GameState }
   | { status: "error"; profileId: string; kind: GameErrorKind };
 
 /** What the game means for one profile's main action, once T-040's rules have offered Play. */
@@ -22,6 +22,8 @@ export type GameView =
   | { status: "checking" }
   | { status: "ready" }
   | { status: "blocked"; reason: string }
+  /** A launch file is missing or wrong; downloading the version brings it. */
+  | { status: "missing_files" }
   | { status: "starting" }
   | { status: "playing" }
   | { status: "stopping" };
@@ -31,7 +33,8 @@ export function playingProfile(session: GameSession): string | null {
   return session.status === "playing" || session.status === "stopping" ? session.profileId : null;
 }
 
-export function gameView(profileId: string, session: GameSession, check: GameCheck): GameView {
+/** `key` is the check key now; a launch files' answer for an earlier one is waited out, see below. */
+export function gameView(profileId: string, session: GameSession, check: GameCheck, key: string): GameView {
   if (session.status !== "idle") {
     if (session.profileId !== profileId) return { status: "blocked", reason: ALREADY_RUNNING };
     return { status: session.status };
@@ -43,5 +46,9 @@ export function gameView(profileId: string, session: GameSession, check: GameChe
   if (state.state === "ready") return { status: "ready" };
   // This profile's game with no session is an answer the session has since moved past; the next check settles it.
   if (state.state === "playing" && state.profileId === profileId) return { status: "checking" };
+  if (state.state === "files_missing" || state.state === "files_wrong") {
+    // A finished download changes the key, and the files it brought make the old answer wrong until the next one.
+    return check.key === key ? { status: "missing_files" } : { status: "checking" };
+  }
   return { status: "blocked", reason: playOffReason(state.state) };
 }

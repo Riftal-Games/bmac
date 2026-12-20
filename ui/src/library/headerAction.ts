@@ -44,7 +44,7 @@ const line = (text: string, tone: Reason["tone"], extra: Partial<Reason> = {}): 
 });
 
 /** Play as the game check and session allow it, once T-040's rules have offered Play. */
-function play(game: GameView): MainAction {
+function play(game: Exclude<GameView, { status: "missing_files" }>): MainAction {
   switch (game.status) {
     case "ready":
       return { kind: "play", state: "on", reason: null };
@@ -62,7 +62,8 @@ function play(game: GameView): MainAction {
 
 /**
  * The profile header's main action (ADR-008): Stop while this profile's game runs, Sign in to play while signed out,
- * Play for an installed version as the game check allows, else Download with the reason it is off, if it is.
+ * Play for an installed version as the game check allows, else Download with the reason it is off, if it is. An
+ * installed version with a launch file missing or wrong is downloaded again, which brings only that file.
  */
 export function mainAction({
   account,
@@ -88,15 +89,17 @@ export function mainAction({
   if (version === null) {
     return downloadAction(true, { reason: line(CHOOSE_VERSION, "muted", { beside: true }) });
   }
-  if (installed?.includes(version)) return play(game);
+  if (game.status !== "missing_files" && installed?.includes(version)) return play(game);
 
   const mine = download.status !== "idle" && download.name === version ? download : null;
   if (mine?.status === "running") return downloadAction(true, { busy: true, running: true });
-  // Refused because the version is complete on this Mac; the installed list read again soon holds it too.
-  if (mine?.status === "failed" && mine.kind === "already_installed") return play(game);
-  // Finished, but the installed list that turns this into Play hasn't answered yet. An unreadable list never will.
-  if (mine?.status === "finished") {
-    return installed === null ? play(game) : downloadAction(true, { busy: true });
+  if (game.status !== "missing_files") {
+    // Refused because the version is complete on this Mac; the installed list read again soon holds it too.
+    if (mine?.status === "failed" && mine.kind === "already_installed") return play(game);
+    // Finished, but the installed list that turns this into Play hasn't answered yet. An unreadable list never will.
+    if (mine?.status === "finished") {
+      return installed === null ? play(game) : downloadAction(true, { busy: true });
+    }
   }
 
   const block = downloadBlock(account, terms, download);

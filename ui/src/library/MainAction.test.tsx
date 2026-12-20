@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MainAction } from "./headerAction";
 import { Library } from "./Library";
+import { MainActionButton } from "./MainAction";
 
 const { invoke, channels } = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -364,5 +366,34 @@ describe("The profile header's main action", () => {
     await vi.waitFor(() => expect(mainButton("Download")).toHaveFocus());
     expect(mainButton("Download")).not.toHaveAttribute("aria-disabled");
     expect(calls("google_accept_terms")).toHaveLength(1);
+  });
+});
+
+describe("MainActionButton's tooltip", () => {
+  const greyed: MainAction = { kind: "play", state: "off", reason: "Playing isn't available yet" };
+  const download: MainAction = { kind: "download", off: false, busy: false, running: false, reason: null };
+  const button = (action: MainAction) => (
+    <MainActionButton
+      action={action}
+      describedBy={undefined}
+      onSignIn={() => {}}
+      onDownload={() => {}}
+      onPlay={() => {}}
+      onPlayOff={() => {}}
+      onStop={() => {}}
+    />
+  );
+
+  it("doesn't open by itself when a greyed Play comes back after the button was something else", async () => {
+    const { rerender } = render(button(greyed));
+    await userEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Playing isn't available yet");
+
+    rerender(button(download));
+    await vi.waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    rerender(button(greyed));
+
+    expect(screen.getByRole("button", { name: "Play" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 });
