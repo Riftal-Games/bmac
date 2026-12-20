@@ -3,7 +3,7 @@ id: T-093
 title: Drive the launch files' download and Play end to end against the mock
 milestone: M3b
 area: infra
-status: in_progress
+status: done
 depends_on: [T-089, T-090, T-091, T-092]
 e2e: true
 paths:
@@ -16,15 +16,15 @@ The E2E run shows, in the real app, that downloading the newest version also fet
 missing launch file turns the header back to Download, and that Play turns on once they are in place.
 
 ## Acceptance
-- [ ] wdio.conf.ts passes `BMAC_STAND_IN_CHECKS_FILES=1` to the app (T-088 already passes the mock's launch sources
+- [x] wdio.conf.ts passes `BMAC_STAND_IN_CHECKS_FILES=1` to the app (T-088 already passes the mock's launch sources
       and hashes).
-- [ ] google-download.e2e.ts: the download of the newest version shows the launch files' row, then Play is on.
+- [x] google-download.e2e.ts: the download of the newest version shows the launch files' row, then Play is on.
       The data folder holds each launch file with the mock's hash, and the mock saw only ranged reads of the
       1.26.0.2 split.
-- [ ] With the PlayFab file deleted and the profile checked again, the header shows Download; pressing it fetches
+- [x] With the PlayFab file deleted and the profile checked again, the header shows Download; pressing it fetches
       only the PlayFab archive (mock log), and Play turns on.
-- [ ] No request went to another host, `acceptTos` ran only on the explicit Accept, and play.e2e.ts still passes.
-- [ ] `BMAC_WDIO_PORT=4465 scripts/gate.sh full` passes.
+- [x] No request went to another host, `acceptTos` ran only on the explicit Accept, and play.e2e.ts still passes.
+- [x] `BMAC_WDIO_PORT=4465 scripts/gate.sh full` passes.
 
 ## Out of scope
 - The real archives, the real game and Google (covered by the live checks of T-080 to T-087).
@@ -44,3 +44,13 @@ missing launch file turns the header back to Download, and that Play turns on on
   broke the E2E specs without them.
 - 2026-12-21 From T-089: no spec reaches an installed version with a missing launch file (Download, then Play), a
   launch refused with files_missing, or the header without the "Not downloaded" badge. Cover them here.
+- 2026-12-21 Builder: no per-file rows since T-042, so the launch files show as the card's "Other files" label. The
+  refused Play with PlayFab deleted is both the "checked again" step and the files_missing case; the header shows no
+  badge throughout. Review PASS; fixes: the re-download's labels must equal ["Other files"], and it starts from an
+  enabled Download. Untested: files_wrong end to end; graphics, mod and libmaesdk fetched alone; the refusal reason
+  by name. The card shows "split_config.arm64_v8a" raw for the native split.
+
+## Result
+Merged 85acb47 (2026-12-21), full gate PASS (google-download 19 passing). E2E downloads the newest version with all
+7 launch files at the mock's hashes (1.26.0.2's split read only by ranges); deleting PlayFab refuses Play, offers
+Download, and fetches only playfab.zip.

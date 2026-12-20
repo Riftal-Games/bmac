@@ -3,7 +3,7 @@ id: T-097
 title: Treat a game process group left only with zombies as stopped
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
