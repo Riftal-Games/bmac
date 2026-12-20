@@ -321,7 +321,7 @@ describe("Downloading a profile's version from its header", () => {
     await startDownload();
     send({ event: "extracting" });
     installed = [{ name: "1.21.72.01" }];
-    send({ event: "finished", path: "/data/bmac/versions/1.21.72.01", apks_left: 2 });
+    send({ event: "finished", apks_left: 2 });
 
     expect(announcer()).toHaveTextContent("1.21.72.01 is downloaded.");
     expect(await findMainButton("Play")).toHaveFocus();
@@ -415,7 +415,7 @@ describe("Downloading a profile's version from its header", () => {
     vi.useFakeTimers();
     await end();
     act(() => vi.advanceTimersByTime(5_000));
-    send({ event: "finished", path: "/data/bmac/versions/1.21.72.01", apks_left: 0 });
+    send({ event: "finished", apks_left: 0 });
 
     expect(announcer()).toHaveTextContent("1.21.72.01 is downloaded.");
     expect(within(pane()).queryByRole("alert")).toBeNull();

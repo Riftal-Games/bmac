@@ -116,7 +116,7 @@ describe("An installed version whose launch files are missing", () => {
     const checks = calls("game_check").length;
 
     state = "ready";
-    send({ event: "finished", path: "/data/versions/1.26.71.1", apks_left: 0 });
+    send({ event: "finished", apks_left: 0 });
 
     await vi.waitFor(() => expect(calls("game_check").length).toBeGreaterThan(checks));
     const play = await findMainButton("Play");
@@ -131,7 +131,7 @@ describe("An installed version whose launch files are missing", () => {
     send({ event: "started" });
     const checks = calls("game_check").length;
 
-    send({ event: "finished", path: "/data/versions/1.26.71.1", apks_left: 0 });
+    send({ event: "finished", apks_left: 0 });
 
     await vi.waitFor(() => expect(calls("game_check").length).toBeGreaterThan(checks));
     await enabledDownload();

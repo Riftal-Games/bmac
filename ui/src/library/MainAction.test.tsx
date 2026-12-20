@@ -212,7 +212,7 @@ describe("The profile header's main action", () => {
     const before = calls("versions_installed").length;
 
     installed = [{ name: "1.21.80.03" }, { name: "1.21.72.01" }];
-    send({ event: "finished", path: "/data/versions/1.21.80.03", apks_left: 0 });
+    send({ event: "finished", apks_left: 0 });
 
     await vi.waitFor(() => expect(mainButton("Play")).toHaveAttribute("aria-disabled", "true"));
     expect(calls("versions_installed")).toHaveLength(before + 1);

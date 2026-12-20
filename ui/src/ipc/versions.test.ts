@@ -55,7 +55,7 @@ describe("versions download wrappers", () => {
     await versionsDownload("1.21.72.01", (event) => events.push(event));
     channels[0]!.onmessage({ event: "planned", files: 3 });
     channels[0]!.onmessage({ event: "planned", files: "12", total: 770 });
-    channels[0]!.onmessage({ event: "finished" });
+    channels[0]!.onmessage({ event: "finished", apks_left: 0 });
 
     expect(events).toEqual([{ event: "finished" }]);
   });
