@@ -3,7 +3,7 @@ id: T-092
 title: Serve fixture launch files and 1.26.0.2's split from the E2E mock
 milestone: M3b
 area: infra
-status: todo
+status: in_progress
 depends_on: [T-087]
 e2e: false
 paths:

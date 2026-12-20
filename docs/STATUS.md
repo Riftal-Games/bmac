@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-087 (a recipe version's download brings its launch files; live run loaded a world)
-In progress: T-094 (manual points at bmac launch-files fetch; live run next). M3b launch files: T-088 and T-092 next, then T-089, T-090, T-093.
+In progress: T-094 (manual; live run), T-088 (launch-file progress through the app's download command), T-092 (mock serves launch files). Then T-089, T-090, T-093.
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -49,11 +49,11 @@ Waiting on Nasir (S-1):
 | T-085 | Keep the libmaesdk substitute in the launch-files folder instead of a version folder | backend | done |
 | T-086 | Fetch 1.26.0.2's libmaesdk.so from its arm64 split by ranged reads | backend | done |
 | T-087 | Fetch a recipe version's launch files as part of its download | backend | done |
-| T-088 | Send launch-file progress through the app's download command | backend | todo |
+| T-088 | Send launch-file progress through the app's download command | backend | in_progress |
 | T-089 | Offer Download when an installed version's launch files are missing | ui | todo |
 | T-090 | Show the launch files as one row in the download's progress | ui | todo |
 | T-091 | Check a recipe's launch files with the stand-in client when asked | backend | done |
-| T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | todo |
+| T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | in_progress |
 | T-093 | Drive the launch files' download and Play end to end against the mock | infra | todo |
 | T-094 | Point the developer manual at bmac launch-files fetch | docs | in_progress |
 | T-095 | Make the restored-game poll test count only its own checks | ui | done |
