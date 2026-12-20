@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-091 (stand-in checks launch files when BMAC_STAND_IN_CHECKS_FILES=1)
-In progress: T-087 (launch files with a recipe version's download; review fixes). M3b launch files: T-088 to T-094 next.
+In progress: T-087 (launch files with a recipe version's download; review fixes), T-094 (manual points at bmac launch-files fetch). M3b launch files: T-088 to T-093 next.
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -37,7 +37,7 @@ Waiting on Nasir (S-1):
 | T-076 | Check the game again once a chosen version is saved | ui | done |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
-| T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | todo |
+| T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | done |
 | T-077 | Copy mcpelauncher-updates into Riftal-Games with a bmac branch for 1.26.71.1 | core | done |
 | T-078 | Build the compatibility mod reproducibly and publish it as a Riftal-Games release | core | done |
 | T-079 | Refuse download redirects to hosts outside a caller's list | backend | done |
@@ -55,7 +55,7 @@ Waiting on Nasir (S-1):
 | T-091 | Check a recipe's launch files with the stand-in client when asked | backend | done |
 | T-092 | Serve fixture launch files and 1.26.0.2's split from the E2E mock | infra | todo |
 | T-093 | Drive the launch files' download and Play end to end against the mock | infra | todo |
-| T-094 | Point the developer manual at bmac launch-files fetch | docs | todo |
+| T-094 | Point the developer manual at bmac launch-files fetch | docs | in_progress |
 | T-095 | Make the restored-game poll test count only its own checks | ui | done |
 | T-096 | Give the UI tests' waits room on a loaded machine | ui | done |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |

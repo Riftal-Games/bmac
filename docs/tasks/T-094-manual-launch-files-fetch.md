@@ -3,7 +3,7 @@ id: T-094
 title: Point the developer manual at bmac launch-files fetch
 milestone: M3b
 area: docs
-status: todo
+status: in_progress
 depends_on: [T-082, T-086]
 e2e: false
 paths:
