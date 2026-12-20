@@ -1,106 +1,160 @@
-# M1 developer setup: fill the launch-files folder for 1.26.71.1
+# Developer setup: fill the launch-files folder for 1.26.71.1
 
-Dev only. T-055's `bmac launch` needs seven files beyond the engine and the game version to start 1.26.71.1. This
-page puts them in place on a developer's own Mac from copies that already exist there. How players will get them is
-open in [ADR-015](../decisions/ADR-015-launch-files-delivery.md).
+Dev only. `bmac launch` needs seven files beyond the engine and the game version to start 1.26.71.1. One command,
+`bmac launch-files fetch`, downloads each of them from a fixed source and checks it by size and sha256 against the
+launch recipe before it puts it in place. Where each file comes from is decided in
+[ADR-015](../decisions/ADR-015-launch-files-delivery.md); the archives and their hosts are recorded in
+[ADR-016](../decisions/ADR-016-launch-file-archives.md).
 
-- **Run these steps only with Nasir's go-ahead.** He allowed the local test copies on his Mac on 2026-12-19. For any
-  other Mac, or for a fallback that downloads or builds something, ask first.
+- **Any developer or agent may follow this page on their own Mac** (ADR-015 decision 6). The Google sign-in in
+  step 2 is done by the person whose account it is, never by an agent.
 - **Nothing here goes into a repository.** The files stay in `<data dir>`. Never commit them, attach them to an
-  issue, or paste them anywhere (hard rule 1).
-- Nothing on this page downloads or builds anything. Where a copy is missing, the fallback names what it would take.
+  issue, or paste them anywhere (hard rule 1). `libmaesdk.so` is a game file under the Minecraft EULA.
+- The graphics files come only from upstream's `mvk-angle.zip`, checked by hash, never copied from an installed
+  upstream launcher (ADR-015 decision 6).
 
-`<data dir>` is `~/Library/Application Support/bmac`. `<scratch>` is the scratch area the S-10 to S-14 spikes worked
-in, which a reboot or cleanup may clear.
+`<data dir>` is `~/Library/Application Support/bmac`. `just bmac` and `just dev` run debug builds, which read
+`BMAC_DATA_DIR` (an absolute path) in its place. For a trial on an empty folder, set it once and run every
+`just bmac` command and `just dev` of this page in that same shell:
+
+```bash
+export BMAC_DATA_DIR="$HOME/bmac-trial"
+```
+
+Keep that path short. The game's socket is `<data dir>/game-xdg/data/mcpelauncher/file_handler`, and a launch
+refuses when that path passes macOS's limit of 103 bytes, so the data folder's own path may be at most 63 bytes. A
+folder from `mktemp -d -t <name>` is too long.
+
+The Google account is kept in the login Keychain, not in `<data dir>`, so it is the same account whichever data
+folder is used. On a Mac where `BMAC_SIGN_IDENTITY` is not set (T-024), macOS may ask once to let the CLI read the
+app's Keychain item.
 
 ## Before you start
 
-- The engine is built at the `core.lock` pin (`just core`).
-- 1.26.71.1 is installed through bmac. 1.26.0.2 is too, from S-11, as the source of the one library step 4
-  copies; the launch itself does not need it installed. If `<data dir>/versions/1.26.0.2` is missing, stop and ask:
-  fetching only that library is T-086.
-- Set two variables in your shell:
+- Homebrew `cmake`, `ninja` and `openssl@3`, for step 1.
+- A Google account that owns Minecraft on Google Play, for step 2.
+- A profile on 1.26.71.1, with that version installed through bmac, for step 4. The version's download needs
+  step 2's sign-in; step 4 says how to get one if you have none.
 
-  ```bash
-  DATA="$HOME/Library/Application Support/bmac"
-  LF="$DATA/launch-files"
-  mkdir -p "$LF/mvk-angle" "$LF/mods/patches" "$LF/substitutes/1.26.0.2"
-  ```
+## What the fetch downloads
 
-## Where each copy came from
+| File under `<data dir>/launch-files/` | Comes from | Bytes | sha256 |
+|---|---|---|---|
+| `mvk-angle/libEGL.dylib` | `mvk-angle.zip`, release `mvk-angle-exp1` of github.com/minecraft-linux/angle | 239,664 | `790a45539be9f94f27b9e145e1d73c00c69a8eeab65ccfc8b53a229a7af8010e` |
+| `mvk-angle/libGLESv2.dylib` | as above | 15,264,800 | `0450910c3570d2118a6de0cf24f247c215e1813be978fc0a367c0766149b0b92` |
+| `mvk-angle/libMoltenVK.dylib` | as above | 10,646,416 | `6979d03daad0474786d7601c835db2d6830dc50b47df9fdbce61acbabae60487` |
+| `mvk-angle/MoltenVK_icd.json` | as above | 179 | `578ff08cd0d8734619357541771a5abc9c3470ca300030219a971a9e9dbbe466` |
+| `mods/libmcpelauncher-updates.so` | asset `libmcpelauncher-updates.so` of release `bmac-1` of github.com/Riftal-Games/mcpelauncher-updates, bmac's build of the compatibility mod (docs/upstream/compat-mod.md) | 1,002,672 | `e86e24c3118686da3c41cb2bfc9994ddfdb3076252d97274dd189ec3c3b3420b` |
+| `mods/patches/libPlayFabMultiplayer.so` | entry `bin/arm64-v8a/libPlayFabMultiplayer.so` of `Microsoft.PlayFab.PlayFabMultiplayer.Cpp.AndroidRelease.zip`, Microsoft's release v1.9.5 of github.com/PlayFab/PlayFabMultiplayer | 37,265,208 | `09265e74a9bff1b1b832a7c7f8338edc8951864ba4aa04e4b3fb5ba70e3c55ab` |
+| `substitutes/1.26.0.2/libmaesdk.so` | entry `lib/arm64-v8a/libmaesdk.so` of 1.26.0.2's `config.arm64_v8a` split (version code 972600002), on Google Play with your account | 6,621,376 | `2f0c734b3596758303b5bc884c02cc85b659ac97a173470b4add83a757291c87` |
 
-| File | Spike and source | Copy to take, first that exists |
-|---|---|---|
-| `mvk-angle/` (4 files) | S-10: copied from the installed upstream launcher app (`CFBundleVersion` 0.2.565), `Contents/Frameworks/mvk-angle/` (latest-release.md, "The MoltenVK set") | 1. `<scratch>/S-10/up-fix/Frameworks/mvk-angle/` 2. `/Applications/Minecraft Bedrock Launcher.app/Contents/Frameworks/mvk-angle/`. If neither exists, upstream's `mvk-angle.zip` is a download: ask |
-| `mods/libmcpelauncher-updates.so` | S-11: built from mcpelauncher-updates pull request 4 head `145560d` with the window widened, validation and PairIP bridge off (ADR-015, section 2). S-13 and S-14 ran the same file | 1. `<scratch>/S-11/mod/build-s11/` 2. `<scratch>/S-11/mods-pf1.9.5/` 3. any `<scratch>/S-14/runs/*/data/mods/`. If none exists, rebuild as ADR-015 section 2 says, which needs a source clone and the Android NDK: ask. Never use upstream's prebuilt release |
-| `mods/patches/libPlayFabMultiplayer.so` | S-11: Microsoft's PlayFab v1.9.5 Android release zip, entry `bin/arm64-v8a/libPlayFabMultiplayer.so` (latest-release-run.md, "Downloads") | 1. `<scratch>/S-11/dl/playfab-1.9.5/bin/arm64-v8a/` 2. `<scratch>/S-11/mods-pf1.9.5/patches/`. If neither exists, the zip is a download: ask |
-| `substitutes/1.26.0.2/libmaesdk.so` | S-11: `bmac versions download 1.26.0.2`, file `lib/arm64-v8a/libmaesdk.so` | `<data dir>/versions/1.26.0.2/lib/arm64-v8a/libmaesdk.so`. If it does not exist, stop and ask |
+The two zips are checked too before anything is taken out of them: `mvk-angle.zip` is 9,464,213 bytes with sha256
+`0749de0e49e9322228e36bcf1b22109f9b18e4de45072929816c862a950a57e0`, the PlayFab zip 20,552,544 bytes with sha256
+`e70add39aac064af3f0d73844091d4ac60fea114256748ddd09e1e5ea0221541`. Each zip is downloaded to
+`<data dir>/downloads/.launch-files/` and deleted once its files are in place; the folder itself stays. 1.26.0.2 is not installed: only
+`libmaesdk.so` is read out of its split, by ranged requests.
 
 ## Steps
 
-1. **Graphics set.** Copy the four files from the first source in the table that exists. With the upstream app,
-   for example:
+1. **Build the engine.**
 
    ```bash
-   FW="/Applications/Minecraft Bedrock Launcher.app/Contents/Frameworks/mvk-angle"
-   cp "$FW/libEGL.dylib" "$FW/libGLESv2.dylib" "$FW/libMoltenVK.dylib" "$FW/MoltenVK_icd.json" "$LF/mvk-angle/"
+   just core
    ```
 
-   Only copy from the app. Never run anything from it.
+   Downloads bmac-core at the commit `core.lock` pins, from github.com/Riftal-Games/bmac-core, with its submodules,
+   and builds it into `~/Library/Caches/bmac/core/<commit>/`. It fetches no launch file.
 
-2. **Mod.** Copy `libmcpelauncher-updates.so` from the first source in the table that exists into `"$LF/mods/"`.
-
-3. **PlayFab.** Copy `libPlayFabMultiplayer.so` from the first source in the table that exists into
-   `"$LF/mods/patches/"`.
-
-4. **libmaesdk.** Copy, never move, 1.26.0.2's library into the substitutes folder. The launch links it from there,
-   so it needs no installed 1.26.0.2 and survives that version's removal:
+2. **Sign in to Google** with your own account that owns the game. Only the person who owns the account does this
+   step, never an agent. Run `just dev` and press **Sign in** in the sidebar's corner. Google's own page opens in a
+   separate window; sign in there yourself. The window closes by itself. Then quit the app and run:
 
    ```bash
-   cp "$DATA/versions/1.26.0.2/lib/arm64-v8a/libmaesdk.so" "$LF/substitutes/1.26.0.2/"
+   just bmac google status
+   just bmac google setup
    ```
 
-5. **No stray patch folder.** The mod would copy the libraries in `mods/patches/v1.26.0.2/` into the game folder,
-   so T-055 refuses to start while it exists. Expect this to print nothing:
+   Expected: `signed in`, then `device checked in` followed by `terms: accepted or not required`, or by
+   `terms: Google asks you to accept the Google Play terms` and the terms text (step 3 says what to do then). The
+   `libmaesdk.so` fetch needs this check-in, which the app may not have finished if it was quit straight after
+   sign-in. The account and what Google assigns go into the login Keychain; nothing is downloaded into
+   `<data dir>`.
+
+3. **Fetch the launch files.**
 
    ```bash
-   ls -d "$LF/mods/patches/v1.26.0.2" 2>/dev/null
+   just bmac launch-files fetch
    ```
 
-6. **Check every file.** Run this from `$DATA`:
+   Downloads, in this order: the PlayFab 1.9.5 zip from Microsoft's GitHub release (20.6 MB), upstream's
+   `mvk-angle.zip` from minecraft-linux/angle's GitHub release (9.5 MB), the compatibility mod from the
+   Riftal-Games release `bmac-1` (1.0 MB), then 1.26.0.2's `libmaesdk.so` from Google Play through your account
+   (6.6 MB). It prints a progress line per file, then `ready`. A file already in place and matching is not fetched
+   again, and any other file at a recipe's path is replaced, so a folder filled another way is brought to the
+   recipe's builds.
+
+   - `a Google sign-in is needed for the rest of the launch files: …` and exit 1: the public files are in place;
+     do step 2, then run the fetch again.
+   - `… Google asks for its terms to be accepted`: bmac never accepts them for you. Only the person who owns the
+     account reads and accepts them, never an agent, as with the sign-in: `just bmac google terms` prints them,
+     and the owner accepts them in the app or with `just bmac google terms --accept`, or stops here.
+   - Any other failure names the file and the reason. Run the fetch again once; an interrupted zip download resumes.
+     If it fails twice, stop and send back the output.
+
+4. **Check that the game can start.** `just bmac profiles list` prints one tab-separated line per profile: id, name
+   and version. Take the id of one on 1.26.71.1:
 
    ```bash
-   cd "$DATA" && shasum -a 256 -c <<'EOF'
-   790a45539be9f94f27b9e145e1d73c00c69a8eeab65ccfc8b53a229a7af8010e  launch-files/mvk-angle/libEGL.dylib
-   0450910c3570d2118a6de0cf24f247c215e1813be978fc0a367c0766149b0b92  launch-files/mvk-angle/libGLESv2.dylib
-   6979d03daad0474786d7601c835db2d6830dc50b47df9fdbce61acbabae60487  launch-files/mvk-angle/libMoltenVK.dylib
-   578ff08cd0d8734619357541771a5abc9c3470ca300030219a971a9e9dbbe466  launch-files/mvk-angle/MoltenVK_icd.json
-   a8dc3c489573ed2683d7ef1aa379249a26a926375cc8754d03c4306f6944858e  launch-files/mods/libmcpelauncher-updates.so
-   09265e74a9bff1b1b832a7c7f8338edc8951864ba4aa04e4b3fb5ba70e3c55ab  launch-files/mods/patches/libPlayFabMultiplayer.so
-   2f0c734b3596758303b5bc884c02cc85b659ac97a173470b4add83a757291c87  launch-files/substitutes/1.26.0.2/libmaesdk.so
-   EOF
+   just bmac profiles list
+   just bmac launch <id> --check
    ```
 
-   Expected: seven lines ending in `OK`. The mod's hash is that of S-11's build. A rebuilt mod gives another hash:
-   record the new one beside the build, and do not take the mismatch as a fault. Any other mismatch means a
-   different file: stop and say which one.
-
-7. **Sizes, for the record.**
+   Expected: `ready`. If no profile is on 1.26.71.1, download the version from Google Play through your account
+   (this also fetches any launch file that is still missing) and make a profile:
 
    ```bash
-   ls -l "$LF/mvk-angle" "$LF/mods" "$LF/mods/patches" "$LF/substitutes/1.26.0.2"
+   just bmac versions download 1.26.71.1
+   just bmac profiles create "1.26.71.1" --version 1.26.71.1
    ```
 
-   Expected sizes in bytes: `libEGL.dylib` 239,664; `libGLESv2.dylib` 15,264,800; `libMoltenVK.dylib` 10,646,416;
-   `MoltenVK_icd.json` 179; `libmcpelauncher-updates.so` 1,867,272; `libPlayFabMultiplayer.so` 37,265,208;
-   `libmaesdk.so` 6,621,376.
+   `profiles create` prints the new profile's line, id first. Run `just bmac launch <id> --check` with that id.
+
+   If `--check` says `launch-files/mods/patches/v1.26.0.2 exists`, an older setup left that folder: move it to the
+   Trash and check again. The fetch never writes it.
+
+## Check the files by hand (optional)
+
+The fetch has already checked every file against the recipe. To see it yourself, from `<data dir>`:
+
+```bash
+cd "${BMAC_DATA_DIR:-$HOME/Library/Application Support/bmac}" && shasum -a 256 -c <<'EOF'
+790a45539be9f94f27b9e145e1d73c00c69a8eeab65ccfc8b53a229a7af8010e  launch-files/mvk-angle/libEGL.dylib
+0450910c3570d2118a6de0cf24f247c215e1813be978fc0a367c0766149b0b92  launch-files/mvk-angle/libGLESv2.dylib
+6979d03daad0474786d7601c835db2d6830dc50b47df9fdbce61acbabae60487  launch-files/mvk-angle/libMoltenVK.dylib
+578ff08cd0d8734619357541771a5abc9c3470ca300030219a971a9e9dbbe466  launch-files/mvk-angle/MoltenVK_icd.json
+e86e24c3118686da3c41cb2bfc9994ddfdb3076252d97274dd189ec3c3b3420b  launch-files/mods/libmcpelauncher-updates.so
+09265e74a9bff1b1b832a7c7f8338edc8951864ba4aa04e4b3fb5ba70e3c55ab  launch-files/mods/patches/libPlayFabMultiplayer.so
+2f0c734b3596758303b5bc884c02cc85b659ac97a173470b4add83a757291c87  launch-files/substitutes/1.26.0.2/libmaesdk.so
+EOF
+```
+
+Expected: seven lines ending in `OK`.
 
 ## What to send back
 
-The output of steps 5 to 7, and which source in the table each file came from. Remove any personal path or machine
+The output of steps 3 and 4, and of the optional check if you ran it. Remove any personal path, e-mail or machine
 name first.
 
 ## Undo
 
-Move `<data dir>/launch-files/` to the Trash. Nothing else was changed. `versions/1.26.0.2` belongs to bmac's version
-list, so remove it from bmac, not here; the launch does not read it once step 4 is done.
+- Move `<data dir>/launch-files/` and `<data dir>/downloads/.launch-files/` to the Trash. The second always stays
+  after a fetch, empty or holding an interrupted zip's `.part`. For a trial with `BMAC_DATA_DIR`, move that whole
+  folder to the Trash instead.
+- A profile and version made in step 4: delete the profile with `just bmac profiles delete <id>` (the last profile
+  is never deleted), and move `<data dir>/versions/1.26.71.1` to the Trash. bmac has no command that removes a
+  version.
+- The engine build: only if step 1 built it for this page, move `~/Library/Caches/bmac/core/<commit>/` to the
+  Trash. Other worktrees on the same Mac share that cache.
+- Only if you signed in for this page: `just bmac google sign-out`, which deletes every Google item bmac keeps in
+  the Keychain. Google lists bmac as an "Android" device in your account's device list; remove it there if you
+  want.
