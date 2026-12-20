@@ -23,7 +23,7 @@ there is no per-file list.
       current file as a short label ("Game" for base.apk, "Asset pack" for split_install_pack.apk, otherwise the name
       without `.apk`; a launch file uses T-090's `fileLabel`), and Cancel. Unpacking shows its own indeterminate bar. Tests.
 - [ ] No per-file rows anywhere, open or behind a toggle. Unused row code (T-090's `fileRows`) is removed. Test.
-- [ ] Endings: a failure shows its title, one line and Retry; a cancel returns to Download; a finish shows Play. No
+- [ ] Endings: a failure shows its one line and Retry (its title is announced, not shown); a cancel returns to Download; a finish shows Play. No
       path, Copy path, "Downloaded" panel or leftover-APK note remains (the clipboard E2E test went with T-041).
       Tests.
 - [ ] After Cancel, a finish or a failure, focus goes to the main action (`[data-main-action]`), not the page body.
@@ -51,3 +51,6 @@ there is no per-file list.
   measured total, with the name changing as files change. The Details list is dropped: nothing in it is actionable.
   Runs after T-089 and T-090 (both touch ui/src/versions or ui/src/library) and T-041.
 - 2026-12-21 From T-041's review: focus after Cancel and the dead download code, added to Acceptance.
+- 2026-12-21 Review PASS with fixes. Failure ending: the line and Retry, with the title only announced; shown, it
+  repeated the line (copy rule). Acceptance reworded. Without a `planned` event the bar is indeterminate with the byte
+  text, because holding it pinned the bar at 100% after base.apk.
