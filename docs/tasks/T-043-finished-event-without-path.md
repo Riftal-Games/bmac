@@ -3,7 +3,7 @@ id: T-043
 title: Stop sending the version folder's path to the UI when a download finishes
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-042]
 e2e: true
 paths:
