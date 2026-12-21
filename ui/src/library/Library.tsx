@@ -200,6 +200,7 @@ export function Library() {
   };
 
   const running = download.state.status === "running" ? download.state : null;
+  const playingId = playingProfile(game.session);
   const control: ActionControl = {
     action: mainAction({
       account: account.state,
@@ -316,7 +317,7 @@ export function Library() {
           <ProfileList
             view={view}
             selectedId={selectedProfileId}
-            playingId={playingProfile(game.session)}
+            playingId={playingId}
             onSelect={(id) => {
               setProfileId(id);
               setPlace("profile");
@@ -352,6 +353,7 @@ export function Library() {
               version={version}
               control={control}
               options={options}
+              playing={profile !== null && playingId === profile.id}
               reviewRef={headerReview}
             />
           </Pane>

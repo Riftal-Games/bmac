@@ -64,6 +64,8 @@ function backend({
         return installed();
       case "versions_remote":
         return Promise.resolve(remote);
+      case "content_worlds":
+        return Promise.resolve([]);
       case "versions_download":
         return new Promise(() => {});
       case "game_check":

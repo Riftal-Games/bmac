@@ -55,6 +55,8 @@ function backend({
         return Promise.resolve([{ name: "1.21.80.03" }, { name: "1.21.72.01" }]);
       case "versions_remote":
         return Promise.resolve([]);
+      case "content_worlds":
+        return Promise.resolve([]);
       case "game_check":
         return check(String(args?.profileId));
       case "game_launch":
@@ -221,6 +223,19 @@ describe("Play and Stop", () => {
     expect(calls("game_stop")).toHaveLength(0);
   });
 
+  it("loads the profile's worlds again when its game ends, and not when it starts", async () => {
+    backend();
+    render(<Library />);
+    await vi.waitFor(() => expect(calls("content_worlds")).toEqual([["content_worlds", { profileId: "p1" }]]));
+    await startPlaying();
+    expect(calls("content_worlds")).toHaveLength(1);
+
+    send({ event: "exited", outcome: "quit" });
+
+    await vi.waitFor(() => expect(calls("content_worlds")).toHaveLength(2));
+    expect(calls("content_worlds")[1]).toEqual(["content_worlds", { profileId: "p1" }]);
+  });
+
   it.each([
     ["crashed", "The game closed unexpectedly"],
     ["incompatible", "This version can't be played on this Mac"],
@@ -330,6 +345,21 @@ describe("Play and Stop", () => {
     expect(play).toHaveAccessibleDescription(/^This version can't be played yet/);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("This version can't be played yet");
     expect(within(main()).queryByRole("alert")).toBeNull();
+  });
+
+  it("doesn't load the worlds again when a launch is refused before the game starts", async () => {
+    const refused = deferred<unknown>();
+    backend({ launch: () => refused.promise });
+    render(<Library />);
+    await vi.waitFor(() => expect(calls("content_worlds")).toHaveLength(1));
+
+    await userEvent.click(await enabledPlay());
+    await vi.waitFor(() => expect(mainButton("Play")).toHaveAttribute("aria-busy", "true"));
+    await act(async () => refused.reject("no_recipe"));
+
+    await vi.waitFor(() => expect(mainButton("Play")).not.toHaveAttribute("aria-busy"));
+    expect(calls("game_launch")).toHaveLength(1);
+    expect(calls("content_worlds")).toHaveLength(1);
   });
 
   it("says Minecraft is already running when the launch finds another game", async () => {

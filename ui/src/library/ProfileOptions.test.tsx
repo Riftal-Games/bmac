@@ -66,6 +66,8 @@ function backend({
         return Promise.resolve([{ name: "1.21.72.01" }]);
       case "versions_remote":
         return Promise.resolve([]);
+      case "content_worlds":
+        return Promise.resolve([]);
       case "game_check":
         return Promise.resolve({ state: "ready" });
       case "game_launch":

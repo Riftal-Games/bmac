@@ -39,6 +39,8 @@ function backend({
         return Promise.resolve([{ name: "1.26.71.1" }]);
       case "versions_remote":
         return Promise.resolve([]);
+      case "content_worlds":
+        return Promise.resolve([]);
       case "versions_download":
         return new Promise(() => {});
       case "versions_download_cancel":

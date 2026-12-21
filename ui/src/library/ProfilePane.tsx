@@ -337,6 +337,7 @@ export function ProfilePane({
   version,
   control,
   options,
+  playing,
   reviewRef,
 }: {
   view: ProfilesView;
@@ -344,6 +345,8 @@ export function ProfilePane({
   version: VersionControl;
   control: ActionControl;
   options: OptionsControl;
+  /** Whether the shown profile's game runs; its worlds load again when it ends. */
+  playing: boolean;
   reviewRef?: Ref<HTMLButtonElement>;
 }) {
   const ready = view.status === "ready" && profile !== null;
@@ -372,7 +375,11 @@ export function ProfilePane({
           ))}
       </div>
       <div className="relative flex flex-1 flex-col">
-        {ready ? <ContentTabs /> : <ContentTabsOutline pulse={view.status === "loading"} />}
+        {ready ? (
+          <ContentTabs profileId={profile.id} playing={playing} />
+        ) : (
+          <ContentTabsOutline pulse={view.status === "loading"} />
+        )}
       </div>
     </div>
   );

@@ -243,6 +243,7 @@ describe("Library", () => {
       if (command === "profiles_list") return profiles;
       if (command === "versions_installed") return [];
       if (command === "versions_remote") return remoteList;
+      if (command === "content_worlds") return [];
       throw new Error(`unexpected command ${command}`);
     });
     render(<Library />);
