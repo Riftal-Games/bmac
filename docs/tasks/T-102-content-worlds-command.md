@@ -3,7 +3,7 @@ id: T-102
 title: Expose a profile's world list as a Tauri command
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-101]
 e2e: false
 paths:
