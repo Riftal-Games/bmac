@@ -37,3 +37,4 @@ refuses while that profile's game runs.
   the app (T-117); agents' tests only delete inside temp folders.
 
 ## Log
+From T-105 review: `item_folder` checks the item folder with symlink_metadata and returns a PathBuf, so a folder swapped for a link after the check is followed by later path lookups (O_NOFOLLOW guards only the last part). Hold a folder handle (O_DIRECTORY|O_NOFOLLOW, then openat or rename relative to it) for delete.
