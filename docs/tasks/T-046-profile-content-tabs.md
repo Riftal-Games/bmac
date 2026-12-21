@@ -3,7 +3,7 @@ id: T-046
 title: Show Worlds, Add-ons and Resource packs tabs with an empty state
 milestone: M3b
 area: ui
-status: in_progress
+status: done
 depends_on: [T-045]
 e2e: false
 paths:
@@ -30,3 +30,10 @@ Under the profile header sit the three content tabs of concept A, each showing o
   the empty state is built.
 
 ## Log
+- 2026-12-21 Builder: ContentTabs.tsx with Tabs from the unified radix-ui package (no new dependency), one empty line
+  per panel above a decorative icon tile, and an outline while profiles load or fail. The chosen tab stays across
+  profiles. The selected-tab pill moves only when the tab changes, so the download card no longer leaves it behind
+  (found in an E2E screenshot). 5 tests.
+- 2026-12-21 Review PASS, no fixes. Nits for later: each panel is a tab stop (set tabIndex -1 once panels hold rows);
+  the shared tab state will need a look when content is per profile.
+- 2026-12-21 Merged as 16ced75 (full gate PASS, 3 spec files). 432 UI tests.

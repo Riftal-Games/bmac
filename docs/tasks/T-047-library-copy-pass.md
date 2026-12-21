@@ -3,7 +3,7 @@ id: T-047
 title: Cut the remaining screen text to what the player acts on
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-046]
 e2e: true
 paths:
@@ -35,3 +35,7 @@ Every text left on screen says what the player needs to act on, and nothing more
 - Strings already rewritten by T-034, T-040 and T-042 need only a check.
 
 ## Log
+- 2026-12-21 Main session, with Nasir's "carry on" and no wording from him: launch-file failures (`refused`,
+  `check_failed`, `network`, `timed_out`, and any other kind a launch-file host can cause) must not name Google Play;
+  say only what to do. The native split `split_config.arm64_v8a` shows as "Game" on the download card, like base.apk.
+  Nasir can change either later.
