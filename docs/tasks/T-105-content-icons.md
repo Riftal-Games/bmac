@@ -3,7 +3,7 @@ id: T-105
 title: Read a world's or a pack's icon with bmac content icon
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-104]
 e2e: false
 paths:
