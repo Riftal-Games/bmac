@@ -3,7 +3,7 @@ id: T-101
 title: List a profile's worlds with bmac content worlds
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -54,3 +54,14 @@ prints them.
 - Names come from files any pack or world author wrote, and reach the UI, hence the cleaning rules.
 
 ## Log
+- 2026-12-21 Builder (efa4099): `content::worlds` and `bmac content worlds <profile> [--json]`; launch's data folder
+  now comes from `paths::profile_data_dir`. 19 core tests, 5 CLI tests; gate fast PASS. Choices beyond the task:
+  a linked `profile-data` folder is refused too; world folders with non-UTF-8 or control-character names are
+  skipped; `levelname.txt` opened with O_NOFOLLOW|O_NONBLOCK and must be a regular file.
+- Review PASS with 4 nits. Fixed before merge: names drop bidi embeddings, overrides and isolates, line and
+  paragraph separators and other invisible format characters (71d9002), but keep U+200C/U+200D, as profile names do
+  (3b876f8). Left for later: `civil_from_days` duplicated from `launch/log.rs` (merge into one time module when a
+  task touches log.rs); any error reading profiles.json maps to UnknownProfile, as in launch (map only NotFound, in
+  both); the folder link checks are check-then-open, not openat (low risk, attacker would need write access to the
+  data folder).
+- Merged 28b2421 (squash), full gate PASS: wdio 2+19+8+15 passing, 4 spec files.
