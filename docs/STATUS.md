@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-047 (copy pass; launch-file failures name no source, the native split shows as "Game")
-In progress: T-048.
-Next: the rest of M3b launch files (ADR-015)
+Last merged: T-048 (profile library E2E)
+In progress: none.
+Next: M3b's task list is done (T-031 to T-048). Open todo: T-100 (magenta world previews, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -178,4 +178,4 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 | T-045 | Rename or delete a profile from its options menu | ui | done |
 | T-046 | Show Worlds, Add-ons and Resource packs tabs with an empty state | ui | done |
 | T-047 | Cut the remaining screen text to what the player acts on | ui | done |
-| T-048 | Drive the profile library end to end against the mock | infra | in_progress |
+| T-048 | Drive the profile library end to end against the mock | infra | done |

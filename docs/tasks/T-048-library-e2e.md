@@ -3,7 +3,7 @@ id: T-048
 title: Drive the profile library end to end against the mock
 milestone: M3b
 area: infra
-status: in_progress
+status: done
 depends_on: [T-043, T-047]
 e2e: true
 paths:
@@ -44,3 +44,11 @@ mock.
 - 2026-12-21 Builder stopped before building: the "older" version and the greyed Play can't happen in E2E (only
   1.26.71.1 has a recipe, so the picker offers nothing else; wdio's stand-in client makes Play enabled; both predate
   T-068). Main session rewrote Acceptance 1 and 2 to match and moved both cases to Out of scope.
+- 2026-12-21 Builder: e2e/specs/library.e2e.ts (15 steps: Default and profiles.json, Play enabled, Delete off for the
+  only profile, create Survival and Second, rename, delete after the confirm, sign out through the confirm, host and
+  Keychain checks); wdio.conf.ts lists the specs in order with library last and throws if the folder and the list
+  disagree. No UI or mock changes.
+- 2026-12-21 Review PASS. The crash line still on Default comes from play.e2e.ts in the same app process (the notice
+  is React state, cleared by the next Play or Stop): intended. Nits taken in 2fa2058 (wdio comment, recursive guard,
+  explicit timeouts, a helper renamed to fillNewProfile). Context corrected on main in 7a46562.
+- 2026-12-21 Merged as 9052a06 (full gate PASS: 4 spec files, 2 + 19 + 8 + 15 passing).
