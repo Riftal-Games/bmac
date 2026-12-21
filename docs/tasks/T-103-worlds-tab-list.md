@@ -3,7 +3,7 @@ id: T-103
 title: List the selected profile's worlds in the Worlds tab
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-102]
 e2e: true
 paths:
