@@ -261,6 +261,8 @@ Default: `~/Library/Application Support/mcpelauncher/` (Apple `NSApplicationSupp
 | Path under the data dir | Written by | Content | Source |
 |---|---|---|---|
 | `games/com.mojang/` | Game | Android "storage directory": `minecraftpe/options.txt`, `minecraftWorlds/`, `resource_packs/` | [cli] `src/main.cpp:103-105`, `src/jni/jni_support.cpp:243`, `src/jni/main_activity.h:171-185`; [wiki] `/faq/` |
+| `games/com.mojang/resource_packs/<folder>/` | Game, or the user | One installed resource pack per folder, each with a `manifest.json` (`header.name`, `header.uuid`, `header.version`), often `pack_icon.png` and `texts/en_US.lang`. bmac lists them (`bmac content packs`) | Folder name: plain string `resource_packs` in 1.26.71.1's `lib/arm64-v8a/libminecraftpe.so` (string search, 2026-12-21, next to `system_resource_packs`, `development_resource_packs`, `minecraftWorlds/`); not yet seen on disk, as no pack has been imported into a profile here |
+| `games/com.mojang/behavior_packs/<folder>/` | Game, or the user | One installed behaviour pack per folder, laid out as a resource pack. bmac lists them (`bmac content packs`) | Folder name: plain string `behavior_packs` in the same library (same search, next to `system_behavior_packs`, `development_behavior_packs`); not yet seen on disk |
 | `mcpelauncher-client-settings.txt` | Client | Client settings (ImGui, HUD, fullscreen, vsync, ...) | [cli] `src/settings.cpp:42-64` |
 | `imgui.ini` | Client | ImGui window state | [cli] `src/imgui_ui.cpp:432` |
 | `mods/` | User | Mods loaded at start (skipped with `--free-only`) | [cli] `src/main.cpp:496-500` |

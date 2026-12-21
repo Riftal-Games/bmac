@@ -344,3 +344,317 @@ fn utc_minute_prints_the_date_and_time_in_utc() {
     assert_eq!(utc_minute(1_797_843_900 + 59), "2026-12-21 09:05");
     assert_eq!(utc_minute(-60), "1969-12-31 23:59");
 }
+
+fn packs_dir(data: &Path, kind: PackKind) -> PathBuf {
+    paths::profile_data_dir(data, PROFILE)
+        .join("games/com.mojang")
+        .join(kind.folder())
+}
+
+/// An empty pack folder `id` of `kind` in `p2`.
+fn pack_folder(data: &Path, kind: PackKind, id: &str) -> PathBuf {
+    let folder = packs_dir(data, kind).join(id);
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+fn manifest_file(folder: &Path, bytes: impl AsRef<[u8]>) {
+    fs::write(folder.join(MANIFEST_FILE), bytes).unwrap();
+}
+
+fn lang_file(folder: &Path, bytes: impl AsRef<[u8]>) {
+    fs::create_dir_all(folder.join("texts")).unwrap();
+    fs::write(folder.join(manifest::EN_US_LANG_FILE), bytes).unwrap();
+}
+
+/// The one pack `p2` lists once its only pack, the resource pack `rp`, holds `manifest`.
+fn only_pack(test: &str, manifest: impl AsRef<[u8]>) -> Pack {
+    let data = data_with_profiles(test);
+    manifest_file(&pack_folder(&data, PackKind::ResourcePack, "rp"), manifest);
+    let mut listed = packs(&data, PROFILE).unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    listed.remove(0)
+}
+
+fn pack_ids(listed: &[Pack]) -> Vec<&str> {
+    listed.iter().map(Pack::id).collect()
+}
+
+#[test]
+fn packs_come_from_the_resource_and_behavior_packs_folders_by_name() {
+    let data = data_with_profiles("packs-layout");
+    let rp = pack_folder(&data, PackKind::ResourcePack, "leaves");
+    manifest_file(
+        &rp,
+        r#"{"header": {"name": "Better Leaves", "uuid": "r-uuid", "version": [1, 2, 0]}}"#,
+    );
+    fs::write(rp.join(PACK_ICON_FILE), b"png").unwrap();
+    let bp = pack_folder(&data, PackKind::BehaviorPack, "mobs");
+    manifest_file(
+        &bp,
+        r#"{"header": {"name": "Angry Mobs", "uuid": "b-uuid", "version": "0.3.1"}}"#,
+    );
+    let both = pack_folder(&data, PackKind::BehaviorPack, "leaves");
+    manifest_file(&both, r#"{"header": {"name": "Better Leaves"}}"#);
+    let other = paths::profile_data_dir(&data, "p1").join("games/com.mojang/resource_packs/x");
+    fs::create_dir_all(other).unwrap();
+
+    let listed = packs(&data, PROFILE).unwrap();
+    assert_eq!(
+        serde_json::to_value(&listed).unwrap(),
+        serde_json::json!([
+            {"kind": "behavior_pack", "id": "mobs", "name": "Angry Mobs", "uuid": "b-uuid", "version": "0.3.1",
+             "has_icon": false},
+            {"kind": "resource_pack", "id": "leaves", "name": "Better Leaves", "uuid": "r-uuid", "version": "1.2.0",
+             "has_icon": true},
+            {"kind": "behavior_pack", "id": "leaves", "name": "Better Leaves", "uuid": null, "version": null,
+             "has_icon": false},
+        ])
+    );
+    assert_eq!(listed[1].kind(), PackKind::ResourcePack);
+    assert_eq!(listed[1].kind().as_str(), "resource_pack");
+    assert_eq!(listed[1].uuid(), Some("r-uuid"));
+    assert_eq!(listed[1].version(), Some("1.2.0"));
+    assert!(listed[1].has_icon());
+}
+
+#[test]
+fn a_profile_without_pack_folders_lists_no_packs() {
+    let data = data_with_profiles("packs-missing");
+    assert!(packs(&data, PROFILE).unwrap().is_empty());
+    fs::create_dir_all(packs_dir(&data, PackKind::BehaviorPack)).unwrap();
+    pack_folder(&data, PackKind::BehaviorPack, "only");
+    assert_eq!(pack_ids(&packs(&data, PROFILE).unwrap()), ["only"]);
+}
+
+#[test]
+fn packs_of_an_unknown_profile_is_its_own_error() {
+    let data = data_with_profiles("packs-unknown");
+    let error = packs(&data, "p9").unwrap_err();
+    assert!(
+        matches!(&error, ContentError::UnknownProfile { id } if id == "p9"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_pack_without_a_readable_manifest_lists_under_its_folder_name() {
+    let data = data_with_profiles("packs-no-manifest");
+    pack_folder(&data, PackKind::ResourcePack, "missing");
+    manifest_file(
+        &pack_folder(&data, PackKind::ResourcePack, "broken"),
+        "{\"header\": {\"name\": \"Half",
+    );
+    manifest_file(
+        &pack_folder(&data, PackKind::ResourcePack, "no-name"),
+        r#"{"header": {"uuid": "u1", "version": [2, 0, 0]}}"#,
+    );
+    fs::create_dir(pack_folder(&data, PackKind::BehaviorPack, "a-folder").join(MANIFEST_FILE))
+        .unwrap();
+    let target = data.join("manifest.json");
+    fs::write(&target, r#"{"header": {"name": "Secret", "uuid": "s"}}"#).unwrap();
+    symlink(
+        &target,
+        pack_folder(&data, PackKind::BehaviorPack, "linked").join(MANIFEST_FILE),
+    )
+    .unwrap();
+
+    let listed = packs(&data, PROFILE).unwrap();
+    let seen: Vec<_> = listed
+        .iter()
+        .map(|p| (p.id(), p.name(), p.uuid(), p.version()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("a-folder", "a-folder", None, None),
+            ("broken", "broken", None, None),
+            ("linked", "linked", None, None),
+            ("missing", "missing", None, None),
+            ("no-name", "no-name", Some("u1"), Some("2.0.0")),
+        ]
+    );
+}
+
+#[test]
+fn a_manifest_with_comments_is_read() {
+    let pack = only_pack(
+        "packs-comments",
+        "{\n  // by hand\n  \"header\": { /* shown */ \"name\": \"Commented\", \"version\": [1, 0, 0] }\n}\n",
+    );
+    assert_eq!(pack.name(), "Commented");
+    assert_eq!(pack.version(), Some("1.0.0"));
+}
+
+#[test]
+fn only_the_first_mib_of_a_manifest_is_read() {
+    let manifest = br#"{"header": {"name": "Big"}}"#;
+    let mut fits = vec![b' '; MANIFEST_READ_MAX - manifest.len()];
+    fits.extend_from_slice(manifest);
+    assert_eq!(only_pack("packs-mib-fits", &fits).name(), "Big");
+    let mut past = vec![b' '; MANIFEST_READ_MAX];
+    past.extend_from_slice(manifest);
+    assert_eq!(only_pack("packs-mib-past", &past).name(), "rp");
+}
+
+#[test]
+fn a_pack_name_is_cleaned_as_a_world_name_is() {
+    let pack = only_pack(
+        "packs-clean",
+        r#"{"header": {"name": "  \u00a7aGreen\u202e Pack\u0007 "}}"#,
+    );
+    assert_eq!(pack.name(), "Green Pack");
+    assert_eq!(
+        only_pack("packs-clean-empty", r#"{"header": {"name": "\u00a7l "}}"#).name(),
+        "rp"
+    );
+    let long = format!(r#"{{"header": {{"name": "{}"}}}}"#, "é".repeat(150));
+    assert_eq!(only_pack("packs-clean-long", long).name(), "é".repeat(100));
+}
+
+#[test]
+fn a_name_that_is_a_key_is_looked_up_in_en_us_lang() {
+    let data = data_with_profiles("packs-lang");
+    let keyed = pack_folder(&data, PackKind::ResourcePack, "keyed");
+    manifest_file(&keyed, r#"{"header": {"name": "pack.name"}}"#);
+    lang_file(
+        &keyed,
+        "## Comment\npack.description=Leaves, but better\npack.name=\u{a7}2Better Leaves\t#\tthe name\n",
+    );
+    let unlisted = pack_folder(&data, PackKind::ResourcePack, "unlisted");
+    manifest_file(&unlisted, r#"{"header": {"name": "pack.name"}}"#);
+    lang_file(&unlisted, "other=Value\n");
+    let no_lang = pack_folder(&data, PackKind::BehaviorPack, "no-lang");
+    manifest_file(&no_lang, r#"{"header": {"name": "pack.name"}}"#);
+    let linked = pack_folder(&data, PackKind::BehaviorPack, "linked");
+    manifest_file(&linked, r#"{"header": {"name": "pack.name"}}"#);
+    let target = data.join("en_US.lang");
+    fs::write(&target, "pack.name=Secret\n").unwrap();
+    fs::create_dir(linked.join("texts")).unwrap();
+    symlink(&target, linked.join(manifest::EN_US_LANG_FILE)).unwrap();
+
+    let listed = packs(&data, PROFILE).unwrap();
+    let names: Vec<_> = listed.iter().map(|p| (p.id(), p.name())).collect();
+    assert_eq!(
+        names,
+        [
+            ("keyed", "Better Leaves"),
+            ("unlisted", "pack.name"),
+            ("linked", "pack.name"),
+            ("no-lang", "pack.name"),
+        ]
+    );
+}
+
+#[test]
+fn only_the_first_256_kib_of_en_us_lang_are_read() {
+    let data = data_with_profiles("packs-lang-limit");
+    let filler = format!("pad={}\n", "x".repeat(1000));
+    let mut early = filler.repeat(200);
+    early.push_str("pack.name=Early\n");
+    let mut late = filler.repeat(300);
+    late.push_str("pack.name=Late\n");
+    // The read stops inside this line, so its value would show cut short if a part line were taken as whole.
+    let mut split = "x".repeat(LANG_READ_MAX - "pack.name=Sp".len());
+    split.insert(0, '\n');
+    split.truncate(LANG_READ_MAX - "pack.name=Sp".len());
+    split.push_str("pack.name=Split Name\n");
+    for (id, lang) in [("early", early), ("late", late), ("split", split)] {
+        let folder = pack_folder(&data, PackKind::ResourcePack, id);
+        manifest_file(&folder, r#"{"header": {"name": "pack.name"}}"#);
+        lang_file(&folder, lang);
+    }
+    let listed = packs(&data, PROFILE).unwrap();
+    let names: Vec<_> = listed.iter().map(|p| (p.id(), p.name())).collect();
+    assert_eq!(
+        names,
+        [
+            ("early", "Early"),
+            ("late", "pack.name"),
+            ("split", "pack.name"),
+        ]
+    );
+}
+
+#[test]
+fn a_pack_has_an_icon_when_pack_icon_png_is_a_regular_file() {
+    let data = data_with_profiles("packs-icon");
+    fs::write(
+        pack_folder(&data, PackKind::ResourcePack, "file").join(PACK_ICON_FILE),
+        b"",
+    )
+    .unwrap();
+    pack_folder(&data, PackKind::ResourcePack, "none");
+    fs::create_dir(pack_folder(&data, PackKind::ResourcePack, "folder").join(PACK_ICON_FILE))
+        .unwrap();
+    let target = data.join("icon.png");
+    fs::write(&target, b"png").unwrap();
+    symlink(
+        &target,
+        pack_folder(&data, PackKind::ResourcePack, "link").join(PACK_ICON_FILE),
+    )
+    .unwrap();
+    let listed = packs(&data, PROFILE).unwrap();
+    let icons: Vec<_> = listed.iter().map(|p| (p.id(), p.has_icon())).collect();
+    assert_eq!(
+        icons,
+        [
+            ("file", true),
+            ("folder", false),
+            ("link", false),
+            ("none", false)
+        ]
+    );
+}
+
+#[test]
+fn hidden_entries_control_characters_files_and_links_are_not_packs() {
+    let data = data_with_profiles("packs-skipped");
+    for kind in [PackKind::ResourcePack, PackKind::BehaviorPack] {
+        let real = pack_folder(&data, kind, "real");
+        pack_folder(&data, kind, ".hidden");
+        pack_folder(&data, kind, "tab\there");
+        fs::write(packs_dir(&data, kind).join("pack.mcpack"), b"zip").unwrap();
+        symlink(&real, packs_dir(&data, kind).join("linked")).unwrap();
+    }
+    assert_eq!(pack_ids(&packs(&data, PROFILE).unwrap()), ["real", "real"]);
+}
+
+#[test]
+fn a_linked_pack_kind_folder_is_an_error() {
+    for kind in [PackKind::ResourcePack, PackKind::BehaviorPack] {
+        let data = data_with_profiles(&format!("packs-linked-{}", kind.folder()));
+        let real = data.join("real");
+        fs::create_dir_all(real.join("p1")).unwrap();
+        let link = packs_dir(&data, kind);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&real, &link).unwrap();
+        let error = packs(&data, PROFILE).unwrap_err();
+        assert!(
+            matches!(error, ContentError::LinkedFolder { folder } if folder == kind.folder()),
+            "{error:?}"
+        );
+        assert!(!error.to_string().contains(&*data.to_string_lossy()));
+        assert!(error.to_string().contains("symbolic link"), "{error}");
+    }
+}
+
+#[test]
+fn a_linked_game_data_folder_is_an_error_for_packs_too() {
+    let data = data_with_profiles("packs-linked-mojang");
+    let real = data.join("real");
+    fs::create_dir_all(real.join("resource_packs/p1")).unwrap();
+    let link = paths::profile_data_dir(&data, PROFILE).join("games/com.mojang");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    symlink(&real, &link).unwrap();
+    let error = packs(&data, PROFILE).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            ContentError::LinkedFolder {
+                folder: "com.mojang"
+            }
+        ),
+        "{error:?}"
+    );
+}

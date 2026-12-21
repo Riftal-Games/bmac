@@ -9,7 +9,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
-use launcher_core::content::{self, World};
+use launcher_core::content::{self, Pack, World};
 use launcher_core::endpoints::{Endpoints, Google};
 use launcher_core::gamebundle;
 use launcher_core::google::auth::Client;
@@ -140,6 +140,17 @@ enum ContentCommand {
         #[arg(long)]
         json: bool,
     },
+    /// List a profile's resource packs and behaviour packs by name, one per line: kind ("resource_pack" or
+    /// "behavior_pack"), id (the pack's folder name), name and version (or "-"), tab-separated. A profile that has
+    /// not run the game yet lists nothing.
+    Packs {
+        /// The profile's id, as "bmac profiles list" prints it.
+        profile: String,
+        /// Print a JSON array of {"kind", "id", "name", "uuid", "version", "has_icon"} objects instead of lines;
+        /// uuid and version are null when the pack's manifest does not give them.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -251,6 +262,7 @@ fn main() -> ExitCode {
         Command::Content(ContentCommand::Worlds { profile, json }) => {
             content_worlds(&profile, json)
         }
+        Command::Content(ContentCommand::Packs { profile, json }) => content_packs(&profile, json),
         Command::GameBundle { client } => game_bundle(&client),
         Command::Launch {
             profile,
@@ -770,6 +782,35 @@ fn world_line(world: &World) -> String {
         world
             .last_played()
             .map_or_else(|| "-".to_owned(), content::utc_minute)
+    )
+}
+
+fn content_packs(profile: &str, json: bool) -> ExitCode {
+    let text = || -> CliResult<String> {
+        let packs = content::packs(&paths::data_dir()?, profile)?;
+        Ok(if json {
+            serde_json::to_string(&packs)? + "\n"
+        } else {
+            packs.iter().map(pack_line).collect()
+        })
+    };
+    match text() {
+        Ok(text) => write_stdout(&text),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Names and versions hold no tab or line break, as control characters are removed, so the columns stay apart.
+fn pack_line(pack: &Pack) -> String {
+    format!(
+        "{}\t{}\t{}\t{}\n",
+        pack.kind().as_str(),
+        pack.id(),
+        pack.name(),
+        pack.version().unwrap_or("-")
     )
 }
 
