@@ -3,7 +3,7 @@ id: T-104
 title: List a profile's installed packs with bmac content packs
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-101]
 e2e: false
 paths:
