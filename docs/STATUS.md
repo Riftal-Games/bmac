@@ -35,6 +35,7 @@ Waiting on Nasir (S-1):
 | T-074 | One launch sequence shared by the CLI and the app | backend | done |
 | T-075 | Stop the claim-release tests flaking | backend | done |
 | T-076 | Check the game again once a chosen version is saved | ui | done |
+| T-100 | Save real world previews instead of solid magenta | core | todo |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | done |
