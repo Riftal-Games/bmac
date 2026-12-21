@@ -3,7 +3,7 @@ id: T-044
 title: Create a profile from the New profile sheet
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-042]
 e2e: false
 paths:
