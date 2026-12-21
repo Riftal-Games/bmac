@@ -20,6 +20,9 @@ pub const VERSIONS_DIR: &str = "versions";
 /// The folder under the data folder that holds one folder of game logs per profile.
 pub const LOGS_DIR: &str = "logs";
 
+/// The folder under the data folder that holds one game data folder per profile, its worlds and packs inside.
+pub const PROFILE_DATA_DIR: &str = "profile-data";
+
 const ALLOW_OVERRIDE: bool = cfg!(debug_assertions);
 
 /// `$BMAC_DATA_DIR` when set in a debug build, else `~/Library/Application Support/bmac`.
@@ -64,6 +67,11 @@ pub fn versions_dir(data_dir: &Path) -> PathBuf {
 /// `<data dir>/logs`.
 pub fn logs_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(LOGS_DIR)
+}
+
+/// `<data dir>/profile-data/<profile id>`: the game's data folder for one profile, passed to the client as `-dd`.
+pub fn profile_data_dir(data_dir: &Path, profile_id: &str) -> PathBuf {
+    data_dir.join(PROFILE_DATA_DIR).join(profile_id)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +138,14 @@ mod tests {
                 Ok(PathBuf::from(DEFAULT))
             );
         }
+    }
+
+    #[test]
+    fn profile_data_dir_is_one_folder_per_profile_under_profile_data() {
+        assert_eq!(
+            profile_data_dir(Path::new("/data"), "p2"),
+            PathBuf::from("/data/profile-data/p2")
+        );
     }
 
     #[test]

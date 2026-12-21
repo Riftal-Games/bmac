@@ -122,7 +122,6 @@ pub const SOCKET_PATH_MAX: usize = 103;
 
 /// Folders under the data folder.
 const RUN_DIR: &str = "game-run";
-const PROFILE_DATA_DIR: &str = "profile-data";
 const GAME_CACHE_DIR: &str = "game-cache";
 const XDG_DATA: &str = "game-xdg/data";
 const XDG_CACHE: &str = "game-xdg/cache";
@@ -528,7 +527,7 @@ fn launch_for(
     let launch_files = data_dir.join(LAUNCH_FILES_DIR);
     let xdg_data = data_dir.join(XDG_DATA);
     let run_folder = data_dir.join(RUN_DIR).join(version);
-    let profile_data = data_dir.join(PROFILE_DATA_DIR).join(profile.id());
+    let profile_data = paths::profile_data_dir(data_dir, profile.id());
     let game_cache = data_dir.join(GAME_CACHE_DIR).join(profile.id());
     let xdg_cache = data_dir.join(XDG_CACHE);
     let mods = launch_files.join("mods");

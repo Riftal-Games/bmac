@@ -9,6 +9,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
+use launcher_core::content::{self, World};
 use launcher_core::endpoints::{Endpoints, Google};
 use launcher_core::gamebundle;
 use launcher_core::google::auth::Client;
@@ -50,6 +51,9 @@ enum Command {
     /// (or "-" for none), tab-separated.
     #[command(subcommand)]
     Profiles(ProfilesCommand),
+    /// What a profile's game data holds.
+    #[command(subcommand)]
+    Content(ContentCommand),
     /// Build or refresh the helper app the game runs from, named bmac with bmac's icon, in bmac's data folder, and
     /// print the path of the executable to start. Start that path directly, not through `open`, so DYLD_* and
     /// XDG_* reach the client.
@@ -121,6 +125,21 @@ enum ProfilesCommand {
     SetVersion { id: String, version: String },
     /// Delete a profile. The last profile is never deleted.
     Delete { id: String },
+}
+
+#[derive(Subcommand)]
+enum ContentCommand {
+    /// List a profile's worlds, newest played first, one per line: id, name and last played as
+    /// "YYYY-MM-DD HH:MM" in UTC (or "-" for never), tab-separated. Last played is when the world was last saved.
+    /// A profile that has not run the game yet lists nothing.
+    Worlds {
+        /// The profile's id, as "bmac profiles list" prints it.
+        profile: String,
+        /// Print a JSON array of {"id", "name", "last_played", "has_icon"} objects instead of lines; last_played
+        /// is in Unix seconds, or null for never.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -229,6 +248,9 @@ fn main() -> ExitCode {
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
         Command::Google(command) => google(command),
         Command::Profiles(command) => profiles(command),
+        Command::Content(ContentCommand::Worlds { profile, json }) => {
+            content_worlds(&profile, json)
+        }
         Command::GameBundle { client } => game_bundle(&client),
         Command::Launch {
             profile,
@@ -718,6 +740,36 @@ fn profile_line(profile: &Profile) -> String {
         profile.id(),
         profile.name(),
         profile.version().unwrap_or("-")
+    )
+}
+
+fn content_worlds(profile: &str, json: bool) -> ExitCode {
+    let text = || -> CliResult<String> {
+        let worlds = content::worlds(&paths::data_dir()?, profile)?;
+        Ok(if json {
+            serde_json::to_string(&worlds)? + "\n"
+        } else {
+            worlds.iter().map(world_line).collect()
+        })
+    };
+    match text() {
+        Ok(text) => write_stdout(&text),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Names hold no tab or line break, as control characters are removed, so the columns stay apart.
+fn world_line(world: &World) -> String {
+    format!(
+        "{}\t{}\t{}\n",
+        world.id(),
+        world.name(),
+        world
+            .last_played()
+            .map_or_else(|| "-".to_owned(), content::utc_minute)
     )
 }
 
