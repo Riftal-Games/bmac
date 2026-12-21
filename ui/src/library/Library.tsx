@@ -1,5 +1,5 @@
 import { LayoutGroup, motion } from "motion/react";
-import { useRef, useState, type ReactNode, type Ref } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { gameView, playingProfile } from "../game/gameView";
 import { useGameSession } from "../game/useGameSession";
 import { AccountCorner } from "../google/AccountCorner";
@@ -16,8 +16,9 @@ import { PlusIcon, SettingsIcon } from "./icons";
 import { ease, focusRing } from "./motion";
 import { NewProfileDialog } from "./NewProfile";
 import { ProfileList, type ProfilesView } from "./ProfileList";
-import { ProfilePane, type ActionControl, type VersionControl } from "./ProfilePane";
-import { versionFailure } from "./profileText";
+import { DeleteProfileDialog, RenameProfileDialog } from "./ProfileOptions";
+import { ProfilePane, type ActionControl, type OptionsControl, type VersionControl } from "./ProfilePane";
+import { deleteFailure, KEEP_ONE_PROFILE, STOP_GAME_FIRST, versionFailure } from "./profileText";
 import { SettingsPane } from "./SettingsPane";
 import { useChooseVersion } from "./useChooseVersion";
 import { useInstalledVersions } from "./useInstalledVersions";
@@ -27,8 +28,23 @@ import { versionChoices } from "./versionChoices";
 
 type Place = "profile" | "settings";
 
-function withCreated(list: Profile[], made: Profile | null): Profile[] {
-  return made === null || list.some(({ id }) => id === made.id) ? list : [...list, made];
+type Change = { kind: "created" | "renamed"; profile: Profile } | { kind: "deleted"; id: string };
+// A change made here, drawn over the list it was made on until the list read after it lands, which holds it.
+type Edit = { base: Profile[] | null } & Change;
+
+function withEdits(list: Profile[], edits: Edit[]): Profile[] {
+  return edits.reduce((drawn, edit) => {
+    switch (edit.kind) {
+      case "created":
+        return drawn.some(({ id }) => id === edit.profile.id) ? drawn : [...drawn, edit.profile];
+      case "renamed":
+        return drawn.map((profile) =>
+          profile.id === edit.profile.id ? { ...profile, name: edit.profile.name } : profile,
+        );
+      case "deleted":
+        return drawn.filter(({ id }) => id !== edit.id);
+    }
+  }, list);
 }
 
 function PlaceButton({
@@ -121,9 +137,25 @@ export function Library() {
   const newProfileButton = useRef<HTMLButtonElement>(null);
   // Whether the sheet last closed on a new profile, which then takes focus rather than the New profile button.
   const justCreated = useRef(false);
-  // A new profile shows on the list it was created over until the list read after it lands, which holds it.
-  const [created, setCreated] = useState<{ base: Profile[] | null; profile: Profile } | null>(null);
+  const [edits, setEdits] = useState<Edit[]>([]);
   const listed = profiles.state.status === "ready" ? profiles.state.value : null;
+  // A call's answer can land after a list read that started during it, so a change is drawn over the list on screen
+  // when it lands, not the one it was asked from.
+  const latestListed = useRef(listed);
+  useLayoutEffect(() => {
+    latestListed.current = listed;
+  }, [listed]);
+  const edit = (change: Change) => {
+    const base = latestListed.current;
+    setEdits((current) => [...current.filter((held) => held.base === base), { base, ...change }]);
+    profiles.refetch();
+  };
+  const [renaming, setRenaming] = useState<Profile | null>(null);
+  const [deleting, setDeleting] = useState<Profile | null>(null);
+  const [deleteFailed, setDeleteFailed] = useState<{ id: string; line: string } | null>(null);
+  const optionsButton = useRef<HTMLButtonElement>(null);
+  // Whether a sheet last closed on a profile that left the list, so focus goes to the profile selected in its place.
+  const justRemoved = useRef(false);
 
   // The list waits for the installed versions too, so "Not downloaded" never appears a moment after the list.
   // A failed installed list only drops that word.
@@ -134,7 +166,7 @@ export function Library() {
         ? { status: "loading" }
         : {
             status: "ready",
-            profiles: withCreated(chooser.profiles ?? [], created !== null && created.base === listed ? created.profile : null),
+            profiles: withEdits(chooser.profiles ?? [], edits.filter(({ base }) => base === listed)),
             installed: installed.state.status === "ready" ? installed.state.value : null,
             downloading: download.state.status === "running" ? download.state.name : null,
           };
@@ -209,8 +241,7 @@ export function Library() {
   };
 
   const onCreated = (made: Profile, toDownload: string | null) => {
-    setCreated({ base: listed, profile: made });
-    profiles.refetch();
+    edit({ kind: "created", profile: made });
     setProfileId(made.id);
     setPlace("profile");
     justCreated.current = true;
@@ -223,6 +254,46 @@ export function Library() {
     if (justCreated.current) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
     else newProfileButton.current?.focus();
     justCreated.current = false;
+  };
+
+  const options: OptionsControl = {
+    deleteOff:
+      view.status !== "ready" || view.profiles.length <= 1
+        ? KEEP_ONE_PROFILE
+        : profile !== null && game.session.status !== "idle" && game.session.profileId === profile.id
+          ? STOP_GAME_FIRST
+          : null,
+    onRename: () => {
+      setDeleteFailed(null);
+      setRenaming(profile);
+    },
+    onDelete: () => {
+      setDeleteFailed(null);
+      setDeleting(profile);
+    },
+    failure: profile !== null && deleteFailed?.id === profile.id ? deleteFailed.line : null,
+    triggerRef: optionsButton,
+  };
+
+  const onRenamed = (renamed: Profile) => {
+    edit({ kind: "renamed", profile: renamed });
+    setRenaming(null);
+  };
+
+  // A deleted profile, or one found gone, leaves the list; null selects the first profile left.
+  const removed = (id: string) => {
+    edit({ kind: "deleted", id });
+    setProfileId(null);
+    setPlace("profile");
+    justRemoved.current = true;
+    setRenaming(null);
+    setDeleting(null);
+  };
+
+  const afterOptions = () => {
+    if (justRemoved.current) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+    else optionsButton.current?.focus();
+    justRemoved.current = false;
   };
 
   // The dialog opens by itself, so it may close over another place. Focus then stays on what is showing.
@@ -275,7 +346,14 @@ export function Library() {
       <main ref={main} className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
         {place === "profile" && (
           <Pane>
-            <ProfilePane view={view} profile={profile} version={version} control={control} reviewRef={headerReview} />
+            <ProfilePane
+              view={view}
+              profile={profile}
+              version={version}
+              control={control}
+              options={options}
+              reviewRef={headerReview}
+            />
           </Pane>
         )}
         {place === "settings" && (
@@ -305,6 +383,23 @@ export function Library() {
         }}
         onCreated={onCreated}
         onClosed={afterNewProfile}
+      />
+      <RenameProfileDialog
+        profile={renaming}
+        onCancel={() => setRenaming(null)}
+        onRenamed={onRenamed}
+        onGone={removed}
+        onClosed={afterOptions}
+      />
+      <DeleteProfileDialog
+        profile={deleting}
+        onCancel={() => setDeleting(null)}
+        onDeleted={removed}
+        onFailed={(id, kind) => {
+          setDeleteFailed({ id, line: deleteFailure(kind) });
+          setDeleting(null);
+        }}
+        onClosed={afterOptions}
       />
     </div>
   );

@@ -116,7 +116,10 @@ describe("Library", () => {
     expect(await within(main).findByRole("heading", { level: 1, name: "Survival" })).toBeVisible();
     expect(picker()).toHaveAccessibleName("Version 1.21.72.01");
     expect(within(main).queryByText("Not downloaded")).toBeNull();
-    expect(within(main).getAllByRole("button").map((button) => button.textContent)).toEqual(["Sign in to play"]);
+    const named = within(main)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    expect(named).toEqual(["Profile options", "Sign in to play"]);
 
     await userEvent.click(place("Creative builds"));
 

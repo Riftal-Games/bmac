@@ -8,6 +8,7 @@ import { GameLogDetails } from "./GameLogDetails";
 import { MainActionButton } from "./MainAction";
 import { SIGN_IN_LINE, type MainAction, type Reason } from "./headerAction";
 import { ease, focusRing } from "./motion";
+import { ProfileOptions } from "./ProfileOptions";
 import { VERSIONS_FAILED } from "./profileText";
 import type { ProfilesView } from "./ProfileList";
 import type { VersionChoices } from "./versionChoices";
@@ -45,6 +46,16 @@ export type VersionControl = {
   onChoose: (version: string) => void;
   saving: boolean;
   failure: string | null;
+};
+
+/** What the header's options menu needs, and the line saying why deleting this profile failed, if it did. */
+export type OptionsControl = {
+  /** Why Delete is off, or null when it is on. */
+  deleteOff: string | null;
+  onRename: () => void;
+  onDelete: () => void;
+  failure: string | null;
+  triggerRef?: Ref<HTMLButtonElement>;
 };
 
 /** What the header's main action needs: what it is, and the steps it and its reason take. */
@@ -164,11 +175,13 @@ function Header({
   profile,
   version,
   control,
+  options,
   reviewRef,
 }: {
   profile: Profile;
   version: VersionControl;
   control: ActionControl;
+  options: OptionsControl;
   reviewRef?: Ref<HTMLButtonElement>;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -205,9 +218,17 @@ function Header({
       className="flex flex-col gap-2"
     >
       <header className="flex h-14 min-w-0 items-center gap-4">
-        <h1 title={profile.name} className="min-w-0 truncate text-title font-bold tracking-tight">
-          {profile.name}
-        </h1>
+        <div className="flex min-w-0 items-center gap-1">
+          <h1 title={profile.name} className="min-w-0 truncate text-title font-bold tracking-tight">
+            {profile.name}
+          </h1>
+          <ProfileOptions
+            deleteOff={options.deleteOff}
+            onRename={options.onRename}
+            onDelete={options.onDelete}
+            triggerRef={options.triggerRef}
+          />
+        </div>
         <span className="flex-1" />
         {!running && reason?.beside && (
           <motion.span
@@ -279,6 +300,7 @@ function Header({
           }
         />
       )}
+      {options.failure && <Line key={options.failure}>{options.failure}</Line>}
       {version.failure && <Line>{version.failure}</Line>}
       {version.listFailed && (
         <Line
@@ -304,18 +326,23 @@ function Header({
   );
 }
 
-/** The selected profile's header: its name, a picker that sets its game version, and the main action. */
+/**
+ * The selected profile's header: its name with its options menu, a picker that sets its game version, and the main
+ * action.
+ */
 export function ProfilePane({
   view,
   profile,
   version,
   control,
+  options,
   reviewRef,
 }: {
   view: ProfilesView;
   profile: Profile | null;
   version: VersionControl;
   control: ActionControl;
+  options: OptionsControl;
   reviewRef?: Ref<HTMLButtonElement>;
 }) {
   const ready = view.status === "ready" && profile !== null;
@@ -331,7 +358,14 @@ export function ProfilePane({
         {view.status === "error" && <Outline pulse={false} />}
         {view.status === "ready" &&
           (profile ? (
-            <Header key={profile.id} profile={profile} version={version} control={control} reviewRef={reviewRef} />
+            <Header
+              key={profile.id}
+              profile={profile}
+              version={version}
+              control={control}
+              options={options}
+              reviewRef={reviewRef}
+            />
           ) : (
             <Outline pulse={false} />
           ))}

@@ -55,6 +55,37 @@ export function createFailure(kind: ProfileErrorKind): string {
       return "Couldn't create the profile. Try again.";
   }
 }
+
+export const PROFILE_OPTIONS = "Profile options";
+export const RENAME = "Rename";
+export const DELETE = "Delete";
+/** Why Delete is off in the options menu: the backend's `last_profile` rule, checked before the player meets it. */
+export const KEEP_ONE_PROFILE = "Keep at least one profile";
+/** Why Delete is off for the profile whose game is starting, running or stopping, which only that profile can stop. */
+export const STOP_GAME_FIRST = "Stop the game first";
+
+/** The delete confirmation's whole question. */
+export function deleteQuestion(name: string): string {
+  return `Delete ${name}?`;
+}
+
+/** The Rename sheet's one line when renaming fails. A profile already gone closes the sheet instead. */
+export function renameFailure(kind: ProfileErrorKind): string {
+  switch (kind) {
+    case "bad_profile_name":
+      return "Choose another name.";
+    case "disk":
+      return "Couldn't rename the profile. Check your Mac's free space, then try again.";
+    default:
+      return "Couldn't rename the profile. Try again.";
+  }
+}
+
+/** The profile header's one line when deleting fails. A profile already gone counts as deleted, so has no line. */
+export function deleteFailure(kind: ProfileErrorKind): string {
+  return kind === "last_profile" ? `${KEEP_ONE_PROFILE}.` : "Couldn't delete the profile. Try again.";
+}
+
 export const VERSIONS_FAILED = "Couldn't load versions";
 
 /** The one line shown when saving a profile's version fails, saying what to do. */

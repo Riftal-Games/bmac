@@ -3,11 +3,14 @@ import type { GameOutcome } from "../ipc/game";
 import type { DownloadErrorKind } from "../ipc/versions";
 import {
   createFailure,
+  deleteFailure,
+  deleteQuestion,
   downloadFailureLines,
   gameEndLines,
   launchFailure,
   nameProblem,
   playOffReason,
+  renameFailure,
   versionLine,
 } from "./profileText";
 
@@ -143,5 +146,21 @@ describe("createFailure", () => {
     expect(createFailure("bad_profile_name")).toBe("Choose another name.");
     expect(createFailure("disk")).toBe("Couldn't create the profile. Check your Mac's free space, then try again.");
     expect(createFailure("unknown")).toBe("Couldn't create the profile. Try again.");
+  });
+});
+
+describe("rename and delete lines", () => {
+  it("asks only the delete question, with the name as given", () => {
+    expect(deleteQuestion("Survival")).toBe("Delete Survival?");
+  });
+
+  it("asks for another name when the backend refuses one, and offers a retry otherwise", () => {
+    expect(renameFailure("bad_profile_name")).toBe("Choose another name.");
+    expect(renameFailure("unknown")).toBe("Couldn't rename the profile. Try again.");
+  });
+
+  it("names the one-profile rule when the backend meets it, and offers a retry otherwise", () => {
+    expect(deleteFailure("last_profile")).toBe("Keep at least one profile.");
+    expect(deleteFailure("disk")).toBe("Couldn't delete the profile. Try again.");
   });
 });
