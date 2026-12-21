@@ -8,7 +8,7 @@ Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
 - bmac-core: decided 2026-12-17, the agent runs the fork (upstream mcpelauncher-manifest `ng` plus small patches).
 - Screen Recording permission for the agent shell, or one screenshot of the running game taken by hand.
-- Decided 2026-12-19 (Nasir): leave the personal email in the launcher repo's history (100 commits from 2026-12-18); the repo now commits with the noreply address.
+- Decided 2026-12-19 (Nasir): leave the personal email in the launcher repo's history (100 commits from 2026-12-18); commits use the global identity (the signing key's email), so GitHub shows them as verified (Nasir, 2026-12-21).
 - Decided 2026-12-19 (Nasir): don't work on distribution (M6: signing, notarizing, DMG, auto-update) for now.
 - Decided 2026-12-17: build in-app Google Play download now (milestone M3a, ahead of M1). Nasir accepts the account and terms risk described in ADR-002. Google's terms prompt is shown to the user, never accepted silently.
 
