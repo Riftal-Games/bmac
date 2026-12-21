@@ -12,7 +12,7 @@ function TermsText({ paragraphs }: { paragraphs: string[][] | null }) {
   if (paragraphs === null) {
     return (
       <div aria-hidden className="flex flex-col gap-2.5">
-        <span className="text-xs text-text-faint">Fetching the new terms from Google…</span>
+        <span className="text-xs text-text-faint">Loading Google's terms…</span>
         {[0, 1, 2, 3].map((line) => (
           <span
             key={line}
@@ -29,7 +29,7 @@ function TermsText({ paragraphs }: { paragraphs: string[][] | null }) {
         <span aria-hidden className="font-bold">
           !
         </span>
-        bmac couldn't show Google's terms, so they can't be accepted here.
+        Couldn't show Google's terms, so they can't be accepted.
       </p>
     );
   }
@@ -118,7 +118,7 @@ export function PlayTermsDialog({ terms, onClosed }: { terms: Terms; onClosed: (
                   Accept Google Play's terms
                 </Dialog.Title>
                 <Dialog.Description className="text-sm text-text-muted">
-                  Google asks you to accept the Google Play Terms of Service before you can download.
+                  Read them, then accept to download.
                 </Dialog.Description>
               </div>
               <Dialog.Close
@@ -131,7 +131,7 @@ export function PlayTermsDialog({ terms, onClosed }: { terms: Terms; onClosed: (
 
             {changed && (
               <Notice tone="warning" title="Google changed its terms">
-                These are the new terms. Read them, then accept again if you agree.
+                Read the new terms, then accept again.
               </Notice>
             )}
 

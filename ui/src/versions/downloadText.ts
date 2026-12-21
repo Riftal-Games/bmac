@@ -1,78 +1,41 @@
 import type { DownloadErrorKind } from "../ipc/versions";
 import type { DownloadState, FileProgress } from "./useDownload";
 
-const tryAgain = "Something unexpected went wrong. Retry the download.";
-const reviewTerms = "Review and accept Google Play's terms, then download again.";
+const retry = "Retry the download.";
+const acceptTerms = "Accept Google Play's terms, then retry.";
 
+/**
+ * A failed download's title and the one thing to do about it. Network, refused, check and unusable failures, and the
+ * unexpected ones, can come from Google Play or from a launch-file host, and the failed event doesn't say which, so
+ * their texts name neither.
+ */
 export const downloadFailures: Record<DownloadErrorKind, { title: string; body: string }> = {
-  no_space: {
-    title: "Not enough disk space",
-    body: "Free up some space on this Mac, then retry.",
-  },
-  network: {
-    title: "Couldn't reach Google Play",
-    body: "Check your internet connection, then retry. The download picks up where it stopped.",
-  },
-  timed_out: { title: "Google Play took too long", body: "Check your internet connection, then retry." },
-  check_failed: {
-    title: "A downloaded file didn't check out",
-    body: "A file wasn't the one Google Play described, so bmac didn't use it. Retry to download it again.",
-  },
-  terms_not_accepted: {
-    title: "Google Play's terms aren't accepted",
-    body: reviewTerms,
-  },
-  terms_changed: { title: "Google changed its terms", body: reviewTerms },
-  not_signed_in: {
-    title: "Not signed in to Google Play",
-    body: "bmac has no usable account token. Sign out, sign in with Google again, then retry.",
-  },
-  not_checked_in: {
-    title: "Google Play isn't set up yet",
-    body: "Wait until Google Play is set up, then retry.",
-  },
+  no_space: { title: "Not enough disk space", body: "Free up space on this Mac, then retry." },
+  network: { title: "Connection problem", body: "Check your internet connection, then retry." },
+  timed_out: { title: "The download took too long", body: "Check your internet connection, then retry." },
+  check_failed: { title: "A file didn't download correctly", body: retry },
+  terms_not_accepted: { title: "Google Play's terms aren't accepted", body: acceptTerms },
+  terms_changed: { title: "Google changed its terms", body: acceptTerms },
+  not_signed_in: { title: "Not signed in to Google Play", body: "Sign out, sign in again, then retry." },
+  not_checked_in: { title: "Google Play isn't set up yet", body: "Wait until Google Play is set up, then retry." },
   not_offered: {
     title: "Google Play doesn't offer this version",
-    body: "This account may not own Minecraft, or Google Play no longer offers this version to it.",
+    body: "Sign in with the Google account that owns the game.",
   },
-  refused: {
-    title: "Google Play refused the download",
-    body: "Try again later, or sign out and sign in again.",
-  },
-  store: {
-    title: "Couldn't use the Keychain",
-    body: "bmac couldn't read the account token from the macOS Keychain. If a Keychain prompt appeared, allow it, then retry.",
-  },
-  unknown_version: {
-    title: "This version isn't in the list any more",
-    body: "Refresh the version list and pick another version.",
-  },
-  bad_name: { title: "bmac can't use this version name", body: "Pick another version from the list." },
-  already_installed: {
-    title: "This version is already downloaded",
-    body: "It's already in bmac's versions folder, so nothing was downloaded.",
-  },
-  busy: {
-    title: "Another download is running",
-    body: "bmac downloads one version at a time. Wait for the other download to finish, then retry.",
-  },
-  disk: {
-    title: "Couldn't check the disk",
-    body: "bmac couldn't read this Mac's free space or a file it had just downloaded. Retry in a moment.",
-  },
-  folder_unwritable: {
-    title: "Couldn't save the files",
-    body: "bmac couldn't write to its folder in Application Support. Restart your Mac, then retry.",
-  },
-  unusable: {
-    title: "Google Play sent something bmac can't use",
-    body: "Retry in a moment. If it keeps happening, this version may not download yet.",
-  },
-  internal: { title: "The download stopped unexpectedly", body: tryAgain },
-  forbidden: { title: "This window can't download", body: "Downloads start from bmac's main window only." },
-  cancelled: { title: "The download stopped", body: tryAgain },
-  window: { title: "The download didn't finish", body: tryAgain },
-  unknown: { title: "The download didn't finish", body: tryAgain },
+  refused: { title: "The download was refused", body: "Retry later." },
+  store: { title: "Couldn't use the Keychain", body: "If a Keychain prompt appears, allow it, then retry." },
+  unknown_version: { title: "This version isn't in the list any more", body: "Choose another version." },
+  bad_name: { title: "This version name can't be used", body: "Choose another version." },
+  already_installed: { title: "This version is already downloaded", body: "Press Play to start it." },
+  busy: { title: "Another download is running", body: "Wait for it to finish, then retry." },
+  disk: { title: "Couldn't check the disk", body: "Retry in a moment." },
+  folder_unwritable: { title: "Couldn't save the files", body: "Restart your Mac, then retry." },
+  unusable: { title: "The download can't be used", body: "Retry in a moment." },
+  internal: { title: "The download stopped unexpectedly", body: retry },
+  forbidden: { title: "This window can't download", body: "Download from the main window." },
+  cancelled: { title: "The download stopped", body: retry },
+  window: { title: "The download didn't finish", body: retry },
+  unknown: { title: "The download didn't finish", body: retry },
 };
 
 /** What the frame's live region says: a start, an end or a cancel, never a progress tick. */
@@ -99,14 +62,17 @@ export const OTHER_FILES = "Other files";
 // The source ids launcher-core's progress events give a recipe version's launch files.
 const launchFiles: ReadonlySet<string> = new Set(["playfab", "graphics", "mod", "libmaesdk"]);
 
+// The native split holds the game's own code, so it counts as the game.
 const apkLabels: Readonly<Record<string, string>> = {
   "base.apk": "Game",
+  "split_config.arm64_v8a.apk": "Game",
   "split_install_pack.apk": "Asset pack",
 };
 
 /**
- * The short name the download card gives the file a progress event names: the game and its asset pack by what they
- * are, every launch file by one label, any other APK without `.apk`, and a source the card doesn't know as it is.
+ * The short name the download card gives the file a progress event names: the game, its native split and its asset
+ * pack by what they are, every launch file by one label, any other APK without `.apk`, and a source the card doesn't
+ * know as it is.
  */
 export function fileLabel(file: string): string {
   if (launchFiles.has(file)) return OTHER_FILES;

@@ -146,7 +146,11 @@ describe("Downloading a profile's version from its header", () => {
     expect(within(card()).getByText("Game")).toBeInTheDocument();
 
     send({ event: "progress", file: "split_config.arm64_v8a.apk", done: 0, total: 100 });
-    expect(within(card()).getByText("split_config.arm64_v8a")).toBeInTheDocument();
+    expect(within(card()).getByText("Game")).toBeInTheDocument();
+    expect(card()).not.toHaveTextContent("split_config");
+
+    send({ event: "progress", file: "split_install_pack.apk", done: 0, total: 100 });
+    expect(within(card()).getByText("Asset pack")).toBeInTheDocument();
     expect(within(card()).queryByText("Game")).toBeNull();
   });
 
@@ -354,8 +358,10 @@ describe("Downloading a profile's version from its header", () => {
 
   const failures: [string, string][] = [
     ["no_space", "Not enough disk space"],
-    ["network", "Couldn't reach Google Play"],
-    ["check_failed", "A downloaded file didn't check out"],
+    ["network", "Connection problem"],
+    ["timed_out", "The download took too long"],
+    ["refused", "The download was refused"],
+    ["check_failed", "A file didn't download correctly"],
     ["not_signed_in", "Not signed in to Google Play"],
     ["unknown_version", "This version isn't in the list any more"],
     ["not_offered", "Google Play doesn't offer this version"],

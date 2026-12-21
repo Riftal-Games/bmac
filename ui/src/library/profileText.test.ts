@@ -92,7 +92,7 @@ const expected: Record<DownloadErrorKind, string> = {
   not_signed_in: "Sign in again to download.",
   store: "Sign in again to download.",
   not_offered: "Use the Google account that owns the game.",
-  refused: "Google Play refused the download. Try again later.",
+  refused: "Couldn't download. Try again later.",
   busy: "Wait for the other download to finish.",
   terms_not_accepted: "Accept Google Play's terms to download.",
   terms_changed: "Accept Google Play's terms to download.",
@@ -123,6 +123,14 @@ describe("downloadFailureLines", () => {
     const full = Object.entries(downloadFailureLines).filter(([, line]) => /space|full/i.test(line));
     expect(full.map(([kind]) => kind)).toEqual(["no_space"]);
   });
+
+  // The failed event doesn't say whether Google Play or a launch-file host failed, so these name neither.
+  it.each(["network", "refused", "check_failed", "unusable", "internal", "unknown"] as const)(
+    "names no source for %s, which a launch-file host can cause too",
+    (kind) => {
+      expect(downloadFailureLines[kind]).not.toMatch(/google/i);
+    },
+  );
 
   it("never says a version can't be used", () => {
     expect(Object.values(downloadFailureLines).join(" ")).not.toMatch(/can't be used/);

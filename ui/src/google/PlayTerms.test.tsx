@@ -65,9 +65,7 @@ describe("Google Play terms screen", () => {
     renderLibrary();
 
     const dialog = await termsDialog();
-    expect(dialog).toHaveTextContent(
-      "Google asks you to accept the Google Play Terms of Service before you can download.",
-    );
+    expect(dialog).toHaveAccessibleDescription("Read them, then accept to download.");
     const text = within(dialog).getByRole("region", { name: "Terms from Google" });
     expect(within(text).getAllByRole("paragraph").map((p) => p.textContent)).toEqual([
       "Google Play Terms of Service",
@@ -267,7 +265,7 @@ describe("Google Play terms screen", () => {
     renderLibrary();
 
     const dialog = await termsDialog();
-    expect(dialog).toHaveTextContent("bmac couldn't show Google's terms, so they can't be accepted here.");
+    expect(dialog).toHaveTextContent("Couldn't show Google's terms, so they can't be accepted.");
     const accept = within(dialog).getByRole("button", { name: "Accept" });
     expect(accept).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(accept);

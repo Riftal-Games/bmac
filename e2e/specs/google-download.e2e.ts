@@ -13,6 +13,8 @@ const launchHashes = process.env.BMAC_E2E_LAUNCH_HASHES ?? "";
 
 // The card's one label for every launch file (ui/src/versions/downloadText.ts).
 const OTHER_FILES = "Other files";
+// Every label the card may show for the mock's files: base.apk and the native split are both the game.
+const CARD_LABELS = ["Game", "Asset pack", OTHER_FILES];
 const PLAYFAB = "launch-files/mods/patches/libPlayFabMultiplayer.so";
 const SUBSTITUTE_SPLIT = "GET /apk/1.26.0.2-split.apk";
 
@@ -329,7 +331,7 @@ describe("Google sign-in, terms and download against the local mock", () => {
     expect(record.bars).toBe(1);
     expect(record.actionBesideCard).toBe(false);
     expect(record.labels).toContain(OTHER_FILES);
-    for (const label of record.labels) expect(label).not.toMatch(/\.apk$/);
+    for (const label of record.labels) expect(CARD_LABELS).toContain(label);
     await expect($('main [data-testid="download-card"]')).not.toBeExisting();
     const folder = path.join(dataDir, "versions", newest);
     expect(existsSync(path.join(folder, "lib/arm64-v8a/libminecraftpe.so"))).toBe(true);

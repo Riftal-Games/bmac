@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as downloadText from "./downloadText";
-import { fileLabel, OTHER_FILES, overall, progressText } from "./downloadText";
+import { downloadFailures, fileLabel, OTHER_FILES, overall, progressText } from "./downloadText";
+import type { DownloadErrorKind } from "../ipc/versions";
 
 describe("fileLabel", () => {
   it.each(["playfab", "graphics", "mod", "libmaesdk"])("labels the launch file %s as other files", (id) => {
@@ -8,13 +9,14 @@ describe("fileLabel", () => {
     expect(OTHER_FILES).toBe("Other files");
   });
 
-  it("calls the base APK the game and the install pack the asset pack", () => {
+  it("calls the base APK and the native split the game, and the install pack the asset pack", () => {
     expect(fileLabel("base.apk")).toBe("Game");
+    expect(fileLabel("split_config.arm64_v8a.apk")).toBe("Game");
     expect(fileLabel("split_install_pack.apk")).toBe("Asset pack");
   });
 
   it("drops .apk from any other APK's name", () => {
-    expect(fileLabel("split_config.arm64_v8a.apk")).toBe("split_config.arm64_v8a");
+    expect(fileLabel("split_config.en.apk")).toBe("split_config.en");
   });
 
   it("passes an unknown source id through as it is", () => {
@@ -26,6 +28,30 @@ describe("fileLabel", () => {
     expect(fileLabel("mod.apk")).toBe("mod");
     expect(fileLabel("Base.apk")).toBe("Base");
   });
+});
+
+describe("downloadFailures", () => {
+  const all = Object.entries(downloadFailures) as [DownloadErrorKind, { title: string; body: string }][];
+
+  it.each(all)("gives %s a short title and one sentence saying what to do", (_kind, { title, body }) => {
+    expect(title.length).toBeLessThanOrEqual(40);
+    expect(title).not.toMatch(/\.$/);
+    expect(body.match(/\./g)).toHaveLength(1);
+    expect(body).toMatch(/\.$/);
+  });
+
+  it.each(all)("names no folder, account card or bmac internal for %s", (_kind, { title, body }) => {
+    expect(`${title} ${body}`).not.toMatch(/folder|application support|account card|token|bmac/i);
+  });
+
+  // The failed event doesn't say whether Google Play or a launch-file host failed, so these name neither.
+  it.each(["network", "refused", "check_failed", "unusable", "internal", "unknown"] as const)(
+    "names no source for %s, which a launch-file host can cause too",
+    (kind) => {
+      const { title, body } = downloadFailures[kind];
+      expect(`${title} ${body}`).not.toMatch(/google|sign (in|out)/i);
+    },
+  );
 });
 
 describe("overall", () => {

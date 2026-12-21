@@ -115,7 +115,7 @@ export const downloadFailureLines: Record<DownloadErrorKind, string> = {
   not_signed_in: "Sign in again to download.",
   store: "Sign in again to download.",
   not_offered: "Use the Google account that owns the game.",
-  refused: "Google Play refused the download. Try again later.",
+  refused: "Couldn't download. Try again later.",
   busy: "Wait for the other download to finish.",
   terms_not_accepted: "Accept Google Play's terms to download.",
   terms_changed: "Accept Google Play's terms to download.",
