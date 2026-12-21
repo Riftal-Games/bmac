@@ -3,7 +3,7 @@ id: T-101
 title: List a profile's worlds with bmac content worlds
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:

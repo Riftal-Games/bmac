@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-048 (profile library E2E)
-In progress: none.
+In progress: T-101.
 Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), starting with T-101. Also todo: T-100 (magenta world previews, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -187,7 +187,7 @@ per world); one manual check after T-116 that an imported pack shows in the game
 
 | id | title | area | status |
 |---|---|---|---|
-| T-101 | List a profile's worlds with bmac content worlds | backend | todo |
+| T-101 | List a profile's worlds with bmac content worlds | backend | in_progress |
 | T-102 | Expose a profile's world list as a Tauri command | backend | todo |
 | T-103 | List the selected profile's worlds in the Worlds tab | ui | todo |
 | T-104 | List a profile's installed packs with bmac content packs | backend | todo |
