@@ -35,8 +35,9 @@ mock.
   (1.26.71.1 alone), and the stand-in client makes the installed one playable. Unit tests cover both (T-044, T-040).
 
 ## Context
-- wdio starts the app again for each spec file, against one data folder and one mock (e2e/wdio.conf.ts), so state
-  from google-download.e2e.ts is still there.
+- wdio starts the app once for the whole run (tauri-service's embedded provider) and gives each spec file its own
+  WebDriver session, against one data folder and one mock (e2e/wdio.conf.ts). In-memory state carries over between
+  spec files: the sign-in, the selected profile and the last game's notice.
 - Menus and Select open on pointerdown in Radix; use the keyboard in the spec where a click does not open them.
 
 ## Log
