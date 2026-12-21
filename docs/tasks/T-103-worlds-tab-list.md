@@ -10,6 +10,8 @@ paths:
   - ui/src/ipc/content.ts
   - ui/src/ipc/content.test.ts
   - ui/src/library/**
+  - ui/src/versions/Download.test.tsx
+  - ui/src/google/PlayTerms.test.tsx
 ---
 
 ## Goal
@@ -41,3 +43,6 @@ played.
 - Follow ui/src/ipc/profiles.ts and game.ts for the wrapper shape (T-037).
 
 ## Log
+- 2026-12-21 Main: added ui/src/versions/Download.test.tsx and ui/src/google/PlayTerms.test.tsx to `paths`. Their
+  strict backend mocks reject `content_worlds`, which the Worlds panel now calls on every profile; each needs the
+  command answered with an empty list, like the library tests' mocks.
