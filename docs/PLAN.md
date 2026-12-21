@@ -19,7 +19,7 @@ docs/tasks/ and docs/STATUS.md.
 | Upstream paused macOS updates because newer game versions need OpenGL ES 3.1 | same README |
 | ANGLE's Metal backend exposes only ES 3.0. Game 1.26.10+ needs 3.1 | github.com/bedrock-mc/mcpelauncher-manifest/releases/tag/client-v0.1.3 |
 | ANGLE on Vulkan through MoltenVK gives ES 3.1 on M-series. Verified with game 1.26.60.4 on an M1 Max | github.com/minecraft-linux/mcpelauncher-client/pull/158 |
-| Upstream macOS build deps: `brew install cmake libpng openssl@1.1 qt@5`. Xbox sign-in (MSA) is a separate build | mcpelauncher.readthedocs.io/en/latest/source_build/ |
+| Upstream macOS build deps: `brew install cmake libpng openssl@1.1 qt@5`. Upstream builds Xbox sign-in (MSA) separately; bmac ships its own sign-in window (M4) | mcpelauncher.readthedocs.io/en/latest/source_build/ |
 | The user must own the game on Google Play and sign in with their own Google account | github.com/minecraft-linux/macos-builder (release notes) |
 | macOS data dir used by upstream: `~/Library/Application Support/mcpelauncher` | minecraft-linux.github.io |
 | Tauri sidecar binaries need a `-aarch64-apple-darwin` suffix under `src-tauri/binaries/` | v2.tauri.app/develop/sidecar |
@@ -183,7 +183,10 @@ the user's own Google Play account only if ADR-002 says it is sound. Progress, r
 
 ### M4. Accounts
 
-Xbox sign-in per ADR-003. Sign-in state in the UI. Tokens only in the macOS Keychain.
+Done in the game. Players sign in to Microsoft from the game's own menu; the game opens bmac's sign-in
+window (`crates/signin-window`, installed as `mcpelauncher-webview` beside the client, ADR-003 option A).
+Realms and partner servers work. The launcher shows no sign-in state of its own, and the game's XAL keeps
+its tokens in files under the client's data folder, not the Keychain.
 
 ### M5. Design and quality pass
 
