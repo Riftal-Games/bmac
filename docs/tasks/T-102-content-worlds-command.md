@@ -3,7 +3,7 @@ id: T-102
 title: Expose a profile's world list as a Tauri command
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: [T-101]
 e2e: false
 paths:
@@ -37,3 +37,10 @@ The app can read a profile's worlds through a thin `content_worlds` command.
 - ADR-008: no file paths reach the UI.
 
 ## Log
+- 2026-12-21 Builder (7fb091c): `content_worlds(profileId)` in src-tauri/src/content.rs, through `ipc::main_only`
+  and `ipc::blocking`; a camelCase copy of `World` (launcher-core keeps snake_case for the CLI's `--json`), guarded by
+  a test that the command's list equals the CLI's JSON list. `ContentError::Profiles` reuses the ProfileError mapping
+  (invalid or newer file → unusable; unopenable or linked → disk), matching T-035's meaning of unusable. 8 tests plus
+  `every_content_error_is_a_fixed_kind`; gate fast PASS.
+- Review PASS, no blockers; 2 nits (temp folders left behind as in the profiles tests; a one-line helper).
+- Merged 1bfc9dd (squash), full gate PASS: wdio 2+19+8+15 passing, 4 spec files.
