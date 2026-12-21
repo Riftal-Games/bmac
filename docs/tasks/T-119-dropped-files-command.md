@@ -1,0 +1,40 @@
+---
+id: T-119
+title: Import files dropped on the window through a Tauri command
+milestone: M5
+area: backend
+status: todo
+depends_on: [T-115]
+e2e: false
+paths:
+  - src-tauri/src/lib.rs
+  - src-tauri/src/content.rs
+  - src-tauri/src/content/**
+  - src-tauri/src/ipc/**
+  - src-tauri/build.rs
+  - src-tauri/permissions/**
+---
+
+## Goal
+The app keeps the paths of the files last dropped on the main window, and `content_import_dropped(profileId)` imports
+them, so the page never sends a path back.
+
+## Acceptance
+- [ ] A window-event handler stores the paths of each `DragDropEvent::Drop` on the main window in app state, replacing
+      any earlier drop; other windows' drops are ignored. Test through a function the handler calls.
+- [ ] `content_import_dropped(profileId) -> null | {added, failures}` (T-114's shape) takes the stored drop once: a
+      second call, or a call more than 30 s after the drop, returns null. Files whose extension is not `.mcworld`,
+      `.mcpack` or `.mcaddon` count as `not_content` failures. Tests.
+- [ ] lib.rs, build.rs, main-window.toml and `ipc/tests.rs` agree; a no-path test; `cargo test -p bmac-app` and
+      `scripts/gate.sh fast` pass.
+
+## Out of scope
+- The UI's drop highlight (T-120).
+
+## Context
+- Tauri 2 delivers drops to Rust as `WindowEvent::DragDrop` (`Enter`, `Over`, `Drop`, `Leave`) when the window's
+  `dragDropEnabled` is on, the default; tauri.conf.json leaves it on. The webview also gets the drop as an event with
+  paths; the UI wrapper (T-120) reads only its type and never sends paths back. Taking paths only from the window's own
+  event means the page cannot make bmac read a file the player did not drop.
+
+## Log

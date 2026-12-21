@@ -1,0 +1,37 @@
+---
+id: T-112
+title: Import every pack and world inside a .mcaddon
+milestone: M5
+area: backend
+status: todo
+depends_on: [T-111]
+e2e: false
+paths:
+  - crates/launcher-core/src/content/**
+  - crates/launcher-cli/tests/content.rs
+---
+
+## Goal
+`bmac content import` takes a `.mcaddon`, adding each pack and world inside it as T-110 and T-111 do, all of them or
+none.
+
+## Acceptance
+- [ ] Inside a `.mcaddon`, each top-level `.mcpack` or `.mcworld` entry and each top-level folder holding a
+      `manifest.json` is one item; a `manifest.json` at the root makes the whole file one pack. Nested archives are
+      read one level deep only. Tests.
+- [ ] A nested archive is copied into the import's temp folder, capped by the same per-file limit, then unpacked with
+      the remaining total limit; the totals count across all items. Test with an inner archive over the cap.
+- [ ] Every item is unpacked and checked before any is renamed into place; an `Unsupported` or `NotContent` item fails
+      the whole import and leaves the game folders unchanged. Tests.
+- [ ] CLI test: a fixture `.mcaddon` with one behaviour pack and one resource pack prints two lines and both are
+      listed by `bmac content packs`.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- `.mctemplate`, skin packs.
+
+## Context
+- A failure between two renames (disk full, say) can leave the earlier items in place; record that in the module
+  docs. Everything before the first rename is all-or-nothing.
+
+## Log

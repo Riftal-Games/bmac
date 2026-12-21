@@ -1,0 +1,56 @@
+---
+id: T-114
+title: Import files the player picks in a native panel through a Tauri command
+milestone: M5
+area: backend
+status: todo
+depends_on: [T-106, T-112]
+e2e: false
+paths:
+  - src-tauri/Cargo.toml
+  - Cargo.lock
+  - src-tauri/src/lib.rs
+  - src-tauri/src/content.rs
+  - src-tauri/src/content/**
+  - src-tauri/src/ipc.rs
+  - src-tauri/src/ipc/**
+  - src-tauri/build.rs
+  - src-tauri/permissions/**
+---
+
+## Goal
+`content_import(profileId)` opens the macOS open panel for `.mcworld`, `.mcpack` and `.mcaddon` files and imports the
+chosen ones into the profile, so no file path ever passes through the webview.
+
+## Acceptance
+- [ ] `content_import(profileId) -> null | {added: [{kind, id, name}], failures: [ErrorKind]}`: null when the panel is
+      cancelled; otherwise each chosen file is imported in turn and a failed file adds its kind to `failures` without
+      stopping the rest. Main-window only; the panel opens off the main thread's command path (blocking pool) and is
+      attached to the main window. lib.rs, build.rs, main-window.toml and `ipc/tests.rs` agree.
+- [ ] New kinds `not_content`, `unsupported_content`, `too_large`; `Playing` is `playing`; write failures go through
+      `write_failure` (`no_space` or `folder_unwritable`); every `ContentError` variant mapped explicitly. Kinds test.
+- [ ] Debug builds only: `BMAC_PICK_FILES`, an absolute path to a text file, makes the command read one absolute path
+      per line from it instead of opening the panel (an empty file is a cancel). A release build ignores it; a test
+      checks both, as paths.rs does for `BMAC_DATA_DIR`.
+- [ ] `cargo test -p bmac-app` passes, with temp-folder tests through a `content_import_from(data_dir, profile, files)`
+      that the command calls after the panel, a no-path test, and a test that no capability grants a `dialog:`
+      permission.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- Drag and drop (T-119). The UI (T-116).
+
+## Context
+- The panel: `tauri-plugin-dialog`'s Rust API (`app.dialog().file().add_filter(...).blocking_pick_files()`). Register
+  the plugin but grant the webview none of its permissions, so the page cannot open panels or read paths itself.
+  Tauri is held at 2.12.7 (PLAN.md, "Setup findings"): pin the newest tauri-plugin-dialog 2.x whose `tauri`
+  requirement accepts 2.12.7 with `=` and a comment saying why. If none builds, use `rfd` at the version that plugin
+  release uses. If neither builds, stop and report.
+- New crates (tauri-plugin-dialog is Apache-2.0 OR MIT; rfd and what it pulls in) go on ADR-005's licence review
+  list; name them all in the Log for the main session.
+- The override follows `BMAC_GAME_CLIENT` (debug-only, fixed for the app's run): E2E writes the fixture's path into
+  the file before pressing Import (T-118).
+- Why the backend opens the panel: ADR-008 keeps paths out of the UI, and a command that took a path from the page
+  would let the page make bmac read any file.
+
+## Log

@@ -1,0 +1,41 @@
+---
+id: T-111
+title: Import a .mcpack into the pack folder its manifest names
+milestone: M5
+area: backend
+status: todo
+depends_on: [T-110, T-104]
+e2e: false
+paths:
+  - crates/launcher-core/src/content/**
+  - crates/launcher-cli/tests/content.rs
+---
+
+## Goal
+`bmac content import` takes a `.mcpack` too, placing it in `resource_packs/` or `behavior_packs/` according to its
+manifest's modules.
+
+## Acceptance
+- [ ] A `.mcpack` whose `manifest.json` is at the root, or inside one top folder, is routed by `modules[].type`: any of
+      `data`, `script`, `javascript` or `client_data` to `behavior_packs/`, else `resources` to `resource_packs/`.
+      `skin_pack`, `world_template`, or no known module is `Unsupported`. Tests.
+- [ ] The pack's folder is named after `header.uuid`, which must be a UUID in text form (else `NotContent`). A pack of
+      that kind with the same uuid, in any folder, is replaced: moved out under a `.import-*` name, the new one renamed
+      in, the old one removed. Tests.
+- [ ] Same `Playing` rule, temp-folder and all-or-nothing behaviour as T-110. Tests.
+- [ ] CLI test: importing a fixture resource pack and a fixture behaviour pack prints `resource_pack` and
+      `behavior_pack` lines, and `bmac content packs` lists both.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- `.mcaddon` (T-112). Turning a pack on for any world: the player does that in the game. Development pack folders.
+
+## Context
+- Manifest parsing is T-104's `content/manifest.rs`; add `modules` there.
+- Replacing on the same uuid: the newest import wins, whatever its version, since the player chose that file.
+- Not verified on this Mac: that 1.26.71.1 under bmac-core lists a pack placed in `games/com.mojang/resource_packs/`
+  (it is where Android's game installs imported packs, and the folder names are in the game library, T-104 Context).
+  Nasir's manual check after T-116: import a pack he owns and look for it in the game's Global Resources, and a
+  behaviour pack in a new world's Behavior Packs list.
+
+## Log

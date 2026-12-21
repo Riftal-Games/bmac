@@ -2,7 +2,7 @@
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-048 (profile library E2E)
 In progress: none.
-Next: M3b's task list is done (T-031 to T-048). Open todo: T-100 (magenta world previews, core).
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), starting with T-101. Also todo: T-100 (magenta world previews, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -152,7 +152,7 @@ Decisions waiting on Nasir, by ADR:
 - ADR-005: launcher licence; distribution (source-only, signed launcher, full app); Apple Developer account; FMOD;
   JIT entitlements; plus the other questions listed in the ADR. New crates since ADR-006 to include in the licence
   review: prost-derive (Apache-2.0), itertools and either (MIT OR Apache-2.0), all via T-011; signal-hook 0.4.6 and
-  signal-hook-registry 1.4.9 (MIT OR Apache-2.0) via T-056.
+  signal-hook-registry 1.4.9 (MIT OR Apache-2.0) via T-056; tauri-plugin-dialog (Apache-2.0 OR MIT) or rfd, and what it pulls in, via T-114.
 
 Follow-ups logged: paths.rs has no release-only test that `BMAC_DATA_DIR` is ignored in release (T-025). bmac-core's .gitmodules uses relative URLs, so cloning the fork fails; fix in scripts/fetch-core.sh
 (rewrite submodule URLs to minecraft-linux after init, keeping the fork identical to upstream) as M1's first task;
@@ -179,3 +179,31 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 | T-046 | Show Worlds, Add-ons and Resource packs tabs with an empty state | ui | done |
 | T-047 | Cut the remaining screen text to what the player acts on | ui | done |
 | T-048 | Drive the profile library end to end against the mock | infra | done |
+
+## M5 content task list (planned 2026-12-21)
+Worlds, add-ons and resource packs in the profile's content tabs: list, icons, import (.mcworld, .mcpack,
+.mcaddon), delete, drop to import. Questions for Nasir: add-ons listed without on/off switches (the game turns packs on
+per world); one manual check after T-116 that an imported pack shows in the game.
+
+| id | title | area | status |
+|---|---|---|---|
+| T-101 | List a profile's worlds with bmac content worlds | backend | todo |
+| T-102 | Expose a profile's world list as a Tauri command | backend | todo |
+| T-103 | List the selected profile's worlds in the Worlds tab | ui | todo |
+| T-104 | List a profile's installed packs with bmac content packs | backend | todo |
+| T-105 | Read a world's or a pack's icon with bmac content icon | backend | todo |
+| T-106 | Expose the content tabs' remaining reads as Tauri commands | backend | todo |
+| T-107 | Show each world's preview image in the Worlds list | ui | todo |
+| T-108 | List the selected profile's packs in the Add-ons and Resource packs tabs | ui | todo |
+| T-109 | Unpack an untrusted world or pack archive into a temp folder within limits | backend | todo |
+| T-110 | Import a .mcworld into a profile with bmac content import | backend | todo |
+| T-111 | Import a .mcpack into the pack folder its manifest names | backend | todo |
+| T-112 | Import every pack and world inside a .mcaddon | backend | todo |
+| T-113 | Delete a world or pack from a profile with bmac content delete | backend | todo |
+| T-114 | Import files the player picks in a native panel through a Tauri command | backend | todo |
+| T-115 | Expose deleting a world or pack as a Tauri command | backend | todo |
+| T-116 | Import files from an Import button beside the content tabs | ui | todo |
+| T-117 | Delete a world or pack from its row's menu after a confirmation | ui | todo |
+| T-118 | Drive content import end to end with the stand-in setup | infra | todo |
+| T-119 | Import files dropped on the window through a Tauri command | backend | todo |
+| T-120 | Import files dropped onto the window | ui | todo |
