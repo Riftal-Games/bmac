@@ -3,7 +3,7 @@ id: T-106
 title: Expose the content tabs' remaining reads as Tauri commands
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-102, T-105]
 e2e: false
 paths:
@@ -14,6 +14,7 @@ paths:
   - src-tauri/src/ipc/**
   - src-tauri/build.rs
   - src-tauri/permissions/**
+  - crates/launcher-core/src/content/**
 ---
 
 ## Goal
@@ -41,3 +42,4 @@ The app can read a profile's packs and any world's or pack's icon through thin c
 
 ## Log
 T-105 maps `ContentError::UnknownItem` to `disk` in src-tauri/src/ipc.rs as a stopgap; this task's `unknown_item` kind replaces that arm and its line in ipc/tests.rs.
+Paths widened to crates/launcher-core/src/content/**: the Context puts the data URL encoding in launcher-core's `Icon`.
