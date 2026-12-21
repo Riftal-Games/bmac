@@ -3,7 +3,7 @@ id: T-045
 title: Rename or delete a profile from its options menu
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-044]
 e2e: false
 paths:

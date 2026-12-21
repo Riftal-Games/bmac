@@ -3,7 +3,7 @@ id: T-044
 title: Create a profile from the New profile sheet
 milestone: M3b
 area: ui
-status: in_progress
+status: done
 depends_on: [T-042]
 e2e: false
 paths:
@@ -35,3 +35,10 @@ paths:
 - Whether a download can start is the same rule T-040 uses for the header's Download.
 
 ## Log
+- 2026-12-21 Builder: New profile sheet (NewProfile.tsx) as a Radix Dialog after A4; name rules in profileText.ts
+  (code points after trimming); "Create and download" only when the version is not installed and T-040's
+  downloadBlock is null, then the same download start as the header's Download. 10 sheet tests plus text tests.
+  Gate fast PASS (410 tests). Control characters are left to the backend's bad_profile_name ("Choose another name.").
+- 2026-12-21 Review PASS, no fixes. Nits not taken: the empty-name reason shows only once the field is edited or
+  Create is pressed; Escape's focus return is not asserted.
+- 2026-12-21 Merged as 21fe37b (full gate PASS, 3 spec files).
