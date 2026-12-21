@@ -32,3 +32,4 @@ A world row shows the world's own preview image where it has one, and the world 
 - Mockup A1 for the thumbnail's size and corner radius.
 
 ## Log
+From T-106: `content_icon` has not been called from a running window yet, so the E2E check must show a real icon arriving through it. `contentKinds` in ui/src/ipc/content.ts lacks `unknown_item`; add it here.
