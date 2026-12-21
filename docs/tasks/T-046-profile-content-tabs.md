@@ -3,7 +3,7 @@ id: T-046
 title: Show Worlds, Add-ons and Resource packs tabs with an empty state
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-045]
 e2e: false
 paths:
