@@ -3,7 +3,7 @@ id: T-048
 title: Drive the profile library end to end against the mock
 milestone: M3b
 area: infra
-status: todo
+status: in_progress
 depends_on: [T-043, T-047]
 e2e: true
 paths:

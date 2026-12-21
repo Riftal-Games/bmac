@@ -3,7 +3,7 @@ id: T-047
 title: Cut the remaining screen text to what the player acts on
 milestone: M3b
 area: ui
-status: in_progress
+status: done
 depends_on: [T-046]
 e2e: true
 paths:
@@ -95,3 +95,4 @@ Every text left on screen says what the player needs to act on, and nothing more
   announcement doesn't repeat itself, doc wording). Not taken: `downloadFailures[*].body` is never rendered (only the
   title reaches the announcement; the header shows profileText's lines). Builder's and reviewer's full gates passed
   (3 spec files; the card's labels were ["Game","Other files"]); the merge's full gate is the E2E proof.
+- 2026-12-21 Merged as b2e0111 (full gate PASS, 3 spec files; card labels ["Game","Other files"]). 492 UI tests.

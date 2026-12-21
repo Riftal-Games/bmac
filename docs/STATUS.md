@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-046 (content tabs)
-In progress: T-047 (takes the launch-file wording and the split label; see its Log).
+Last merged: T-047 (copy pass; launch-file failures name no source, the native split shows as "Game")
+In progress: T-048.
 Next: the rest of M3b launch files (ADR-015)
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -176,5 +176,5 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 | T-044 | Create a profile from the New profile sheet | ui | done |
 | T-045 | Rename or delete a profile from its options menu | ui | done |
 | T-046 | Show Worlds, Add-ons and Resource packs tabs with an empty state | ui | done |
-| T-047 | Cut the remaining screen text to what the player acts on | ui | in_progress |
-| T-048 | Drive the profile library end to end against the mock | infra | todo |
+| T-047 | Cut the remaining screen text to what the player acts on | ui | done |
+| T-048 | Drive the profile library end to end against the mock | infra | in_progress |
