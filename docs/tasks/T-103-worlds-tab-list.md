@@ -3,7 +3,7 @@ id: T-103
 title: List the selected profile's worlds in the Worlds tab
 milestone: M5
 area: ui
-status: in_progress
+status: done
 depends_on: [T-102]
 e2e: true
 paths:
@@ -46,3 +46,16 @@ played.
 - 2026-12-21 Main: added ui/src/versions/Download.test.tsx and ui/src/google/PlayTerms.test.tsx to `paths`. Their
   strict backend mocks reject `content_worlds`, which the Worlds panel now calls on every profile; each needs the
   command answered with an empty list, like the library tests' mocks.
+- 2026-12-21 Builder (9bda306): `contentWorlds` wrapper (ui/src/ipc/content.ts, checked against the Rust sources),
+  `useWorlds`, rows with tile, name and last played ("Today", "Yesterday", else locale day and month, year when not
+  this year), outline while loading, "Couldn't load worlds" with Retry, reload when the profile's game ends (playing
+  → stopping → idle; a refused launch does not reload). First gate failed on Download.test.tsx and PlayTerms.test.tsx
+  mocks; paths widened, fixed in 13bf74c.
+- Review PASS. Test gaps fixed before E2E (6b2b3cc): the late-answer test now sends the old profile's answer after
+  the new one (fails with the `overtaken` guard removed); a refused launch does not reload. Left as nits: "Today"
+  goes stale past midnight until the next render.
+- E2E PASS, 4/4 runs, with throwaway specs seeding fake worlds: newest-first order and date texts, "No worlds yet",
+  profile switches, a linked profile folder showing "Couldn't load worlds" then Retry, reload when the game ends.
+  The list does not watch the disk, so T-118's spec must seed worlds before the profile's list loads (or switch
+  profiles). Nothing committed under e2e/.
+- Merged 9fbb317 (squash), full gate PASS: wdio 2+19+8+15 passing, 4 spec files.

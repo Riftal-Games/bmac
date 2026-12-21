@@ -43,3 +43,6 @@ deletes one, against the same app run the other specs use.
 - Fixtures must be tiny and made for the tests, never real worlds or packs (CLAUDE.md, hard rule 1).
 
 ## Log
+- 2026-12-21 Main, from T-103's E2E run: the Worlds list loads on profile select, Retry and game end only; seed
+  fixture worlds before the profile is selected, or switch profiles after seeding. A linked profile-data folder is an
+  easy way to drive the "Couldn't load worlds" state.
