@@ -29,6 +29,32 @@ export function versionLine(
 }
 
 export const CHOOSE_VERSION = "Choose a version";
+
+/** T-033's rule: a name is trimmed and holds 1 to 40 characters. The backend refuses control characters itself. */
+export const NAME_MAX_CHARS = 40;
+export const ENTER_NAME = "Enter a name";
+export const NAME_TOO_LONG = `Use ${NAME_MAX_CHARS} characters or fewer`;
+
+/** Why a new profile's name can't be used, or null when it can. Characters count as the backend counts them. */
+export function nameProblem(name: string): string | null {
+  const trimmed = name.trim();
+  if (trimmed === "") return ENTER_NAME;
+  return [...trimmed].length > NAME_MAX_CHARS ? NAME_TOO_LONG : null;
+}
+
+/** The New profile sheet's one line when creating the profile fails. */
+export function createFailure(kind: ProfileErrorKind): string {
+  switch (kind) {
+    case "bad_profile_name":
+      return "Choose another name.";
+    case "bad_name":
+      return "Choose another version.";
+    case "disk":
+      return "Couldn't create the profile. Check your Mac's free space, then try again.";
+    default:
+      return "Couldn't create the profile. Try again.";
+  }
+}
 export const VERSIONS_FAILED = "Couldn't load versions";
 
 /** The one line shown when saving a profile's version fails, saying what to do. */

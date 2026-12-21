@@ -94,7 +94,7 @@ describe("Library", () => {
     expect(items[1]).not.toHaveAttribute("aria-current");
   });
 
-  it("lists only the profiles and Settings, pinned above the account slot", async () => {
+  it("lists only the profiles, New profile and Settings, pinned above the account slot", async () => {
     backend();
     render(<Library />);
     await within(nav()).findByRole("button", { name: "Survival" });
@@ -103,7 +103,7 @@ describe("Library", () => {
     expect(nav().lastElementChild).toBe(slot);
     expect(await within(slot).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     const buttons = within(nav()).getAllByRole("button");
-    const order = ["Survival", "Creative builds", "Fresh", "Settings", "Sign in"];
+    const order = ["Survival", "Creative builds", "Fresh", "New profile", "Settings", "Sign in"];
     order.forEach((name, index) => expect(buttons[index]).toHaveAccessibleName(name));
     expect(buttons).toHaveLength(order.length);
   });
@@ -287,6 +287,8 @@ describe("Library", () => {
     await user.keyboard("{Enter}");
     expect(place("Fresh")).toHaveAttribute("aria-current", "page");
 
+    await user.tab();
+    expect(place("New profile")).toHaveFocus();
     await user.tab();
     expect(place("Settings")).toHaveFocus();
     await user.keyboard("{Enter}");

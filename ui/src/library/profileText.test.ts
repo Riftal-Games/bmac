@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { GameOutcome } from "../ipc/game";
 import type { DownloadErrorKind } from "../ipc/versions";
-import { downloadFailureLines, gameEndLines, launchFailure, playOffReason, versionLine } from "./profileText";
+import {
+  createFailure,
+  downloadFailureLines,
+  gameEndLines,
+  launchFailure,
+  nameProblem,
+  playOffReason,
+  versionLine,
+} from "./profileText";
 
 describe("versionLine", () => {
   it("names an installed version alone", () => {
@@ -115,5 +123,25 @@ describe("downloadFailureLines", () => {
 
   it("never says a version can't be used", () => {
     expect(Object.values(downloadFailureLines).join(" ")).not.toMatch(/can't be used/);
+  });
+});
+
+describe("nameProblem", () => {
+  it("asks for a name when it is empty once trimmed", () => {
+    expect(nameProblem("")).toBe("Enter a name");
+    expect(nameProblem(" \t ")).toBe("Enter a name");
+  });
+
+  it("counts characters, not UTF-16 units, after trimming", () => {
+    expect(nameProblem(`  ${"🙂".repeat(40)}  `)).toBeNull();
+    expect(nameProblem("a".repeat(41))).toBe("Use 40 characters or fewer");
+  });
+});
+
+describe("createFailure", () => {
+  it("says what to do for each failure", () => {
+    expect(createFailure("bad_profile_name")).toBe("Choose another name.");
+    expect(createFailure("disk")).toBe("Couldn't create the profile. Check your Mac's free space, then try again.");
+    expect(createFailure("unknown")).toBe("Couldn't create the profile. Try again.");
   });
 });

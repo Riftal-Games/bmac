@@ -1,17 +1,20 @@
 import { LayoutGroup, motion } from "motion/react";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 import { gameView, playingProfile } from "../game/gameView";
 import { useGameSession } from "../game/useGameSession";
 import { AccountCorner } from "../google/AccountCorner";
 import { PlayTermsDialog } from "../google/PlayTerms";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
 import { useGoogleTerms } from "../google/useGoogleTerms";
+import type { Profile } from "../ipc/profiles";
+import { downloadBlock } from "../versions/downloadBlock";
 import { downloadAnnouncement } from "../versions/downloadText";
 import type { DownloadState } from "../versions/useDownload";
 import { useRemoteVersions } from "../versions/useRemoteVersions";
 import { mainAction } from "./headerAction";
-import { SettingsIcon } from "./icons";
+import { PlusIcon, SettingsIcon } from "./icons";
 import { ease, focusRing } from "./motion";
+import { NewProfileDialog } from "./NewProfile";
 import { ProfileList, type ProfilesView } from "./ProfileList";
 import { ProfilePane, type ActionControl, type VersionControl } from "./ProfilePane";
 import { versionFailure } from "./profileText";
@@ -24,19 +27,26 @@ import { versionChoices } from "./versionChoices";
 
 type Place = "profile" | "settings";
 
+function withCreated(list: Profile[], made: Profile | null): Profile[] {
+  return made === null || list.some(({ id }) => id === made.id) ? list : [...list, made];
+}
+
 function PlaceButton({
   label,
   icon,
   selected,
   onSelect,
+  buttonRef,
 }: {
   label: string;
   icon: ReactNode;
   selected: boolean;
   onSelect: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <motion.button
+      ref={buttonRef}
       type="button"
       aria-current={selected ? "page" : undefined}
       onClick={onSelect}
@@ -107,6 +117,13 @@ export function Library() {
   const reviewedFromHeader = useRef(false);
   const main = useRef<HTMLElement>(null);
   const nav = useRef<HTMLElement>(null);
+  const [creating, setCreating] = useState(false);
+  const newProfileButton = useRef<HTMLButtonElement>(null);
+  // Whether the sheet last closed on a new profile, which then takes focus rather than the New profile button.
+  const justCreated = useRef(false);
+  // A new profile shows on the list it was created over until the list read after it lands, which holds it.
+  const [created, setCreated] = useState<{ base: Profile[] | null; profile: Profile } | null>(null);
+  const listed = profiles.state.status === "ready" ? profiles.state.value : null;
 
   // The list waits for the installed versions too, so "Not downloaded" never appears a moment after the list.
   // A failed installed list only drops that word.
@@ -117,7 +134,7 @@ export function Library() {
         ? { status: "loading" }
         : {
             status: "ready",
-            profiles: chooser.profiles ?? [],
+            profiles: withCreated(chooser.profiles ?? [], created !== null && created.base === listed ? created.profile : null),
             installed: installed.state.status === "ready" ? installed.state.value : null,
             downloading: download.state.status === "running" ? download.state.name : null,
           };
@@ -191,6 +208,23 @@ export function Library() {
     if (installed.state.status === "error") installed.retry();
   };
 
+  const onCreated = (made: Profile, toDownload: string | null) => {
+    setCreated({ base: listed, profile: made });
+    profiles.refetch();
+    setProfileId(made.id);
+    setPlace("profile");
+    justCreated.current = true;
+    setCreating(false);
+    // The header's own path, so the new profile's header shows the download card.
+    if (toDownload !== null) download.start(toDownload);
+  };
+
+  const afterNewProfile = () => {
+    if (justCreated.current) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+    else newProfileButton.current?.focus();
+    justCreated.current = false;
+  };
+
   // The dialog opens by itself, so it may close over another place. Focus then stays on what is showing.
   const afterTerms = () => {
     if (place === "profile" && headerReview.current) headerReview.current.focus();
@@ -217,6 +251,13 @@ export function Library() {
               setPlace("profile");
             }}
             onRetry={retryProfiles}
+          />
+          <PlaceButton
+            label="New profile"
+            icon={<PlusIcon />}
+            selected={false}
+            onSelect={() => setCreating(true)}
+            buttonRef={newProfileButton}
           />
           <div className="flex-1" />
           <PlaceButton
@@ -251,6 +292,20 @@ export function Library() {
       {/* On a profile, focus goes to the header's Review terms if it shows one, or to the main action when the terms
           were opened from there. Elsewhere it goes back to the selected sidebar item. */}
       <PlayTermsDialog terms={terms} onClosed={afterTerms} />
+      <NewProfileDialog
+        open={creating}
+        onOpenChange={setCreating}
+        versions={{
+          choices: version.choices,
+          installed: installedNames,
+          loading: version.loading,
+          listFailed: version.listFailed,
+          onRetryList: remote.retry,
+          canDownload: downloadBlock(account.state, terms, download.state) === null,
+        }}
+        onCreated={onCreated}
+        onClosed={afterNewProfile}
+      />
     </div>
   );
 }

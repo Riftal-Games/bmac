@@ -63,6 +63,7 @@ export function VersionPicker({
   loading,
   onChange,
   saving = false,
+  wide = false,
   triggerRef,
 }: {
   value: string | null;
@@ -71,6 +72,8 @@ export function VersionPicker({
   loading: boolean;
   onChange: (version: string) => void;
   saving?: boolean;
+  /** Fills its field's width at a form field's height, as in the New profile sheet, instead of the header's size. */
+  wide?: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
 }) {
   const empty = installed.length === 0 && available.length === 0 && !loading;
@@ -80,7 +83,7 @@ export function VersionPicker({
         ref={triggerRef}
         aria-label={value === null ? CHOOSE_VERSION : `Version ${value}`}
         aria-busy={saving || undefined}
-        className={`group flex h-14 max-w-60 min-w-45 shrink-0 items-center justify-between gap-3 rounded-md border border-border bg-surface pr-4 pl-5 text-base font-semibold text-text transition-[background-color,border-color,scale] duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface-strong active:scale-[0.98] data-placeholder:font-medium data-placeholder:text-text-muted data-[state=open]:border-accent/50 data-[state=open]:bg-surface-strong ${focusRing}`}
+        className={`group flex ${wide ? "h-12 w-full" : "h-14 max-w-60 min-w-45"} shrink-0 items-center justify-between gap-3 rounded-md border border-border bg-surface pr-4 pl-5 text-base font-semibold text-text transition-[background-color,border-color,scale] duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface-strong active:scale-[0.98] data-placeholder:font-medium data-placeholder:text-text-muted data-[state=open]:border-accent/50 data-[state=open]:bg-surface-strong ${focusRing}`}
       >
         <span className="min-w-0 truncate tabular-nums">
           <Select.Value placeholder={CHOOSE_VERSION}>{value}</Select.Value>
