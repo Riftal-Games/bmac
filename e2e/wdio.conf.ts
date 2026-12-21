@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -16,6 +17,19 @@ import { fileURLToPath } from "node:url";
 import { keychainState, UNREADABLE } from "./keychain";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// The specs share one data folder and one mock, so each starts from what the ones before it left. google-download
+// installs the newest version that play and library use, and library signs out, so it runs last.
+const specOrder = ["app-version", "google-download", "play", "library"].map((name) => `${name}.e2e.ts`);
+// Recursive, so a spec in a subfolder shows up as unordered instead of never running.
+const specFiles = readdirSync(path.join(root, "e2e/specs"), { recursive: true, encoding: "utf8" }).filter((file) =>
+  file.endsWith(".e2e.ts"),
+);
+const unordered = specFiles.filter((file) => !specOrder.includes(file));
+const missing = specOrder.filter((file) => !specFiles.includes(file));
+if (unordered.length > 0 || missing.length > 0) {
+  throw new Error(`e2e/wdio.conf.ts's spec order is out of date: add ${unordered}, drop ${missing}`);
+}
 const screenshots = path.join(root, "e2e/screenshots");
 const logs = path.join(root, "e2e/logs");
 // Built by `pnpm run build-app`, next to the app.
@@ -111,7 +125,8 @@ if (!mockUrl || !dataDir || !gameClient || !launchSources || !launchHashes) {
 
 export const config: WebdriverIO.Config = {
   runner: "local",
-  specs: ["./specs/**/*.e2e.ts"],
+  // Single files, run in the order listed, each in its own WebDriver session, against the one app process.
+  specs: specOrder.map((file) => `./specs/${file}`),
   maxInstances: 1,
   capabilities: [{ browserName: "tauri" }],
   services: [
