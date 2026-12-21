@@ -9,7 +9,7 @@ use launcher_core::profiles::{self, PROFILES_FILE};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::content_worlds_from;
+use super::{content_icon_from, content_packs_from, content_worlds_from};
 use crate::ipc::ErrorKind;
 
 fn scratch(test: &str) -> PathBuf {
@@ -48,6 +48,47 @@ fn world(data: &Path, profile: &str, id: &str, name: &str, played: Option<u64>) 
     }
     folder
 }
+
+/// A pack folder `id` in `folder`, `resource_packs` or `behavior_packs`, of `profile`, with this manifest when given.
+fn pack(data: &Path, profile: &str, folder: &str, id: &str, manifest: Option<Value>) -> PathBuf {
+    let pack = paths::profile_data_dir(data, profile)
+        .join("games/com.mojang")
+        .join(folder)
+        .join(id);
+    fs::create_dir_all(&pack).unwrap();
+    if let Some(manifest) = manifest {
+        fs::write(pack.join("manifest.json"), manifest.to_string()).unwrap();
+    }
+    pack
+}
+
+fn manifest(name: &str) -> Value {
+    json!({"header": {
+        "name": name,
+        "uuid": "11111111-2222-3333-4444-555555555555",
+        "version": [1, 2, 3],
+    }})
+}
+
+fn icon_of(
+    data: &Path,
+    profile: &str,
+    kind: &str,
+    item: &str,
+) -> Result<Option<String>, ErrorKind> {
+    run(content_icon_from(
+        data.to_owned(),
+        id(profile),
+        id(kind),
+        id(item),
+    ))
+}
+
+/// The first bytes of a JPEG and of a PNG, enough for launcher-core's format check, and their data URLs.
+const JPEG: &[u8] = b"\xFF\xD8\xFF\xE0";
+const JPEG_URL: &str = "data:image/jpeg;base64,/9j/4A==";
+const PNG: &[u8] = b"\x89PNG\r\n\x1A\n";
+const PNG_URL: &str = "data:image/png;base64,iVBORw0KGgo=";
 
 fn run<T>(work: impl Future<Output = Result<T, ErrorKind>>) -> Result<T, ErrorKind> {
     tauri::async_runtime::block_on(work)
@@ -236,4 +277,125 @@ fn no_output_or_error_holds_the_data_folders_path() {
         );
         assert!(!text.contains('/'), "a path reached the UI: {text}");
     }
+}
+
+#[test]
+fn packs_of_both_kinds_list_by_name_without_their_uuid() {
+    let data = data_with_profiles("packs");
+    let stone = pack(&data, "p2", "resource_packs", "rp", Some(manifest("Stone")));
+    fs::write(stone.join("pack_icon.png"), PNG).unwrap();
+    pack(&data, "p2", "behavior_packs", "bp", Some(manifest("Mobs")));
+    pack(&data, "p2", "behavior_packs", "plain", None);
+    let app = value(run(content_packs_from(data.clone(), id("p2"))));
+    assert_eq!(
+        app,
+        json!([
+            {"kind": "behavior_pack", "id": "bp", "name": "Mobs", "version": "1.2.3", "hasIcon": false},
+            {"kind": "resource_pack", "id": "rp", "name": "Stone", "version": "1.2.3", "hasIcon": true},
+            {"kind": "behavior_pack", "id": "plain", "name": "plain", "version": null, "hasIcon": false},
+        ])
+    );
+    let mut cli = serde_json::to_value(content::packs(&data, "p2").unwrap()).unwrap();
+    for pack in cli.as_array_mut().unwrap() {
+        assert!(pack.as_object_mut().unwrap().remove("uuid").is_some());
+    }
+    assert_eq!(app, camel_keys(cli));
+}
+
+#[test]
+fn packs_of_a_profile_that_never_ran_are_none_and_of_no_profile_an_error() {
+    let data = data_with_profiles("packs-none");
+    assert_eq!(
+        value(run(content_packs_from(data.clone(), id("p1")))),
+        json!([])
+    );
+    assert!(!data.join(paths::PROFILE_DATA_DIR).exists());
+    assert_eq!(
+        run(content_packs_from(data.clone(), id("p9"))).unwrap_err(),
+        ErrorKind::UnknownProfile
+    );
+}
+
+#[test]
+fn an_icon_is_a_data_url_from_its_own_kinds_folder() {
+    let data = data_with_profiles("icon");
+    let folder = world(&data, "p2", "same", "Hill", None);
+    fs::write(folder.join("world_icon.jpeg"), JPEG).unwrap();
+    let folder = pack(&data, "p2", "resource_packs", "same", None);
+    fs::write(folder.join("pack_icon.png"), PNG).unwrap();
+    pack(&data, "p2", "behavior_packs", "same", None);
+    for (kind, url) in [
+        ("world", Some(JPEG_URL)),
+        ("resource_pack", Some(PNG_URL)),
+        ("behavior_pack", None),
+    ] {
+        assert_eq!(
+            icon_of(&data, "p2", kind, "same").unwrap().as_deref(),
+            url,
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn an_icon_that_is_not_a_picture_is_null() {
+    let data = data_with_profiles("icon-odd");
+    let folder = world(&data, "p2", "w1", "Hill", None);
+    fs::write(folder.join("world_icon.jpeg"), "not a picture").unwrap();
+    assert_eq!(value(icon_of(&data, "p2", "world", "w1")), json!(null));
+}
+
+#[test]
+fn an_unknown_kind_or_id_is_unknown_item() {
+    let data = data_with_profiles("icon-unknown");
+    let folder = world(&data, "p2", "w1", "Hill", None);
+    fs::write(folder.join("world_icon.jpeg"), JPEG).unwrap();
+    for (kind, item) in [
+        ("World", "w1"),
+        ("skin_pack", "w1"),
+        ("", "w1"),
+        ("world", "w9"),
+        ("world", "../minecraftWorlds/w1"),
+        ("resource_pack", "w1"),
+    ] {
+        assert_eq!(
+            value(icon_of(&data, "p2", kind, item)),
+            json!({"error": "unknown_item"}),
+            "{kind:?} {item:?}"
+        );
+    }
+    assert_eq!(
+        icon_of(&data, "p9", "world", "w1").unwrap_err(),
+        ErrorKind::UnknownProfile
+    );
+}
+
+#[test]
+fn no_pack_or_icon_output_or_error_holds_the_data_folders_path() {
+    let data = data_with_profiles("no-path-packs");
+    let folder = pack(&data, "p2", "resource_packs", "rp", Some(manifest("Stone")));
+    fs::write(folder.join("pack_icon.png"), PNG).unwrap();
+    pack(&data, "p2", "behavior_packs", "plain", None);
+
+    let linked = data_with_profiles("no-path-packs-linked");
+    fs::create_dir_all(linked.join(paths::PROFILE_DATA_DIR)).unwrap();
+    symlink(&data, paths::profile_data_dir(&linked, "p2")).unwrap();
+
+    let icon = value(icon_of(&data, "p2", "resource_pack", "rp"));
+    assert_eq!(icon, json!(PNG_URL));
+    for output in [
+        value(run(content_packs_from(data.clone(), id("p2")))),
+        value(run(content_packs_from(data.clone(), id("p9")))),
+        value(run(content_packs_from(linked.clone(), id("p2")))),
+        value(icon_of(&data, "p2", "resource_pack", "r9")),
+        value(icon_of(&data, "p9", "resource_pack", "rp")),
+        value(icon_of(&linked, "p2", "resource_pack", "rp")),
+    ] {
+        let text = output.to_string();
+        assert!(!text.contains('/'), "a path reached the UI: {text}");
+    }
+    assert_eq!(
+        value(icon_of(&linked, "p2", "resource_pack", "rp")),
+        json!({"error": "disk"})
+    );
 }

@@ -20,6 +20,8 @@ const COMMANDS: &[&str] = &[
     "game_launch",
     "game_stop",
     "content_worlds",
+    "content_packs",
+    "content_icon",
 ];
 
 fn main() {

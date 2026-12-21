@@ -56,6 +56,8 @@ pub enum ErrorKind {
     BadProfileName,
     /// No profile has the id, as when another bmac deleted it.
     UnknownProfile,
+    /// No world or pack has the id, as when it was deleted elsewhere, or the kind asked for is not one bmac knows.
+    UnknownItem,
     /// The only profile cannot be deleted, so one is always selected.
     LastProfile,
     /// A download is running; one runs at a time.
@@ -229,7 +231,7 @@ impl From<ContentError> for ErrorKind {
             ContentError::UnknownProfile { .. } => Self::UnknownProfile,
             ContentError::LinkedFolder { .. } | ContentError::Read(_) => Self::Disk,
             ContentError::Profiles(error) => error.into(),
-            ContentError::UnknownItem { .. } => Self::Disk,
+            ContentError::UnknownItem { .. } => Self::UnknownItem,
         }
     }
 }

@@ -22,4 +22,6 @@ permissions = [
   "allow-game-launch",
   "allow-game-stop",
   "allow-content-worlds",
+  "allow-content-packs",
+  "allow-content-icon",
 ]

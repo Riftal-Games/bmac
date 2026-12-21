@@ -740,6 +740,38 @@ fn a_world_icon_comes_back_with_its_bytes_and_format() {
 }
 
 #[test]
+fn a_data_url_names_the_format_and_holds_the_bytes_as_padded_base64() {
+    let jpeg = Icon {
+        format: IconFormat::Jpeg,
+        bytes: vec![0xFF, 0xD8, 0xFF, 0xFB],
+    };
+    assert_eq!(jpeg.data_url(), "data:image/jpeg;base64,/9j/+w==");
+    let png = Icon {
+        format: IconFormat::Png,
+        bytes: PNG_SIGNATURE.to_vec(),
+    };
+    assert_eq!(png.data_url(), "data:image/png;base64,iVBORw0KGgo=");
+}
+
+#[test]
+fn an_item_kind_is_parsed_from_its_json_name_only() {
+    assert_eq!(ItemKind::parse("world"), Some(ItemKind::World));
+    for kind in [PackKind::ResourcePack, PackKind::BehaviorPack] {
+        assert_eq!(ItemKind::parse(kind.as_str()), Some(kind.into()));
+    }
+    for text in [
+        "",
+        "World",
+        "worlds",
+        " world",
+        "resource-pack",
+        "skin_pack",
+    ] {
+        assert_eq!(ItemKind::parse(text), None, "{text:?}");
+    }
+}
+
+#[test]
 fn a_pack_icon_comes_back_from_its_own_kind_folder() {
     let data = data_with_profiles("icon-packs");
     fs::write(

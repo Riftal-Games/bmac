@@ -34,6 +34,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use rustix::fs::OFlags;
 use serde::Serialize;
 
@@ -153,6 +155,16 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
+    /// The kind `text` names: `world`, or a pack kind as [`PackKind::as_str`] writes it. `None` for anything else.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "world" => Some(Self::World),
+            "resource_pack" => Some(Self::ResourcePack),
+            "behavior_pack" => Some(Self::BehaviorPack),
+            _ => None,
+        }
+    }
+
     /// The folder in the game data folder that holds items of this kind.
     fn folder(self) -> &'static str {
         match self {
@@ -236,6 +248,14 @@ impl Icon {
 
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
+    }
+
+    /// The icon as a `data:image/jpeg;base64,...` or `data:image/png;base64,...` URL, which a page can show without
+    /// access to the file.
+    pub fn data_url(&self) -> String {
+        let mut url = format!("data:image/{};base64,", self.format.as_str());
+        STANDARD.encode_string(&self.bytes, &mut url);
+        url
     }
 }
 

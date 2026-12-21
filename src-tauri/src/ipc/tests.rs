@@ -66,6 +66,7 @@ fn error_kinds_are_fixed_snake_case_strings() {
             ErrorKind::from(ProfileError::UnknownId { id: "p9".into() }),
             "unknown_profile",
         ),
+        (ErrorKind::UnknownItem, "unknown_item"),
         (ErrorKind::from(ProfileError::LastProfile), "last_profile"),
         (ErrorKind::TimedOut, "timed_out"),
         (ErrorKind::NoVersion, "no_version"),
@@ -153,7 +154,7 @@ fn every_content_error_is_a_fixed_kind() {
                 kind: ItemKind::World,
                 id: "w9".to_owned(),
             },
-            "disk",
+            "unknown_item",
         ),
     ];
     for (error, text) in errors {
