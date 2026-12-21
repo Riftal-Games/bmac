@@ -19,10 +19,10 @@ mock.
 ## Acceptance
 - [ ] A new `e2e/specs/library.e2e.ts` (runs after google-download, so the newest version is installed) finds the
       "Default" profile selected and `profiles.json` in the data folder; choosing the installed version in the picker
-      shows Play, disabled with its reason.
-- [ ] It creates "Survival" on the installed version (the sheet says "Create") and "Second" on the older one (the
-      sidebar says "Not downloaded"), renames "Second", deletes it after the confirm, and the sidebar follows each
-      step.
+      shows Play, enabled (the stand-in client checks the files).
+- [ ] It creates "Survival" and "Second" on the installed version (the sheet says "Create"), renames "Second",
+      deletes it after the confirm, and the sidebar follows each step. The spec order in wdio.conf.ts is explicit and
+      runs library.e2e.ts last, so its sign-out leaves no other spec signed out.
 - [ ] It opens the account menu, signs out through the confirm, then sees "Sign in to play" in the header and "Sign
       in" in the corner.
 - [ ] The spec checks that no request went to another host and that the Keychain is unchanged, as google-download
@@ -31,6 +31,8 @@ mock.
 
 ## Out of scope
 - The download progress card in E2E: the mock's files finish too fast to see it; unit tests cover it (T-042).
+- A profile on a version that is not installed, and a greyed Play: bmac lists only versions with a launch recipe
+  (1.26.71.1 alone), and the stand-in client makes the installed one playable. Unit tests cover both (T-044, T-040).
 
 ## Context
 - wdio starts the app again for each spec file, against one data folder and one mock (e2e/wdio.conf.ts), so state
@@ -38,3 +40,6 @@ mock.
 - Menus and Select open on pointerdown in Radix; use the keyboard in the spec where a click does not open them.
 
 ## Log
+- 2026-12-21 Builder stopped before building: the "older" version and the greyed Play can't happen in E2E (only
+  1.26.71.1 has a recipe, so the picker offers nothing else; wdio's stand-in client makes Play enabled; both predate
+  T-068). Main session rewrote Acceptance 1 and 2 to match and moved both cases to Out of scope.
