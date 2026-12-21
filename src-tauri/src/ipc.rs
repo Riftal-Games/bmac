@@ -229,6 +229,7 @@ impl From<ContentError> for ErrorKind {
             ContentError::UnknownProfile { .. } => Self::UnknownProfile,
             ContentError::LinkedFolder { .. } | ContentError::Read(_) => Self::Disk,
             ContentError::Profiles(error) => error.into(),
+            ContentError::UnknownItem { .. } => Self::Disk,
         }
     }
 }

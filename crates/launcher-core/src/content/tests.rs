@@ -658,3 +658,277 @@ fn a_linked_game_data_folder_is_an_error_for_packs_too() {
         "{error:?}"
     );
 }
+
+/// A baseline JPEG of one grey level, `blocks_wide` by `blocks_high` 8x8 blocks, built by hand so the tests need no
+/// image library. Every coefficient but the first block's DC is zero, which two tiny Huffman tables encode.
+fn solid_jpeg(blocks_wide: u16, blocks_high: u16, level: u8) -> Vec<u8> {
+    let segment = |out: &mut Vec<u8>, marker: u8, body: &[u8]| {
+        out.extend_from_slice(&[0xFF, marker]);
+        out.extend_from_slice(&u16::try_from(body.len() + 2).unwrap().to_be_bytes());
+        out.extend_from_slice(body);
+    };
+    let mut out = vec![0xFF, 0xD8];
+    // Quantisation table 0: every step 1, so coefficients go into the file as computed.
+    let mut dqt = vec![0x00];
+    dqt.extend_from_slice(&[1; 64]);
+    segment(&mut out, 0xDB, &dqt);
+    let mut sof = vec![8];
+    sof.extend_from_slice(&(blocks_high * 8).to_be_bytes());
+    sof.extend_from_slice(&(blocks_wide * 8).to_be_bytes());
+    sof.extend_from_slice(&[1, 1, 0x11, 0]);
+    segment(&mut out, 0xC0, &sof);
+    // A constant block's DC is 8 x (level - 128); its size category is the bit length of its magnitude.
+    let dc = 8 * (i32::from(level) - 128);
+    let category = u8::try_from(32 - dc.unsigned_abs().leading_zeros()).unwrap();
+    // DC table 0: categories 0 and `category`, coded 00 and 01. AC table 0: end-of-block only, coded 0.
+    let mut dht = vec![0x00, 0, 2];
+    dht.extend_from_slice(&[0; 14]);
+    dht.extend_from_slice(&[0, category]);
+    dht.extend_from_slice(&[0x10, 1]);
+    dht.extend_from_slice(&[0; 15]);
+    dht.push(0x00);
+    segment(&mut out, 0xC4, &dht);
+    segment(&mut out, 0xDA, &[1, 1, 0x00, 0, 63, 0]);
+
+    let mut bits: Vec<bool> = Vec::new();
+    let mut push = |value: u32, len: u8| {
+        for i in (0..len).rev() {
+            bits.push(value >> i & 1 == 1);
+        }
+    };
+    let extra = if dc < 0 {
+        (dc - 1) as u32 & ((1 << category) - 1)
+    } else {
+        dc as u32
+    };
+    push(0b01, 2);
+    push(extra, category);
+    push(0, 1);
+    for _ in 1..u32::from(blocks_wide) * u32::from(blocks_high) {
+        push(0b00, 2);
+        push(0, 1);
+    }
+    while !bits.len().is_multiple_of(8) {
+        bits.push(true);
+    }
+    for byte in bits.chunks(8) {
+        let byte = byte.iter().fold(0u8, |b, &bit| b << 1 | u8::from(bit));
+        out.push(byte);
+        if byte == 0xFF {
+            out.push(0x00);
+        }
+    }
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    out
+}
+
+/// The first bytes of a PNG, enough for the format check.
+const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+#[test]
+fn a_world_icon_comes_back_with_its_bytes_and_format() {
+    let data = data_with_profiles("icon-world");
+    let jpeg = solid_jpeg(100, 56, 200);
+    fs::write(world(&data, "w1").join(ICON_FILE), &jpeg).unwrap();
+    let icon = icon(&data, PROFILE, ItemKind::World, "w1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(icon.format(), IconFormat::Jpeg);
+    assert_eq!(icon.format().as_str(), "jpeg");
+    assert_eq!(icon.bytes(), jpeg.as_slice());
+    assert_eq!(icon.into_bytes(), jpeg);
+}
+
+#[test]
+fn a_pack_icon_comes_back_from_its_own_kind_folder() {
+    let data = data_with_profiles("icon-packs");
+    fs::write(
+        pack_folder(&data, PackKind::ResourcePack, "same").join(PACK_ICON_FILE),
+        PNG_START,
+    )
+    .unwrap();
+    pack_folder(&data, PackKind::BehaviorPack, "same");
+    let resource = icon(&data, PROFILE, ItemKind::ResourcePack, "same").unwrap();
+    assert_eq!(resource.map(|i| i.format()), Some(IconFormat::Png));
+    assert_eq!(
+        icon(&data, PROFILE, PackKind::BehaviorPack.into(), "same").unwrap(),
+        None
+    );
+}
+
+#[test]
+fn the_format_comes_from_the_first_bytes_not_the_file_name() {
+    let data = data_with_profiles("icon-sniff");
+    fs::write(world(&data, "w1").join(ICON_FILE), PNG_START).unwrap();
+    fs::write(
+        pack_folder(&data, PackKind::BehaviorPack, "bp").join(PACK_ICON_FILE),
+        solid_jpeg(1, 1, 30),
+    )
+    .unwrap();
+    let world_icon = icon(&data, PROFILE, ItemKind::World, "w1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(world_icon.format(), IconFormat::Png);
+    let pack_icon = icon(&data, PROFILE, ItemKind::BehaviorPack, "bp")
+        .unwrap()
+        .unwrap();
+    assert_eq!(pack_icon.format(), IconFormat::Jpeg);
+}
+
+#[test]
+fn an_icon_over_2_mib_is_refused_by_its_size() {
+    let data = data_with_profiles("icon-size");
+    for (id, len) in [("fits", ICON_READ_MAX), ("over", ICON_READ_MAX + 1)] {
+        let path = world(&data, id).join(ICON_FILE);
+        let mut start = solid_jpeg(1, 1, 128);
+        start.truncate(4);
+        fs::write(&path, start).unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(len)
+            .unwrap();
+    }
+    let fits = icon(&data, PROFILE, ItemKind::World, "fits")
+        .unwrap()
+        .unwrap();
+    assert_eq!(fits.bytes().len() as u64, ICON_READ_MAX);
+    assert_eq!(icon(&data, PROFILE, ItemKind::World, "over").unwrap(), None);
+}
+
+#[test]
+fn a_missing_linked_odd_or_unrecognised_icon_is_none() {
+    let data = data_with_profiles("icon-none");
+    world(&data, "missing");
+    fs::create_dir(world(&data, "folder").join(ICON_FILE)).unwrap();
+    let target = data.join("elsewhere.jpeg");
+    fs::write(&target, solid_jpeg(1, 1, 200)).unwrap();
+    symlink(&target, world(&data, "linked").join(ICON_FILE)).unwrap();
+    let fifo = world(&data, "fifo").join(ICON_FILE);
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    fs::write(world(&data, "empty").join(ICON_FILE), b"").unwrap();
+    fs::write(world(&data, "gif").join(ICON_FILE), b"GIF89a\x01\0\x01\0").unwrap();
+    fs::write(world(&data, "short").join(ICON_FILE), [0xFF, 0xD8]).unwrap();
+    fs::write(world(&data, "png-cut").join(ICON_FILE), &PNG_START[..7]).unwrap();
+    for id in [
+        "missing", "folder", "linked", "fifo", "empty", "gif", "short", "png-cut",
+    ] {
+        assert_eq!(
+            icon(&data, PROFILE, ItemKind::World, id).unwrap(),
+            None,
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn an_id_that_is_not_a_listed_folder_of_its_kind_is_an_unknown_item() {
+    let data = data_with_profiles("icon-ids");
+    let real = world(&data, "w1");
+    fs::write(real.join(ICON_FILE), solid_jpeg(1, 1, 200)).unwrap();
+    world(&data, ".hidden");
+    world(&data, "tab\there");
+    fs::write(worlds_dir(&data).join("a-file"), b"").unwrap();
+    symlink(&real, worlds_dir(&data).join("linked")).unwrap();
+    pack_folder(&data, PackKind::ResourcePack, "rp");
+    let bad = [
+        "",
+        ".",
+        "..",
+        "../minecraftWorlds/w1",
+        "w1/",
+        "w1/db",
+        "/w1",
+        ".hidden",
+        "w1\0",
+        "\0",
+        "tab\there",
+        "w9",
+        "a-file",
+        "linked",
+        "rp",
+    ];
+    for id in bad {
+        let error = icon(&data, PROFILE, ItemKind::World, id).unwrap_err();
+        assert!(
+            matches!(&error, ContentError::UnknownItem { kind: ItemKind::World, id: named } if named == id),
+            "{id:?}: {error:?}"
+        );
+        assert!(
+            !error.to_string().contains(&*data.to_string_lossy()),
+            "{error}"
+        );
+    }
+    let error = icon(&data, PROFILE, ItemKind::ResourcePack, "w1").unwrap_err();
+    assert_eq!(error.to_string(), "no resource pack has the id \"w1\"");
+    let error = icon(&data, PROFILE, ItemKind::BehaviorPack, "rp").unwrap_err();
+    assert_eq!(error.to_string(), "no behavior pack has the id \"rp\"");
+    assert_eq!(
+        icon(&data, PROFILE, ItemKind::World, "w9")
+            .unwrap_err()
+            .to_string(),
+        "no world has the id \"w9\""
+    );
+    assert!(
+        icon(&data, PROFILE, ItemKind::World, "w1")
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn item_folder_gives_the_folder_of_a_listed_id() {
+    let data = data_with_profiles("item-folder");
+    let real = world(&data, "AbCdEfGhIjk=");
+    assert_eq!(
+        item_folder(&data, PROFILE, ItemKind::World, "AbCdEfGhIjk=").unwrap(),
+        real
+    );
+}
+
+#[test]
+fn an_item_of_a_profile_that_never_ran_is_unknown() {
+    let data = data_with_profiles("icon-never-ran");
+    let error = icon(&data, PROFILE, ItemKind::World, "w1").unwrap_err();
+    assert!(
+        matches!(error, ContentError::UnknownItem { .. }),
+        "{error:?}"
+    );
+    assert!(!paths::profile_data_dir(&data, PROFILE).exists());
+}
+
+#[test]
+fn an_icon_of_an_unknown_profile_is_an_unknown_profile() {
+    let data = data_with_profiles("icon-unknown-profile");
+    let error = icon(&data, "p9", ItemKind::World, "w1").unwrap_err();
+    assert!(
+        matches!(&error, ContentError::UnknownProfile { id } if id == "p9"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_linked_folder_on_the_way_to_an_icon_is_an_error() {
+    let data = data_with_profiles("icon-linked-folder");
+    let real = data.join("real");
+    fs::create_dir_all(real.join("rp")).unwrap();
+    fs::write(real.join("rp").join(PACK_ICON_FILE), PNG_START).unwrap();
+    let link = packs_dir(&data, PackKind::ResourcePack);
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    symlink(&real, &link).unwrap();
+    let error = icon(&data, PROFILE, ItemKind::ResourcePack, "rp").unwrap_err();
+    assert!(
+        matches!(
+            error,
+            ContentError::LinkedFolder {
+                folder: "resource_packs"
+            }
+        ),
+        "{error:?}"
+    );
+}

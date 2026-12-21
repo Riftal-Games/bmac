@@ -1,6 +1,6 @@
 use std::io;
 
-use launcher_core::content::ContentError;
+use launcher_core::content::{ContentError, ItemKind};
 use launcher_core::google::play::PlayError;
 use launcher_core::google::signin::WINDOW_LABEL;
 use launcher_core::installed::InstalledError;
@@ -148,6 +148,13 @@ fn every_content_error_is_a_fixed_kind() {
         ),
         (ContentError::Profiles(ProfileError::Read(disk())), "disk"),
         (ContentError::Profiles(ProfileError::LinkedFile), "disk"),
+        (
+            ContentError::UnknownItem {
+                kind: ItemKind::World,
+                id: "w9".to_owned(),
+            },
+            "disk",
+        ),
     ];
     for (error, text) in errors {
         let shown = error.to_string();

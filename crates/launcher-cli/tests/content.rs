@@ -238,3 +238,144 @@ fn a_linked_packs_folder_exits_non_zero_without_its_path() {
         "bmac: the behavior_packs folder in the profile's game data is a symbolic link; bmac does not follow it\n"
     );
 }
+
+/// The start of a JPEG file, as the game writes a world icon.
+const JPEG: &[u8] = b"\xff\xd8\xff\xe0\0\x10JFIF\0";
+
+/// The start of a PNG file.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+#[test]
+fn icon_writes_a_worlds_icon_and_prints_its_format() {
+    let data = three_worlds("icon-world");
+    fs::write(worlds_dir(&data).join("w2/world_icon.jpeg"), JPEG).unwrap();
+    let out = data.join("out.jpeg");
+    let out_arg = out.to_str().unwrap();
+    assert_eq!(
+        ok(
+            &data,
+            &["content", "icon", "p2", "world", "w2", "--out", out_arg]
+        ),
+        "jpeg\n"
+    );
+    assert_eq!(fs::read(&out).unwrap(), JPEG);
+}
+
+#[test]
+fn icon_reads_resource_and_behavior_pack_icons_by_their_bytes() {
+    let data = three_packs("icon-packs");
+    fs::write(
+        pack(&data, "resource_packs", "leaves", None).join("pack_icon.png"),
+        PNG,
+    )
+    .unwrap();
+    fs::write(
+        pack(&data, "behavior_packs", "mobs", None).join("pack_icon.png"),
+        JPEG,
+    )
+    .unwrap();
+    let out = data.join("icon");
+    let out_arg = out.to_str().unwrap();
+    assert_eq!(
+        ok(
+            &data,
+            &[
+                "content",
+                "icon",
+                "p2",
+                "resource-pack",
+                "leaves",
+                "--out",
+                out_arg
+            ]
+        ),
+        "png\n"
+    );
+    assert_eq!(fs::read(&out).unwrap(), PNG);
+    assert_eq!(
+        ok(
+            &data,
+            &[
+                "content",
+                "icon",
+                "p2",
+                "behavior-pack",
+                "mobs",
+                "--out",
+                out_arg
+            ]
+        ),
+        "jpeg\n"
+    );
+    assert_eq!(fs::read(&out).unwrap(), JPEG);
+}
+
+#[test]
+fn no_icon_prints_no_icon_exits_zero_and_writes_nothing() {
+    let data = three_worlds("icon-none");
+    let out = data.join("out");
+    let out_arg = out.to_str().unwrap();
+    // w3 has no icon file, and AbCdEfGhIjk='s holds bytes that are neither a JPEG nor a PNG.
+    for id in ["w3", "AbCdEfGhIjk="] {
+        assert_eq!(
+            ok(
+                &data,
+                &["content", "icon", "p2", "world", id, "--out", out_arg]
+            ),
+            "no icon\n"
+        );
+        assert!(!out.exists());
+    }
+    fs::write(&out, b"kept").unwrap();
+    assert_eq!(
+        ok(
+            &data,
+            &["content", "icon", "p2", "world", "w3", "--out", out_arg]
+        ),
+        "no icon\n"
+    );
+    assert_eq!(fs::read(&out).unwrap(), b"kept");
+}
+
+#[test]
+fn icon_of_an_unknown_item_exits_non_zero_and_says_why() {
+    let data = three_worlds("icon-unknown");
+    pack(&data, "resource_packs", "rp", None);
+    let out = data.join("out");
+    let out_arg = out.to_str().unwrap();
+    for (kind, id, said) in [
+        ("world", "w9", "no world has the id \"w9\""),
+        ("world", "../w2", "no world has the id \"../w2\""),
+        ("world", "..", "no world has the id \"..\""),
+        ("world", "", "no world has the id \"\""),
+        ("world", "rp", "no world has the id \"rp\""),
+        ("behavior-pack", "rp", "no behavior pack has the id \"rp\""),
+        ("resource-pack", "w2", "no resource pack has the id \"w2\""),
+    ] {
+        assert_eq!(
+            fails(
+                &data,
+                &["content", "icon", "p2", kind, id, "--out", out_arg]
+            ),
+            format!("bmac: {said}\n")
+        );
+    }
+    assert_eq!(
+        fails(
+            &data,
+            &["content", "icon", "p9", "world", "w2", "--out", out_arg]
+        ),
+        "bmac: no profile has the id \"p9\"\n"
+    );
+    assert!(!out.exists());
+}
+
+#[test]
+fn icon_needs_a_known_kind_and_an_out_file() {
+    let data = three_worlds("icon-args");
+    fails(
+        &data,
+        &["content", "icon", "p2", "skin", "w2", "--out", "x"],
+    );
+    fails(&data, &["content", "icon", "p2", "world", "w2"]);
+}

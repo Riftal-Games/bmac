@@ -15,6 +15,8 @@
 //! reaches the UI, so it is cleaned ([`clean_name`]), and a file that is missing, a link, unreadable, or gives a
 //! name that cleans to nothing gives way to the folder name.
 //!
+//! [`icon`] reads one world's or pack's picture, by its id ([`item_folder`] checks the id).
+//!
 //! Entries whose name starts with `.`, holds a control character or is not UTF-8 are skipped, as are files.
 //! Nothing here follows a symbolic link: a linked folder on the way to the worlds or packs is an error, and a
 //! linked world or pack folder, or a linked file in one, counts as absent. Nothing here writes, so a profile that
@@ -67,6 +69,16 @@ const MANIFEST_READ_MAX: usize = 1024 * 1024;
 
 /// The most of `texts/en_US.lang` read, in bytes. A pack's own texts are rarely more than a few KiB.
 const LANG_READ_MAX: usize = 256 * 1024;
+
+/// The largest icon returned, in bytes. A game-made world icon is an 800x450 JPEG of a few KiB and pack icons are
+/// small PNGs; the cap keeps a hostile pack from sending megabytes through the app's IPC.
+pub const ICON_READ_MAX: u64 = 2 * 1024 * 1024;
+
+/// How a JPEG file starts: the start-of-image marker and the first byte of the next marker.
+const JPEG_START: [u8; 3] = [0xFF, 0xD8, 0xFF];
+
+/// How a PNG file starts.
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
 
 /// The longest name, in characters, after cleaning.
 pub const WORLD_NAME_MAX_CHARS: usize = 100;
@@ -129,6 +141,101 @@ impl PackKind {
             Self::ResourcePack => "resource_packs",
             Self::BehaviorPack => "behavior_packs",
         }
+    }
+}
+
+/// What a single world or pack is, as an id names one within its kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemKind {
+    World,
+    ResourcePack,
+    BehaviorPack,
+}
+
+impl ItemKind {
+    /// The folder in the game data folder that holds items of this kind.
+    fn folder(self) -> &'static str {
+        match self {
+            Self::World => WORLDS_FOLDER,
+            Self::ResourcePack => PackKind::ResourcePack.folder(),
+            Self::BehaviorPack => PackKind::BehaviorPack.folder(),
+        }
+    }
+
+    /// The picture file in an item's folder.
+    fn icon_file(self) -> &'static str {
+        match self {
+            Self::World => ICON_FILE,
+            Self::ResourcePack | Self::BehaviorPack => PACK_ICON_FILE,
+        }
+    }
+
+    /// The kind in words, as messages name it.
+    fn noun(self) -> &'static str {
+        match self {
+            Self::World => "world",
+            Self::ResourcePack => "resource pack",
+            Self::BehaviorPack => "behavior pack",
+        }
+    }
+}
+
+impl From<PackKind> for ItemKind {
+    fn from(kind: PackKind) -> Self {
+        match kind {
+            PackKind::ResourcePack => Self::ResourcePack,
+            PackKind::BehaviorPack => Self::BehaviorPack,
+        }
+    }
+}
+
+/// How an icon's bytes are encoded, as its first bytes say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IconFormat {
+    Jpeg,
+    Png,
+}
+
+impl IconFormat {
+    /// `jpeg` or `png`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpeg",
+            Self::Png => "png",
+        }
+    }
+
+    /// The format `bytes` start with, whatever the file is called.
+    fn sniff(bytes: &[u8]) -> Option<Self> {
+        if bytes.starts_with(&JPEG_START) {
+            Some(Self::Jpeg)
+        } else if bytes.starts_with(&PNG_SIGNATURE) {
+            Some(Self::Png)
+        } else {
+            None
+        }
+    }
+}
+
+/// A world's or pack's picture, as the file holds it. Holds no path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Icon {
+    format: IconFormat,
+    bytes: Vec<u8>,
+}
+
+impl Icon {
+    pub fn format(&self) -> IconFormat {
+        self.format
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
     }
 }
 
@@ -211,6 +318,66 @@ pub fn packs(data_dir: &Path, profile_id: &str) -> Result<Vec<Pack>, ContentErro
             .then_with(|| a.id.cmp(&b.id))
     });
     Ok(packs)
+}
+
+/// The icon of the `kind` item `id` in the profile `profile_id`: `world_icon.jpeg` for a world, `pack_icon.png` for
+/// a pack, typed by its first bytes rather than its name. `None` when the file is missing, not a regular file, a
+/// link, over [`ICON_READ_MAX`] bytes, or neither a JPEG nor a PNG. An id [`item_folder`] refuses is
+/// [`ContentError::UnknownItem`].
+pub fn icon(
+    data_dir: &Path,
+    profile_id: &str,
+    kind: ItemKind,
+    id: &str,
+) -> Result<Option<Icon>, ContentError> {
+    let folder = item_folder(data_dir, profile_id, kind, id)?;
+    Ok(read_icon(&folder.join(kind.icon_file())))
+}
+
+/// The folder of the `kind` item `id` in the profile `profile_id`. The id must be one the listing shows: a single
+/// path component that is not empty, starts with no `.`, holds no `/` and no control character (NUL among them),
+/// and names a folder, not a link, of that kind. Anything else is [`ContentError::UnknownItem`].
+pub fn item_folder(
+    data_dir: &Path,
+    profile_id: &str,
+    kind: ItemKind,
+    id: &str,
+) -> Result<PathBuf, ContentError> {
+    known_profile(data_dir, profile_id)?;
+    let unknown = || ContentError::UnknownItem {
+        kind,
+        id: id.to_owned(),
+    };
+    if id.is_empty() || id.starts_with('.') || id.contains('/') || id.chars().any(char::is_control)
+    {
+        return Err(unknown());
+    }
+    let Some(parent) = content_folder(data_dir, profile_id, kind.folder())? else {
+        return Err(unknown());
+    };
+    let folder = parent.join(id);
+    match fs::symlink_metadata(&folder) {
+        Ok(meta) if meta.is_dir() => Ok(folder),
+        Ok(_) => Err(unknown()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(unknown()),
+        Err(error) => Err(ContentError::Read(error)),
+    }
+}
+
+/// The icon file at `path`, or `None` for the cases [`icon`] lists. The size is checked before any byte is read.
+fn read_icon(path: &Path) -> Option<Icon> {
+    let (file, meta) = open_regular(path)?;
+    if meta.len() > ICON_READ_MAX {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    // The file can grow between the size check and the read; one byte past the cap catches that.
+    file.take(ICON_READ_MAX + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > ICON_READ_MAX {
+        return None;
+    }
+    let format = IconFormat::sniff(&bytes)?;
+    Some(Icon { format, bytes })
 }
 
 /// The folders in `folder`, each as its name and path, leaving out the entries the module docs say are skipped.
@@ -340,21 +507,26 @@ fn pack(folder: &Path, kind: PackKind, id: String) -> Pack {
 /// The first `max` bytes of the regular file at `path`, and whether the file goes on past them; `None` when the
 /// file is missing, not a regular file, a link, or cannot be read.
 fn read_start(path: &Path, max: usize) -> Option<(Vec<u8>, bool)> {
-    // O_NONBLOCK keeps a FIFO put in the file's place from blocking the open; it changes nothing for a regular file.
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
-        .open(path)
-        .ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
+    let (file, _) = open_regular(path)?;
     let mut bytes = Vec::new();
     // One byte past the limit tells a file of exactly `max` bytes from a longer one.
     file.take(max as u64 + 1).read_to_end(&mut bytes).ok()?;
     let cut = bytes.len() > max;
     bytes.truncate(max);
     Some((bytes, cut))
+}
+
+/// The regular file at `path`, opened for reading, and its metadata; `None` when the file is missing, not a regular
+/// file, a link, or cannot be opened.
+fn open_regular(path: &Path) -> Option<(fs::File, fs::Metadata)> {
+    // O_NONBLOCK keeps a FIFO put in the file's place from blocking the open; it changes nothing for a regular file.
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    meta.is_file().then_some((file, meta))
 }
 
 /// The first line of the name file, from its first [`NAME_READ_MAX`] bytes, or `None` when the file is missing,
@@ -435,7 +607,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
-/// Why listing a profile's content failed. Holds no path.
+/// Why reading a profile's content failed. Holds no path.
 #[derive(Debug)]
 pub enum ContentError {
     UnknownProfile {
@@ -449,6 +621,11 @@ pub enum ContentError {
         folder: &'static str,
     },
     Read(io::Error),
+    /// No folder of this kind has the id, or the id is not one a listing shows ([`item_folder`]).
+    UnknownItem {
+        kind: ItemKind,
+        id: String,
+    },
 }
 
 impl fmt::Display for ContentError {
@@ -469,6 +646,7 @@ impl fmt::Display for ContentError {
                 "the {folder} folder in the profile's game data is a symbolic link; bmac does not follow it"
             ),
             Self::Read(error) => write!(f, "could not read the profile's game data: {error}"),
+            Self::UnknownItem { kind, id } => write!(f, "no {} has the id {id:?}", kind.noun()),
         }
     }
 }

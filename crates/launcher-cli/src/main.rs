@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
-use launcher_core::content::{self, Pack, World};
+use launcher_core::content::{self, ItemKind, Pack, World};
 use launcher_core::endpoints::{Endpoints, Google};
 use launcher_core::gamebundle;
 use launcher_core::google::auth::Client;
@@ -151,6 +151,38 @@ enum ContentCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Write a world's or pack's icon to a file, as the game data holds it, and print its format, "jpeg" or "png",
+    /// which comes from the file's first bytes. Prints "no icon" and writes nothing when there is no icon, when it is
+    /// over 2 MiB, a link, or neither a JPEG nor a PNG; both exit 0. An id that is not one "bmac content worlds" or
+    /// "bmac content packs" lists for that kind exits 1.
+    Icon {
+        /// The profile's id, as "bmac profiles list" prints it.
+        profile: String,
+        kind: ItemArg,
+        /// The world's or pack's id, as "bmac content worlds" or "bmac content packs" prints it.
+        id: String,
+        /// The file to write the icon to. Replaced if it exists.
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+/// The kind of item `bmac content icon` reads.
+#[derive(Clone, Copy, ValueEnum)]
+enum ItemArg {
+    World,
+    ResourcePack,
+    BehaviorPack,
+}
+
+impl From<ItemArg> for ItemKind {
+    fn from(kind: ItemArg) -> Self {
+        match kind {
+            ItemArg::World => Self::World,
+            ItemArg::ResourcePack => Self::ResourcePack,
+            ItemArg::BehaviorPack => Self::BehaviorPack,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -263,6 +295,12 @@ fn main() -> ExitCode {
             content_worlds(&profile, json)
         }
         Command::Content(ContentCommand::Packs { profile, json }) => content_packs(&profile, json),
+        Command::Content(ContentCommand::Icon {
+            profile,
+            kind,
+            id,
+            out,
+        }) => content_icon(&profile, kind.into(), &id, &out),
         Command::GameBundle { client } => game_bundle(&client),
         Command::Launch {
             profile,
@@ -812,6 +850,24 @@ fn pack_line(pack: &Pack) -> String {
         pack.name(),
         pack.version().unwrap_or("-")
     )
+}
+
+fn content_icon(profile: &str, kind: ItemKind, id: &str, out: &Path) -> ExitCode {
+    let text = || -> CliResult<String> {
+        let Some(icon) = content::icon(&paths::data_dir()?, profile, kind, id)? else {
+            return Ok("no icon\n".to_owned());
+        };
+        std::fs::write(out, icon.bytes())
+            .map_err(|error| format!("could not write the icon: {error}"))?;
+        Ok(format!("{}\n", icon.format().as_str()))
+    };
+    match text() {
+        Ok(text) => write_stdout(&text),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// The version code of `name` in the version list, which is read before anything is sent to Google.
