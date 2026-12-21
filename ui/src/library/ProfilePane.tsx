@@ -11,6 +11,7 @@ import { ease, focusRing } from "./motion";
 import { ProfileOptions } from "./ProfileOptions";
 import { VERSIONS_FAILED } from "./profileText";
 import type { ProfilesView } from "./ProfileList";
+import { ContentTabs, ContentTabsOutline } from "./ContentTabs";
 import type { VersionChoices } from "./versionChoices";
 import { VersionPicker } from "./VersionPicker";
 
@@ -328,7 +329,7 @@ function Header({
 
 /**
  * The selected profile's header: its name with its options menu, a picker that sets its game version, and the main
- * action.
+ * action. Its content tabs sit under it.
  */
 export function ProfilePane({
   view,
@@ -369,6 +370,9 @@ export function ProfilePane({
           ) : (
             <Outline pulse={false} />
           ))}
+      </div>
+      <div className="relative flex flex-1 flex-col">
+        {ready ? <ContentTabs /> : <ContentTabsOutline pulse={view.status === "loading"} />}
       </div>
     </div>
   );

@@ -122,3 +122,31 @@ export function TrashIcon() {
     </Icon>
   );
 }
+
+export function WorldIcon({ size }: { size?: number }) {
+  return (
+    <Icon size={size}>
+      <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" />
+      <path d="M4 7.5l8 4.5 8-4.5" />
+      <path d="M12 12v9" />
+    </Icon>
+  );
+}
+
+export function AddOnIcon({ size }: { size?: number }) {
+  return (
+    <Icon size={size}>
+      <path d="M5 8h3.5a2 2 0 1 1 4 0H16v3.5a2 2 0 1 1 0 4V19H5z" />
+    </Icon>
+  );
+}
+
+export function ResourcePackIcon({ size }: { size?: number }) {
+  return (
+    <Icon size={size}>
+      <path d="M12 4l8 4-8 4-8-4z" />
+      <path d="M4 12l8 4 8-4" />
+      <path d="M4 16l8 4 8-4" />
+    </Icon>
+  );
+}
