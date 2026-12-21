@@ -40,3 +40,4 @@ The app can read a profile's packs and any world's or pack's icon through thin c
   already its dependency), so src-tauri stays a wrapper.
 
 ## Log
+T-105 maps `ContentError::UnknownItem` to `disk` in src-tauri/src/ipc.rs as a stopgap; this task's `unknown_item` kind replaces that arm and its line in ipc/tests.rs.

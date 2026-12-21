@@ -10,6 +10,8 @@ paths:
   - crates/launcher-core/src/content/**
   - crates/launcher-cli/src/**
   - crates/launcher-cli/tests/content.rs
+  - src-tauri/src/ipc.rs
+  - src-tauri/src/ipc/tests.rs
 ---
 
 ## Goal
@@ -37,3 +39,5 @@ size, for the app to show.
   hostile pack from making the app send megabytes through IPC.
 
 ## Log
+552d652 Start T-105
+Paths widened to src-tauri/src/ipc.rs and ipc/tests.rs: src-tauri's `From<ContentError> for ErrorKind` matches every variant, so a new `UnknownItem` does not compile without an arm. T-105 maps it to `disk` with a test; T-106 brings the `unknown_item` kind and replaces that arm.
