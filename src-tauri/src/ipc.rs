@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use launcher_core::apk::extract::ExtractError;
 use launcher_core::apk::remote::RemoteZipError;
+use launcher_core::content::ContentError;
 use launcher_core::download::DownloadError;
 use launcher_core::google::auth::{AuthError, Refusal};
 use launcher_core::google::checkin::CheckinError;
@@ -216,6 +217,18 @@ impl From<ProfileError> for ErrorKind {
             | ProfileError::Write(_)
             | ProfileError::Versions(_) => Self::Disk,
             ProfileError::Invalid(_) | ProfileError::NewerSchema { .. } => Self::Unusable,
+        }
+    }
+}
+
+impl From<ContentError> for ErrorKind {
+    /// A profiles file that is not JSON or comes from a newer bmac is `unusable`; one the system will not open or
+    /// that is a link is `disk`, as the profile commands report it.
+    fn from(error: ContentError) -> Self {
+        match error {
+            ContentError::UnknownProfile { .. } => Self::UnknownProfile,
+            ContentError::LinkedFolder { .. } | ContentError::Read(_) => Self::Disk,
+            ContentError::Profiles(error) => error.into(),
         }
     }
 }

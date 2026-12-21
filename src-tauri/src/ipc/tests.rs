@@ -1,5 +1,6 @@
 use std::io;
 
+use launcher_core::content::ContentError;
 use launcher_core::google::play::PlayError;
 use launcher_core::google::signin::WINDOW_LABEL;
 use launcher_core::installed::InstalledError;
@@ -114,13 +115,58 @@ fn every_profile_error_is_a_fixed_kind() {
     }
 }
 
+#[test]
+fn every_content_error_is_a_fixed_kind() {
+    let disk = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let errors = [
+        (
+            ContentError::UnknownProfile {
+                id: "p9".to_owned(),
+            },
+            "unknown_profile",
+        ),
+        (
+            ContentError::LinkedFolder {
+                folder: "profile-data",
+            },
+            "disk",
+        ),
+        (
+            ContentError::LinkedFolder {
+                folder: "minecraftWorlds",
+            },
+            "disk",
+        ),
+        (ContentError::Read(disk()), "disk"),
+        (
+            ContentError::Profiles(ProfileError::Invalid("the file's own words".to_owned())),
+            "unusable",
+        ),
+        (
+            ContentError::Profiles(ProfileError::NewerSchema { schema: 2 }),
+            "unusable",
+        ),
+        (ContentError::Profiles(ProfileError::Read(disk())), "disk"),
+        (ContentError::Profiles(ProfileError::LinkedFile), "disk"),
+    ];
+    for (error, text) in errors {
+        let shown = error.to_string();
+        assert_eq!(
+            serde_json::to_value(ErrorKind::from(error)).unwrap(),
+            json!(text),
+            "{shown}"
+        );
+    }
+}
+
 /// The app's command sources, without their test files.
-const SOURCES: [(&str, &str); 5] = [
+const SOURCES: [(&str, &str); 6] = [
     ("lib.rs", include_str!("../lib.rs")),
     ("google.rs", include_str!("../google.rs")),
     ("download.rs", include_str!("../download.rs")),
     ("profiles.rs", include_str!("../profiles.rs")),
     ("game.rs", include_str!("../game.rs")),
+    ("content.rs", include_str!("../content.rs")),
 ];
 
 /// Each `#[tauri::command]` function's name and the first line of its body.

@@ -1,5 +1,6 @@
 //! Tauri commands. Thin wrappers over `launcher-core`; no logic lives here.
 
+mod content;
 mod download;
 mod game;
 mod google;
@@ -103,6 +104,7 @@ pub fn run() {
             game::game_check,
             game::game_launch,
             game::game_stop,
+            content::content_worlds,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the bmac app");
