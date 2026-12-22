@@ -3,7 +3,7 @@ id: T-110
 title: Import a .mcworld into a profile with bmac content import
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-109]
 e2e: false
 paths:

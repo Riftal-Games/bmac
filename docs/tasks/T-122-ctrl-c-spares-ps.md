@@ -3,7 +3,7 @@ id: T-122
 title: Keep Ctrl+C from killing the check on the running game
 milestone: M1
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:

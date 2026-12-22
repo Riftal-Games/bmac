@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-106 (packs and icon commands)
-In progress: T-100 (magenta world previews, core), T-107 (world previews), T-109 (archive unpacking), in parallel.
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-108 and T-110. Also todo: T-121 (other GL stack arguments, core), T-122 (Ctrl+C kills the running-game check).
+Last merged: T-109 (unpack world and pack archives)
+In progress: T-100 (magenta world previews, core), T-107 (world previews), T-110 (import a .mcworld), T-122 (Ctrl+C kills the running-game check), in parallel.
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-108 and T-111. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -37,7 +37,7 @@ Waiting on Nasir (S-1):
 | T-076 | Check the game again once a chosen version is saved | ui | done |
 | T-100 | Save real world previews instead of solid magenta | core | in_progress |
 | T-121 | Pass stack arguments correctly in the other GL calls the game imports | core | todo |
-| T-122 | Keep Ctrl+C from killing the check on the running game | backend | todo |
+| T-122 | Keep Ctrl+C from killing the check on the running game | backend | in_progress |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | done |
@@ -197,8 +197,8 @@ per world); one manual check after T-116 that an imported pack shows in the game
 | T-106 | Expose the content tabs' remaining reads as Tauri commands | backend | done |
 | T-107 | Show each world's preview image in the Worlds list | ui | in_progress |
 | T-108 | List the selected profile's packs in the Add-ons and Resource packs tabs | ui | todo |
-| T-109 | Unpack an untrusted world or pack archive into a temp folder within limits | backend | in_progress |
-| T-110 | Import a .mcworld into a profile with bmac content import | backend | todo |
+| T-109 | Unpack an untrusted world or pack archive into a temp folder within limits | backend | done |
+| T-110 | Import a .mcworld into a profile with bmac content import | backend | in_progress |
 | T-111 | Import a .mcpack into the pack folder its manifest names | backend | todo |
 | T-112 | Import every pack and world inside a .mcaddon | backend | todo |
 | T-113 | Delete a world or pack from a profile with bmac content delete | backend | todo |
