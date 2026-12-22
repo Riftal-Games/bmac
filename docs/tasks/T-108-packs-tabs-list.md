@@ -3,13 +3,15 @@ id: T-108
 title: List the selected profile's packs in the Add-ons and Resource packs tabs
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-107]
 e2e: true
 paths:
   - ui/src/ipc/content.ts
   - ui/src/ipc/content.test.ts
   - ui/src/library/**
+  - ui/src/versions/Download.test.tsx
+  - ui/src/google/PlayTerms.test.tsx
 ---
 
 ## Goal
@@ -35,3 +37,4 @@ icon, name and version.
 - An add-on made of a behaviour pack and a resource pack shows in both tabs (T-104 Context).
 
 ## Log
+Paths include the two tests whose mocks refuse unknown commands: they need `content_packs` as they needed `content_worlds` in T-103. From T-107: `contentIcon` takes the item kind, `useWorldIcons.ts` holds the icon rules, and tiles are 64x36 for worlds.
