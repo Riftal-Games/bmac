@@ -22,7 +22,7 @@ A full E2E run no longer stalls because the app's window stopped drawing.
 - [ ] With the fix, that same reproduction passes 10 runs in a row. Paste the counts.
 - [ ] Any change to the app is compiled only with the `e2e` feature.
 - [ ] `pick` in e2e/specs/library.e2e.ts focuses its element when a click doesn't land: today `element.focus is not a
-      function` is thrown there. The same for `showTab` once T-108 is merged.
+      function` is thrown there.
 - [ ] A stalled window ends the library spec with one clear failure, not 15 tests timing out over 14 minutes.
 - [ ] `scripts/gate.sh full` passes.
 
@@ -42,3 +42,4 @@ A full E2E run no longer stalls because the app's window stopped drawing.
 ## Log
 Second sighting, in T-108's full gate: the library spec's first test timed out after 60 s and 20 of 21 failed, while the three specs before it passed in the same run. No pack was seeded yet. It blocks merges, so it goes first.
 Third sighting, in T-122's full gate: the first four google-download tests failed, each waiting for an animation to end, then the window recovered after about 20 s and the rest passed. Merges wait for this task.
+Builder (476d906; Opus 5.6): a window that completely covers the app makes WebKit report the page as hidden and draw no frames, so animations never end. Load and two runs at once did not do it. With the `e2e` feature the main window now stays on top, and a shared check ends a spec file with one failure when no frame is drawn. Covered, 0 of 5 runs passed before and 10 of 10 after; full gate PASS. `showTab` is fixed on T-108's branch instead. Which window covered the app in the real sightings is not known.
