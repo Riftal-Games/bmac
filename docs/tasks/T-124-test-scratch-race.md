@@ -9,6 +9,7 @@ e2e: false
 paths:
   - crates/**/tests.rs
   - crates/**/tests/**
+  - src-tauri/src/**/tests.rs
 ---
 
 ## Goal
@@ -19,7 +20,7 @@ The launch tests no longer fail at random because one test cleans up the folder 
       from `create_dir_all` while another thread removes the empty parent folder. If that is not the cause, say what is.
 - [ ] No test's cleanup can make another test's folder creation fail. Folders are still removed when a test ends, and
       the client's socket path stays under the 103-byte limit.
-- [ ] Every other test helper in `crates/` that removes a folder shared between tests gets the same fix, or the report
+- [ ] Every other test helper in `crates/` and `src-tauri/` that removes a folder shared between tests gets the same fix, or the report
       says there is none.
 - [ ] The launcher-core launch tests pass 50 runs in a row under load. Paste the counts.
 - [ ] `scripts/gate.sh fast` passes.
@@ -36,3 +37,5 @@ The launch tests no longer fail at random because one test cleans up the folder 
   folder. This is read from the code, not proved.
 
 ## Log
+
+The same `remove_dir(parent)` is in launch/tests.rs, launch/running/tests.rs, launcher-cli/tests/launch.rs and src-tauri/src/game/tests.rs.
