@@ -17,12 +17,13 @@
 //! deleted: only ever packs the new one replaces.
 //!
 //! One import at a time changes a pack folder: each holds an exclusive `flock` on it from looking for the packs to
-//! replace until its last rename ([`lock`]).
+//! replace until its last rename ([`lock`]). It looks once, before its first rename, for all the packs it adds there
+//! ([`Installed`]), so the lock is held no longer for an add-on of many packs than reading each manifest once takes.
 
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ use std::path::{Path, PathBuf};
 use rustix::fs::RenameFlags;
 
 use super::{Moves, root_with};
+use crate::content::manifest::Manifest;
 use crate::content::{self, ContentError, MANIFEST_FILE, PackKind};
 
 /// The module types that make a pack a behaviour pack, whatever its other modules are.
@@ -97,11 +99,6 @@ impl NewPack {
     pub(super) fn same_as(&self, other: &Self) -> bool {
         self.kind == other.kind && self.uuid == other.uuid
     }
-
-    /// The packs in the folder `packs` that this one is to replace, each as its id and folder.
-    pub(super) fn replaces(&self, packs: &Path) -> Result<Vec<(String, PathBuf)>, ContentError> {
-        with_uuid(packs, &self.uuid)
-    }
 }
 
 /// Waits for the lock of each of `pack_folders`, which may name a folder more than once, and holds them until the
@@ -121,18 +118,33 @@ pub(super) fn lock<'a>(
         .collect()
 }
 
-/// The packs in the folder `packs` whose manifest gives `uuid`, in any case but otherwise exactly, each as its id and
-/// folder.
-fn with_uuid(packs: &Path, uuid: &str) -> Result<Vec<(String, PathBuf)>, ContentError> {
-    let mut found = content::folders(packs)?;
-    found.retain(|(_, folder)| {
-        content::read_manifest(folder).is_some_and(|manifest| {
-            manifest
-                .uuid()
-                .is_some_and(|u| u.eq_ignore_ascii_case(uuid))
-        })
-    });
-    Ok(found)
+/// The packs a pack folder has, each as its id and folder, by the uuid its manifest gives, in lower case. A pack whose
+/// manifest gives anything but a UUID in text form is not in it, as no new pack can replace that one.
+///
+/// Read it with the folder's lock held ([`lock`]), and use it no longer than the lock is.
+#[derive(Debug)]
+pub(super) struct Installed(HashMap<String, Vec<(String, PathBuf)>>);
+
+impl Installed {
+    /// Reads the manifest of every pack in the folder `packs`.
+    pub(super) fn read(packs: &Path) -> Result<Self, ContentError> {
+        let mut by_uuid: HashMap<_, Vec<_>> = HashMap::new();
+        for (id, folder) in content::folders(packs)? {
+            let manifest = content::read_manifest(&folder);
+            if let Some(uuid) = manifest.as_ref().and_then(Manifest::uuid)
+                && is_uuid(uuid)
+            {
+                let same = by_uuid.entry(uuid.to_ascii_lowercase()).or_default();
+                same.push((id, folder));
+            }
+        }
+        Ok(Self(by_uuid))
+    }
+
+    /// Takes out the packs that `new` is to replace, so that no other pack replaces them too.
+    pub(super) fn take_replaced_by(&mut self, new: &NewPack) -> Vec<(String, PathBuf)> {
+        self.0.remove(&new.uuid).unwrap_or_default()
+    }
 }
 
 /// Moves the pack at `waiting` into the folder `packs` and those in `replaced` to `temp`, and returns the new pack's

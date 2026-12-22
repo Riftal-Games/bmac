@@ -545,6 +545,42 @@ fn import_adds_every_pack_in_an_addon_or_none() {
 }
 
 #[test]
+fn import_adds_the_packs_of_an_addon_with_one_folder_around_them() {
+    let data = data_with_profiles("import-addon-folder");
+    let behavior = fixture::pack_zip("", "Mobs", BEHAVIOR_UUID, "data");
+    let resource = fixture::pack_zip("", "Leaves", RESOURCE_UUID, "resources");
+    let two_folders = picked(
+        &data,
+        "two.mcaddon",
+        &fixture::zip(&[("One/b.mcpack", &behavior), ("Two/r.mcpack", &resource)]),
+    );
+    assert_eq!(
+        fails(&data, &["content", "import", "p2", &two_folders]),
+        "bmac: the file is not a complete Minecraft world (.mcworld), pack (.mcpack) or add-on (.mcaddon)\n"
+    );
+    assert_eq!(ok(&data, &["content", "packs", "p2"]), "");
+
+    let one_folder = picked(
+        &data,
+        "one.mcaddon",
+        &fixture::zip(&[
+            ("Add-on/mobs.mcpack", &behavior),
+            ("Add-on/leaves.mcpack", &resource),
+        ]),
+    );
+    let resource_line = format!("resource_pack\t{RESOURCE_UUID}\tLeaves");
+    let behavior_line = format!("behavior_pack\t{BEHAVIOR_UUID}\tMobs");
+    assert_eq!(
+        ok(&data, &["content", "import", "p2", &one_folder]),
+        format!("{resource_line}\n{behavior_line}\n")
+    );
+    assert_eq!(
+        ok(&data, &["content", "packs", "p2"]),
+        format!("{resource_line}\t1.0.0\n{behavior_line}\t1.0.0\n")
+    );
+}
+
+#[test]
 fn a_pack_of_a_kind_bmac_does_not_import_says_so_and_adds_nothing() {
     let data = data_with_profiles("import-skins");
     let file = picked(

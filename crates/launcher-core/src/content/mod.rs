@@ -555,6 +555,8 @@ fn regular(path: &Path) -> Option<fs::Metadata> {
 /// The manifest of the pack in `folder`, or `None` when it is missing, not a regular file, a link, longer than
 /// [`MANIFEST_READ_MAX`], or not JSON.
 fn read_manifest(folder: &Path) -> Option<Manifest> {
+    #[cfg(test)]
+    tests::MANIFESTS_READ.with_borrow_mut(|read| read.push(folder.to_path_buf()));
     let (bytes, _) = read_start(&folder.join(MANIFEST_FILE), MANIFEST_READ_MAX)?;
     manifest::parse(&bytes).ok()
 }

@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
+use std::process::Command;
+use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use super::*;
 use crate::content::archive::ArchiveError;
@@ -10,7 +13,7 @@ use crate::content::fixture::{
 };
 use crate::content::import::tests::{Setup, names};
 use crate::content::import::{Imported, Step, import, import_with};
-use crate::content::tests::PROFILE;
+use crate::content::tests::{MANIFESTS_READ, PROFILE};
 use crate::content::{packs, worlds};
 
 const RESOURCE: &str = "0c9a6e2c-3f5b-4c8e-9d1a-2b3c4d5e6f70";
@@ -29,6 +32,9 @@ fn manifest(name: &str, uuid: &str, module_type: &str) -> Vec<u8> {
         .to_string()
         .into_bytes()
 }
+
+/// A file's name in an archive, and what it holds.
+type ZipFile<'a> = (&'a str, &'a [u8]);
 
 fn addon_file(s: &Setup, entries: &[(&str, &[u8])]) -> PathBuf {
     s.file("picked.mcaddon", &zip(entries))
@@ -178,14 +184,175 @@ fn a_manifest_at_the_root_makes_the_whole_file_one_pack() {
     s.assert_no_temp_folder();
 }
 
+/// The add-on's folder as Finder and `ditto` compress it. Finder's archives are the ones with a `__MACOSX` folder.
+#[test]
+fn a_folder_compressed_with_ditto_is_imported() {
+    for (case, options) in [
+        ("plain", &["-c", "-k", "--keepParent"][..]),
+        ("finder", &["-c", "-k", "--sequesterRsrc", "--keepParent"]),
+    ] {
+        let s = Setup::new(&format!("addon-ditto-{case}"));
+        let folder = s.data.join("My Add-on");
+        fs::create_dir_all(folder.join("b")).unwrap();
+        let resource = folder.join("r.mcpack");
+        fs::write(&resource, resource_pack("R")).unwrap();
+        fs::write(
+            folder.join("b/manifest.json"),
+            manifest("B", BEHAVIOR, "data"),
+        )
+        .unwrap();
+        fs::write(folder.join("w.mcworld"), world_zip("", "World")).unwrap();
+        // Metadata, which macOS keeps in a `._` file in the archive.
+        for path in [&folder, &resource] {
+            run(Command::new("/usr/bin/xattr")
+                .args(["-w", "com.example.note", "x"])
+                .arg(path));
+        }
+        let file = s.data.join("My Add-on.mcaddon");
+        run(Command::new("/usr/bin/ditto")
+            .args(options)
+            .args([&folder, &file]));
+        let bytes = fs::read(&file).unwrap();
+        let has = |name: &[u8]| bytes.windows(name.len()).any(|found| found == name);
+        assert!(has(b"/._r.mcpack"), "{case}");
+        assert_eq!(has(b"__MACOSX/"), case == "finder");
+
+        import(&s.data, PROFILE, &file).unwrap();
+        assert_eq!(
+            listed(&s),
+            [
+                format!("behavior_packs/{BEHAVIOR} B"),
+                format!("resource_packs/{RESOURCE} R"),
+                "world World".to_owned()
+            ],
+            "{case}"
+        );
+        s.assert_no_temp_folder();
+    }
+}
+
+fn run(command: &mut Command) {
+    let status = command.status().unwrap();
+    assert!(status.success(), "{command:?}: {status}");
+}
+
+#[test]
+fn the_only_folder_is_looked_into_when_the_root_has_no_item() {
+    let resource = resource_pack("R");
+    let behavior = manifest("B", BEHAVIOR, "data");
+    let nested = zip(&[("x.mcpack", &resource)]);
+    let both: &[_] = &[
+        format!("behavior_packs/{BEHAVIOR} B"),
+        format!("resource_packs/{RESOURCE} R"),
+    ];
+    let cases: [(&str, &[ZipFile], &[String]); 4] = [
+        (
+            "beside what is no folder to look into",
+            &[
+                ("Add-on/b/manifest.json", &behavior),
+                ("Add-on/r.mcpack", &resource),
+                ("Add-on/deeper/bad.mcpack", b"not a zip"),
+                ("Add-on/._r.mcpack", b"not a zip"),
+                ("__MACOSX/Add-on/._r.mcpack", b"not a zip"),
+                (".hidden/bad.mcpack", b"not a zip"),
+                ("read me.txt", b"x"),
+                ("inner.mcaddon", &nested),
+            ],
+            both,
+        ),
+        (
+            "named like a pack",
+            &[
+                ("Add-on.mcpack/b/manifest.json", &behavior),
+                ("Add-on.mcpack/r.mcpack", &resource),
+            ],
+            both,
+        ),
+        (
+            "with an item at the root",
+            &[
+                ("Add-on/bad.mcpack", b"not a zip"),
+                ("b/manifest.json", &behavior),
+            ],
+            &both[..1],
+        ),
+        (
+            "with a file at the root that is an item",
+            &[
+                ("Add-on/b/manifest.json", &behavior),
+                ("r.mcpack", &resource),
+            ],
+            &both[1..],
+        ),
+    ];
+    for (n, (case, entries, wanted)) in cases.into_iter().enumerate() {
+        let s = Setup::new(&format!("addon-only-folder-{n}"));
+        try_import(&s, entries).unwrap();
+        assert_eq!(listed(&s), wanted, "{case}");
+        s.assert_no_temp_folder();
+    }
+}
+
+#[test]
+fn an_item_in_the_only_folder_that_cannot_be_added_refuses_the_addon() {
+    let s = Setup::new("addon-only-folder-bad");
+    with_old_content(&s);
+    let before = game_files(&s);
+    let (resource, skins) = (
+        resource_pack("R"),
+        pack_zip("", "Skins", BEHAVIOR, "skin_pack"),
+    );
+    let twin = manifest("Twin", RESOURCE, "resources");
+    for (name, bytes) in [("s.mcpack", &skins), ("twin/manifest.json", &twin)] {
+        let name = format!("Add-on/{name}");
+        let error = try_import(&s, &[("Add-on/r.mcpack", &resource), (&name, bytes)]).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                ContentError::Unsupported | ContentError::RepeatedPack
+            ),
+            "{name}: {error:?}"
+        );
+        assert_eq!(game_files(&s), before, "{name}");
+        s.assert_no_temp_folder();
+    }
+}
+
+#[test]
+fn a_pack_file_in_a_pack_file_in_an_addon_stays_packed() {
+    let inner = behavior_pack("Inner");
+    let outer = zip(&[
+        ("manifest.json", &manifest("Outer", RESOURCE, "resources")),
+        ("inner.mcpack", &inner),
+    ]);
+    for (n, name) in ["outer.mcpack", "Add-on/outer.mcpack"]
+        .into_iter()
+        .enumerate()
+    {
+        let s = Setup::new(&format!("addon-packed-{n}"));
+        try_import(&s, &[(name, &outer)]).unwrap();
+        assert_eq!(listed(&s), [format!("resource_packs/{RESOURCE} Outer")]);
+        let pack = game_folder(&s, "resource_packs").join(RESOURCE);
+        assert_eq!(names(&pack), ["inner.mcpack", "manifest.json"]);
+        assert_eq!(fs::read(pack.join("inner.mcpack")).unwrap(), inner);
+        s.assert_no_temp_folder();
+    }
+}
+
 #[test]
 fn an_addon_without_an_item_is_not_content() {
     let s = Setup::new("addon-empty");
-    let inner = zip(&[("r.mcpack", &resource_pack("R"))]);
-    let cases: [&[(&str, &[u8])]; 5] = [
+    let pack = resource_pack("R");
+    let inner = zip(&[("r.mcpack", &pack)]);
+    let behavior = manifest("B", BEHAVIOR, "data");
+    let cases: [&[(&str, &[u8])]; 9] = [
         &[],
         &[("read me.txt", b"x")],
-        &[("deep/b/manifest.json", &manifest("B", BEHAVIOR, "data"))],
+        &[("deep/er/b/manifest.json", &behavior)],
+        &[("deep/er/r.mcpack", &pack)],
+        &[("one/b/manifest.json", &behavior), ("two/file", b"x")],
+        &[("one/r.mcpack", &pack), ("two/b/manifest.json", &behavior)],
+        &[(".hidden/r.mcpack", &pack)],
         &[("inner.mcaddon", &inner)],
         &[("manifest.json/file", b"x")],
     ];
@@ -466,6 +633,149 @@ fn a_kill_at_any_point_leaves_every_world_and_of_each_pack_the_old_or_the_new_on
             vec![new_b, new_r, new_w, old_w],
         ]
     );
+    s.assert_no_temp_folder();
+}
+
+fn numbered_uuid(n: usize) -> String {
+    format!("00000000-0000-4000-8000-{n:012}")
+}
+
+/// Puts a pack in the profile's folder `packs`, as a folder `id` with only a manifest.
+fn installed(s: &Setup, packs: &str, id: &str, name: &str, uuid: &str, module_type: &str) {
+    let folder = game_folder(s, packs).join(id);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("manifest.json"),
+        manifest(name, uuid, module_type),
+    )
+    .unwrap();
+}
+
+#[test]
+fn each_manifest_in_a_pack_folder_is_read_once_however_many_packs_are_added() {
+    let s = Setup::new("addon-reads");
+    let resource_packs = game_folder(&s, "resource_packs");
+    let behavior_packs = game_folder(&s, "behavior_packs");
+    let mut wanted = Vec::new();
+    for n in 0..20 {
+        let id = format!("old-{n}");
+        installed(
+            &s,
+            "resource_packs",
+            &id,
+            "Old",
+            &numbered_uuid(n),
+            "resources",
+        );
+        installed(&s, "behavior_packs", &id, "Old", &numbered_uuid(n), "data");
+        wanted.push(resource_packs.join(&id));
+        wanted.push(behavior_packs.join(&id));
+    }
+    // Half of these replace a pack.
+    let packs: Vec<_> = (10..30)
+        .map(|n| (format!("{n}/manifest.json"), numbered_uuid(n)))
+        .map(|(entry, uuid)| (entry, manifest("New", &uuid, "resources"), uuid))
+        .collect();
+    let mut entries: Vec<(&str, &[u8])> = packs
+        .iter()
+        .map(|(entry, manifest, _)| (&**entry, &**manifest))
+        .collect();
+    let behavior = manifest("New", &numbered_uuid(0), "data");
+    entries.push(("b/manifest.json", &behavior));
+    let file = addon_file(&s, &entries);
+
+    MANIFESTS_READ.take();
+    import(&s.data, PROFILE, &file).unwrap();
+    let mut read = MANIFESTS_READ.take();
+    read.retain(|folder| folder.starts_with(s.profile_folder().join("games")));
+    // The new packs are read once each as well, in place, for the names the import returns.
+    wanted.extend(packs.iter().map(|(_, _, uuid)| resource_packs.join(uuid)));
+    wanted.push(behavior_packs.join(numbered_uuid(0)));
+    read.sort();
+    wanted.sort();
+    assert_eq!(read, wanted);
+
+    assert_eq!(names(&resource_packs).len(), 30);
+    assert_eq!(names(&behavior_packs).len(), 20);
+    s.assert_no_temp_folder();
+}
+
+/// Each of two packs is in the folder named after the other's uuid, so the new packs meet each other's folders.
+#[test]
+fn packs_in_each_others_folders_are_each_replaced_and_never_missing() {
+    let s = Setup::new("addon-crossed");
+    installed(
+        &s,
+        "resource_packs",
+        RESOURCE,
+        "Old 2",
+        BEHAVIOR,
+        "resources",
+    );
+    installed(
+        &s,
+        "resource_packs",
+        BEHAVIOR,
+        "Old 1",
+        RESOURCE,
+        "resources",
+    );
+    let file = addon_file(
+        &s,
+        &[
+            ("1.mcpack", &pack_zip("", "New 1", RESOURCE, "resources")),
+            ("2.mcpack", &pack_zip("", "New 2", BEHAVIOR, "resources")),
+        ],
+    );
+    let mut seen = Vec::new();
+    import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
+        seen.push(listed(&s));
+    })
+    .unwrap();
+    let old_1 = format!("resource_packs/{BEHAVIOR} Old 1");
+    let old_2 = format!("resource_packs/{RESOURCE} Old 2");
+    let new_1 = format!("resource_packs/{RESOURCE}-2 New 1");
+    let new_2 = format!("resource_packs/{BEHAVIOR} New 2");
+    assert_eq!(
+        seen,
+        [
+            vec![old_2.clone(), old_1.clone()],
+            vec![old_2.clone(), new_1.clone(), old_1],
+            vec![old_2.clone(), new_1.clone()],
+            vec![old_2, new_1.clone(), new_2.clone()],
+            vec![new_1, new_2],
+        ]
+    );
+    s.assert_no_temp_folder();
+}
+
+/// What another import adds while this one waits for the folder is replaced too.
+#[test]
+fn the_packs_to_replace_are_looked_for_once_the_folder_is_locked() {
+    let s = Setup::new("addon-late-pack");
+    let packs = game_folder(&s, "resource_packs");
+    fs::create_dir_all(&packs).unwrap();
+    let file = addon_file(&s, &[("r.mcpack", &resource_pack("New"))]);
+    let held = fs::File::open(&packs).unwrap();
+    held.lock().unwrap();
+    let (unpacked, wait_unpacked) = mpsc::channel();
+    thread::scope(|scope| {
+        let (s, file) = (&s, &file);
+        scope.spawn(move || {
+            import_with(&s.data, PROFILE, file, &Limits::default(), &mut |step| {
+                if step == Step::Unpacked {
+                    unpacked.send(()).unwrap();
+                }
+            })
+            .unwrap();
+        });
+        wait_unpacked.recv().unwrap();
+        // Long enough for the import to look, were it not to wait for the lock.
+        thread::sleep(Duration::from_millis(200));
+        installed(s, "resource_packs", "late", "Late", RESOURCE, "resources");
+        held.unlock().unwrap();
+    });
+    assert_eq!(listed(&s), [format!("resource_packs/{RESOURCE} New")]);
     s.assert_no_temp_folder();
 }
 

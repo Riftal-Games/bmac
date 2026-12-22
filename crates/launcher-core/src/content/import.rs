@@ -27,6 +27,8 @@ mod pack;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::mem;
@@ -34,7 +36,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 
-use self::pack::NewPack;
+use self::pack::{Installed, NewPack};
 use super::archive::{self, Limits};
 use super::{ContentError, ItemKind, LEVEL_DAT_FILE};
 use crate::launch::{self, LaunchError, RUNNING_FILE};
@@ -91,7 +93,7 @@ impl Added {
 /// Adds the `.mcworld`, `.mcpack` or `.mcaddon` file `file` to the profile `profile_id`: a world as a new world, a
 /// pack in place of any the profile has with its uuid, and each world and pack in an add-on, in the order of their
 /// names there. A world's `level.dat` or a pack's `manifest.json` is at its file's root, or in the only folder there;
-/// files beside that folder are left out.
+/// files beside that folder are left out. An add-on's packs and worlds are found in the same two places.
 pub fn import(data_dir: &Path, profile_id: &str, file: &Path) -> Result<Imported, ContentError> {
     import_with(data_dir, profile_id, file, &Limits::default(), &mut |_| {})
 }
@@ -219,11 +221,18 @@ fn add(
         .filter(|ready| matches!(ready.item, Item::Pack(_)))
         .map(|ready| &*ready.parent);
     let _locks = pack::lock(pack_folders)?;
+    let mut installed: HashMap<&Path, Installed> = HashMap::new();
     let mut replaced = Vec::with_capacity(ready.len());
     for Ready { item, parent, .. } in &ready {
         replaced.push(match item {
             Item::World(_) => Vec::new(),
-            Item::Pack(pack) => pack.replaces(parent)?,
+            Item::Pack(pack) => {
+                let installed = match installed.entry(parent) {
+                    Entry::Occupied(read) => read.into_mut(),
+                    Entry::Vacant(unread) => unread.insert(Installed::read(parent)?),
+                };
+                installed.take_replaced_by(pack)
+            }
         });
     }
     refuse_while_playing(data_dir, profile_id)?;

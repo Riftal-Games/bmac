@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::fs::{self, File};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -8,6 +9,11 @@ use crate::paths;
 use crate::profiles::{self, PROFILES_FILE};
 
 pub(super) const PROFILE: &str = "p2";
+
+thread_local! {
+    /// The pack folders [`read_manifest`] was given on this thread, in order.
+    pub(super) static MANIFESTS_READ: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+}
 
 fn scratch(test: &str) -> PathBuf {
     let dir = std::env::temp_dir()
