@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-126 (the download test no longer depends on how fast the page draws)
-In progress: T-117 (deleting from the content tabs) has passed review and gets its E2E test, which covers T-118 too. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+In progress: T-117 (deleting from the content tabs) has passed review and its E2E test, which covers T-118 too, and is merging. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
 Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-118 and T-120. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
