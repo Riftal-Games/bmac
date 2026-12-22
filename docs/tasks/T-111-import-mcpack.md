@@ -39,3 +39,4 @@ manifest's modules.
   behaviour pack in a new world's Behavior Packs list.
 
 ## Log
+From T-109: each `.import-*` folder holds an exclusive `flock` while in use, and the next unpack removes any that is not locked. The replaced pack moved out under a `.import-*` name needs that lock too, or another import can delete it before the swap is done.
