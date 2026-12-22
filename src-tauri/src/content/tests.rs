@@ -1,16 +1,22 @@
+use std::collections::BTreeMap;
 use std::fs::{self, File};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use launcher_core::content;
 use launcher_core::content::fixture::{FakeGame, pack_zip, world_zip, zip};
+use launcher_core::launch;
 use launcher_core::paths;
 use launcher_core::profiles::{self, PROFILES_FILE};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{content_icon_from, content_import_from, content_packs_from, content_worlds_from};
+use super::{
+    content_delete_from, content_icon_from, content_import_from, content_packs_from,
+    content_worlds_from,
+};
 use crate::ipc::ErrorKind;
 
 fn scratch(test: &str) -> PathBuf {
@@ -578,5 +584,200 @@ fn no_import_output_holds_a_path_or_a_picked_files_name() {
             !text.contains('/') && !text.contains("picked") && !text.contains(".mc"),
             "a path or a file name reached the UI: {text}"
         );
+    }
+}
+
+/// The kinds as the page names them, each with its folder under `games/com.mojang`.
+const KINDS: [(&str, &str); 3] = [
+    ("world", "minecraftWorlds"),
+    ("resource_pack", "resource_packs"),
+    ("behavior_pack", "behavior_packs"),
+];
+
+/// A data folder where `p1` and `p2` each hold a world, a resource pack and a behavior pack, all with the id `same`.
+fn data_with_items(test: &str) -> PathBuf {
+    let data = data_with_profiles(test);
+    for profile in ["p1", "p2"] {
+        for (_, folder) in KINDS {
+            fill(&item(&data, profile, folder, "same"));
+        }
+    }
+    data
+}
+
+fn item(data: &Path, profile: &str, folder: &str, id: &str) -> PathBuf {
+    paths::profile_data_dir(data, profile)
+        .join("games/com.mojang")
+        .join(folder)
+        .join(id)
+}
+
+fn fill(folder: &Path) {
+    fs::create_dir_all(folder.join("db")).unwrap();
+    fs::write(folder.join("level.dat"), folder.to_string_lossy().as_ref()).unwrap();
+    fs::write(folder.join("db/CURRENT"), b"MANIFEST-000001\n").unwrap();
+}
+
+/// Everything under `folder`: a file with its bytes, a link with where it leads, a folder with nothing.
+fn contents(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let kind = fs::symlink_metadata(&path).unwrap().file_type();
+        let holds = if kind.is_dir() {
+            found.extend(contents(&path));
+            Vec::new()
+        } else if kind.is_symlink() {
+            fs::read_link(&path).unwrap().into_os_string().into_vec()
+        } else {
+            fs::read(&path).unwrap()
+        };
+        found.insert(path, holds);
+    }
+    found
+}
+
+fn delete(data: &Path, profile: &str, kind: &str, item: &str) -> Value {
+    value(run(content_delete_from(
+        data.to_owned(),
+        id(profile),
+        id(kind),
+        id(item),
+    )))
+}
+
+#[test]
+fn a_delete_takes_the_one_item_and_leaves_the_same_id_in_other_kinds_and_profiles() {
+    for (kind, folder) in KINDS {
+        let data = data_with_items(&format!("delete-{kind}"));
+        let gone = item(&data, "p2", folder, "same");
+        let mut left = contents(&data);
+        left.retain(|path, _| !path.starts_with(&gone));
+        assert_eq!(delete(&data, "p2", kind, "same"), json!(null), "{kind}");
+        assert!(!gone.exists(), "{kind}");
+        assert_eq!(contents(&data), left, "{kind}");
+
+        assert_eq!(
+            delete(&data, "p2", kind, "same"),
+            json!({"error": "unknown_item"}),
+            "{kind}"
+        );
+        assert_eq!(contents(&data), left, "{kind}");
+    }
+}
+
+#[test]
+fn a_delete_takes_each_name_exactly_as_given() {
+    let data = data_with_items("delete-exact");
+    fill(&item(&data, "p2", "minecraftWorlds", "caf\u{e9}"));
+    let before = contents(&data);
+    for (profile, kind, item, error) in [
+        ("P2", "world", "same", "unknown_profile"),
+        (" p2", "world", "same", "unknown_profile"),
+        ("p2 ", "world", "same", "unknown_profile"),
+        ("p9", "world", "same", "unknown_profile"),
+        ("", "world", "same", "unknown_profile"),
+        ("p2", "World", "same", "unknown_item"),
+        ("p2", " world", "same", "unknown_item"),
+        ("p2", "world\n", "same", "unknown_item"),
+        ("p2", "worlds", "same", "unknown_item"),
+        ("p2", "minecraftWorlds", "same", "unknown_item"),
+        ("p2", "resource-pack", "same", "unknown_item"),
+        ("p2", "skin_pack", "same", "unknown_item"),
+        ("p2", "", "same", "unknown_item"),
+        ("p2", "world", "Same", "unknown_item"),
+        ("p2", "world", " same", "unknown_item"),
+        ("p2", "world", "same ", "unknown_item"),
+        ("p2", "world", "same/", "unknown_item"),
+        ("p2", "world", "cafe\u{301}", "unknown_item"),
+        ("p2", "world", "../resource_packs/same", "unknown_item"),
+        ("p2", "world", ".", "unknown_item"),
+        ("p2", "world", "", "unknown_item"),
+    ] {
+        assert_eq!(
+            delete(&data, profile, kind, item),
+            json!({ "error": error }),
+            "{profile:?} {kind:?} {item:?}"
+        );
+        assert_eq!(contents(&data), before, "{profile:?} {kind:?} {item:?}");
+    }
+}
+
+#[test]
+fn an_id_with_spaces_around_it_deletes_that_folder_and_not_the_one_without() {
+    let data = data_with_items("delete-spaces");
+    let left = contents(&data);
+    let spaced = item(&data, "p2", "minecraftWorlds", " same ");
+    fill(&spaced);
+    assert_eq!(delete(&data, "p2", "world", " same "), json!(null));
+    assert!(!spaced.exists());
+    assert_eq!(contents(&data), left);
+}
+
+#[test]
+fn a_delete_while_the_profiles_game_runs_is_playing_and_removes_nothing() {
+    let data = data_with_items("delete-playing");
+    let game = FakeGame::start(&data, "p2");
+    let before = contents(&data);
+    for (kind, _) in KINDS {
+        assert_eq!(
+            delete(&data, "p2", kind, "same"),
+            json!({"error": "playing"}),
+            "{kind}"
+        );
+        assert_eq!(contents(&data), before, "{kind}");
+    }
+    drop(game);
+    assert_eq!(delete(&data, "p2", "world", "same"), json!(null));
+}
+
+#[test]
+fn a_delete_that_fails_removes_nothing_and_gives_a_kind_without_a_path() {
+    let unreadable = data_with_items("delete-unreadable");
+    let worlds = worlds_dir(&unreadable, "p2");
+    let before = contents(&unreadable);
+    fs::set_permissions(&worlds, fs::Permissions::from_mode(0o000)).unwrap();
+    let shown = delete(&unreadable, "p2", "world", "same");
+    fs::set_permissions(&worlds, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(shown, json!({"error": "disk"}));
+    assert_eq!(contents(&unreadable), before);
+
+    let locked = data_with_items("delete-locked");
+    let worlds = worlds_dir(&locked, "p2");
+    let before = contents(&locked);
+    fs::set_permissions(&worlds, fs::Permissions::from_mode(0o555)).unwrap();
+    let shown = delete(&locked, "p2", "world", "same");
+    fs::set_permissions(&worlds, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(shown, json!({"error": "folder_unwritable"}));
+    assert_eq!(contents(&locked), before);
+
+    let unsure = data_with_items("delete-bad-record");
+    fs::write(unsure.join(launch::RUNNING_FILE), b"not a record").unwrap();
+    let before = contents(&unsure);
+    assert_eq!(
+        delete(&unsure, "p2", "world", "same"),
+        json!({"error": "disk"})
+    );
+    assert_eq!(contents(&unsure), before);
+}
+
+#[test]
+fn a_delete_through_a_linked_folder_is_disk_and_leaves_what_the_link_leads_to() {
+    let data = data_with_items("delete-linked");
+    let linked = data_with_profiles("delete-linked-from");
+    fs::create_dir_all(linked.join(paths::PROFILE_DATA_DIR)).unwrap();
+    symlink(
+        paths::profile_data_dir(&data, "p2"),
+        paths::profile_data_dir(&linked, "p2"),
+    )
+    .unwrap();
+    let before = (contents(&data), contents(&linked));
+    for (kind, _) in KINDS {
+        assert_eq!(
+            delete(&linked, "p2", kind, "same"),
+            json!({"error": "disk"}),
+            "{kind}"
+        );
+        assert_eq!((contents(&data), contents(&linked)), before, "{kind}");
     }
 }

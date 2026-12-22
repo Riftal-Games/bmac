@@ -1,5 +1,5 @@
-//! Content commands over launcher-core's content listing and import, the same work as `bmac content`. Each command
-//! reads the data folder and passes it to a `*_from` function, which the tests call with a temp folder.
+//! Content commands over launcher-core's content listing, import and delete, the same work as `bmac content`. Each
+//! command reads the data folder and passes it to a `*_from` function, which the tests call with a temp folder.
 
 use std::path::PathBuf;
 
@@ -139,6 +139,19 @@ pub async fn content_import(
     }
 }
 
+/// Deletes one world or pack, as `bmac content delete` does. There is no undo, and bmac does not ask first: the page
+/// does. The three names go to launcher-core as they came. `kind` is a plain string for [`content_icon`]'s reason.
+#[tauri::command]
+pub async fn content_delete(
+    window: WebviewWindow,
+    profile_id: String,
+    kind: String,
+    id: String,
+) -> Result<(), ErrorKind> {
+    ipc::main_only(window.label())?;
+    content_delete_from(data_dir()?, profile_id, kind, id).await
+}
+
 fn data_dir() -> Result<PathBuf, ErrorKind> {
     paths::data_dir().map_err(|_| ErrorKind::Disk)
 }
@@ -195,4 +208,14 @@ async fn content_import_from(
         Ok(import)
     })
     .await
+}
+
+async fn content_delete_from(
+    data_dir: PathBuf,
+    profile_id: String,
+    kind: String,
+    id: String,
+) -> Result<(), ErrorKind> {
+    let kind = ItemKind::parse(&kind).ok_or(ErrorKind::UnknownItem)?;
+    ipc::blocking(move || Ok(content::delete(&data_dir, &profile_id, kind, &id)?)).await
 }

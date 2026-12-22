@@ -25,4 +25,5 @@ permissions = [
   "allow-content-packs",
   "allow-content-icon",
   "allow-content-import",
+  "allow-content-delete",
 ]

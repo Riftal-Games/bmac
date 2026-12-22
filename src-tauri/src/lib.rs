@@ -113,6 +113,7 @@ pub fn run() {
             content::content_packs,
             content::content_icon,
             content::content_import,
+            content::content_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the bmac app");
