@@ -41,3 +41,4 @@ A full E2E run no longer stalls because the app's window stopped drawing.
 
 ## Log
 Second sighting, in T-108's full gate: the library spec's first test timed out after 60 s and 20 of 21 failed, while the three specs before it passed in the same run. No pack was seeded yet. It blocks merges, so it goes first.
+Third sighting, in T-122's full gate: the first four google-download tests failed, each waiting for an animation to end, then the window recovered after about 20 s and the rest passed. Merges wait for this task.
