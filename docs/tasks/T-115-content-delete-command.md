@@ -36,3 +36,4 @@ The app can delete a world or pack through a thin `content_delete` command.
 
 ## Log
 Builder (578e8f9; Opus 5.6): a thin call to `content::delete`, with every name passed through as given. A failed write keeps the mapping T-114 set for imports, so Acceptance was widened to it. Not called from the running app; T-117's E2E is the first real call.
+Review (Fable 5.2): PASS. Called in a running debug app with made-up items: one real delete took exactly that folder, every wrong kind, id, profile or swapped argument changed nothing, and the sign-in window was refused. No test covers the order of the arguments in the command itself; T-117's E2E has to delete a real item.

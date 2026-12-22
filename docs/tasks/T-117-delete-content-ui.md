@@ -33,3 +33,4 @@ Each world and pack row has a "More actions for <name>" menu whose Delete remove
 - Radix menus open on pointerdown; the E2E spec opens them with the keyboard (T-048 Context).
 
 ## Log
+From T-115: a failed delete can also be `folder_unwritable` or `no_space`; both are "Couldn't delete". The E2E must delete a real item and check that one with the same id in another profile stays, since nothing else tests the command's argument order.
