@@ -33,3 +33,6 @@ A world row shows the world's own preview image where it has one, and the world 
 
 ## Log
 From T-106: `content_icon` has not been called from a running window yet, so the E2E check must show a real icon arriving through it. `contentKinds` in ui/src/ipc/content.ts lacks `unknown_item`; add it here.
+Builder (e407b40; Opus 5.6): `contentIcon`, `useWorldIcons`, previews over the world tile, now 64x36. ui 554 tests, fast gate PASS.
+Review (Fable 5.2): PASS; nine deliberate breaks each failed a test. Left: the "null answer or a failure" test is weaker than its name (the "game ends" test covers it), and icons of worlds that left the list are not pruned within a profile.
+E2E (Sonnet 5.6, a3a13d6): three tests in library.e2e.ts show a JPEG and a PNG arriving through `content_icon`, and the tile for a broken or missing icon. Reported FAIL for one stalled run in 10. The main session read the spec and screenshots and does not hold T-107 for it: the stall began in the options menu test, before any world was seeded, on a profile with no worlds. Filed as T-123.
