@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-110 (import a .mcworld with bmac content import)
-In progress: T-108 (packs in the content tabs), T-111 (import a .mcpack), T-122 (Ctrl+C kills the running-game check), in parallel. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-112 and T-113. Also todo: T-121 (other GL stack arguments, core), T-123 (E2E window stall).
+In progress: T-108 (packs in the content tabs), T-111 (import a .mcpack), T-122 (Ctrl+C kills the running-game check), T-123 (E2E window stall, blocking T-108's merge), in parallel. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-112 and T-113. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -38,7 +38,7 @@ Waiting on Nasir (S-1):
 | T-100 | Save real world previews instead of solid magenta | core | in_progress |
 | T-121 | Pass stack arguments correctly in the other GL calls the game imports | core | todo |
 | T-122 | Keep Ctrl+C from killing the check on the running game | backend | in_progress |
-| T-123 | Keep the E2E app window drawing when it is covered or the Mac is busy | infra | todo |
+| T-123 | Keep the E2E app window drawing when it is covered or the Mac is busy | infra | in_progress |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | done |
