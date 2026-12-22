@@ -3,7 +3,7 @@ id: T-114
 title: Import files the player picks in a native panel through a Tauri command
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: [T-106, T-112]
 e2e: false
 paths:
@@ -23,19 +23,19 @@ paths:
 chosen ones into the profile, so no file path ever passes through the webview.
 
 ## Acceptance
-- [ ] `content_import(profileId) -> null | {added: [{kind, id, name}], failures: [ErrorKind]}`: null when the panel is
+- [x] `content_import(profileId) -> null | {added: [{kind, id, name}], failures: [ErrorKind]}`: null when the panel is
       cancelled; otherwise each chosen file is imported in turn and a failed file adds its kind to `failures` without
       stopping the rest. Main-window only; the panel opens off the main thread's command path (blocking pool) and is
       attached to the main window. lib.rs, build.rs, main-window.toml and `ipc/tests.rs` agree.
-- [ ] New kinds `not_content`, `unsupported_content`, `too_large`; `Playing` is `playing`; write failures go through
+- [x] New kinds `not_content`, `unsupported_content`, `too_large`; `Playing` is `playing`; write failures go through
       `write_failure` (`no_space` or `folder_unwritable`); every `ContentError` variant mapped explicitly. Kinds test.
-- [ ] Debug builds only: `BMAC_PICK_FILES`, an absolute path to a text file, makes the command read one absolute path
+- [x] Debug builds only: `BMAC_PICK_FILES`, an absolute path to a text file, makes the command read one absolute path
       per line from it instead of opening the panel (an empty file is a cancel). A release build ignores it; a test
       checks both, as paths.rs does for `BMAC_DATA_DIR`.
-- [ ] `cargo test -p bmac-app` passes, with temp-folder tests through a `content_import_from(data_dir, profile, files)`
+- [x] `cargo test -p bmac-app` passes, with temp-folder tests through a `content_import_from(data_dir, profile, files)`
       that the command calls after the panel, a no-path test, and a test that no capability grants a `dialog:`
       permission.
-- [ ] `scripts/gate.sh fast` passes.
+- [x] `scripts/gate.sh fast` passes.
 
 ## Out of scope
 - Drag and drop (T-119). The UI (T-116).
@@ -65,3 +65,4 @@ Review (Fable 5.2) of f02e2d2: PASS. No command let the page or the sign-in wind
 Second build (d2731c0): `rfd` 0.17.2 (MIT) alone, through its async API, created on the main thread and waited for on the blocking pool. It is now the only new crate for ADR-005's review. Neither window has the plugin's script. No automated test would notice `ALLOW_OVERRIDE` being turned on for release builds; the release binary was checked by hand and lacks `BMAC_PICK_FILES`.
 Second review (Fable 5.2) of d2731c0: PASS. With the real panel open the page and `app_version` still answer, and closing the main window ends the app cleanly. A second `content_import` waits behind the first, so T-116 must keep the button off while one runs. Not tried: picking, Cancel and the filter in the real panel, Cmd+Q with it open, and the main window going away while the sign-in window stays.
 Rebased onto T-112 (8be5e17): `RepeatedPack` is `not_content`, `DirectoryTooLarge` is `too_large`, and a test imports a `.mcaddon` through `content_import_from`. The main session read the rebase's changes; the panel code is as reviewed.
+3aece85 Merged. Full gate PASS.

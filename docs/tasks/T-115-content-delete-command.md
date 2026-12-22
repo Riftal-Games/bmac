@@ -3,7 +3,7 @@ id: T-115
 title: Expose deleting a world or pack as a Tauri command
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-113, T-114]
 e2e: false
 paths:
