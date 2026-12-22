@@ -23,8 +23,8 @@ manifest's modules.
       `data`, `script`, `javascript` or `client_data` to `behavior_packs/`, else `resources` to `resource_packs/`.
       `skin_pack`, `world_template`, or no known module is `Unsupported`. Tests.
 - [ ] The pack's folder is named after `header.uuid`, which must be a UUID in text form (else `NotContent`). A pack of
-      that kind with the same uuid, in any folder, is replaced: moved out under a `.import-*` name, the new one renamed
-      in, the old one removed. Tests.
+      that kind with the same uuid, in any folder, is replaced, and a kill or an error at any point leaves the old
+      pack or the new one in place, never neither. No `.import-*` folder outlives the next import. Tests.
 - [ ] Same `Playing` rule, temp-folder and all-or-nothing behaviour as T-110. Tests.
 - [ ] CLI test: importing a fixture resource pack and a fixture behaviour pack prints `resource_pack` and
       `behavior_pack` lines, and `bmac content packs` lists both.
@@ -45,3 +45,4 @@ manifest's modules.
 From T-109: each `.import-*` folder holds an exclusive `flock` while in use, and the next unpack removes any that is not locked. The replaced pack moved out under a `.import-*` name needs that lock too, or another import can delete it before the swap is done.
 From T-110: `NotContent` says "not a Minecraft world (.mcworld)"; reword it once packs import. `add_world` is the per-kind step, `root_with(folder, marker)` finds the content's root and can take `manifest.json`, and `fixture::FakeGame` stands in for a running game.
 Paths include src-tauri/src/ipc.rs and its tests: it matches every `ContentError` variant, so `Unsupported` needs a `disk` arm there until T-114. main.rs is for the command's help text only.
+Replace step reworded during the build: the first text's order (old out, then new in) had a gap where a kill left the player with neither pack.
