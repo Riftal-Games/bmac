@@ -32,8 +32,8 @@ not the engine's stand-in for a missing texture. ANGLE, MoltenVK and the read-ba
 | Where that function comes from: `eglGetProcAddress("glCopyImageSubDataEXT")` | `0x135fa7ac` |
 | Reads the texture back after the frame: framebuffer and `glReadPixels` | `0x11838ac0`, `0x135f788c` |
 
-Not proved: that the writer of `world_icon.jpeg` is what requests this screenshot. Only a world played on the fixed
-engine shows that; see "Check in the game".
+That the writer of `world_icon.jpeg` requests this screenshot shows from the result in "Check in the game": with the
+copy fixed, the preview is real.
 
 ## Fix
 
