@@ -42,3 +42,4 @@ Builder (d5938fa; Sonnet 5.6): `contentPacks`, one shared load and icon hook for
 Review (Opus 5.6): PASS; 19 deliberate breaks each failed a test. Left: every pack icon is asked for when the list loads, even for a tab that isn't open.
 E2E (Sonnet 5.6, 4f809b4): PASS, 3 of 3 whole-suite runs, no stall. The main session read the spec and screenshots. Loading, failure and Retry are covered by unit tests only.
 Full gate FAIL: the T-123 stall, from the library spec's first test on, before any pack was seeded. Not a round against this task; to be run again.
+903cfbc: `showTab` awaits the tab before focusing it. With the click taken out, its three pack tests failed before and passed after; whole suite PASS. Waits for T-123 to merge.
