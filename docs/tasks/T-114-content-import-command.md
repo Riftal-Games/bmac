@@ -55,3 +55,4 @@ chosen ones into the profile, so no file path ever passes through the webview.
 
 ## Log
 T-110 maps its new `ContentError` variants to `disk` in src-tauri/src/ipc.rs as a stopgap; this task's kinds replace those arms and their lines in ipc/tests.rs.
+From T-110: `too_large` covers `TooLarge`, `FileTooLarge`, `TooManyEntries` and `TooManyFolders` inside `ContentError::Archive`; `GameCheck` means bmac could not tell whether the game runs, and refuses.

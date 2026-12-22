@@ -40,3 +40,4 @@ manifest's modules.
 
 ## Log
 From T-109: each `.import-*` folder holds an exclusive `flock` while in use, and the next unpack removes any that is not locked. The replaced pack moved out under a `.import-*` name needs that lock too, or another import can delete it before the swap is done.
+From T-110: `NotContent` says "not a Minecraft world (.mcworld)"; reword it once packs import. `add_world` is the per-kind step, `root_with(folder, marker)` finds the content's root and can take `manifest.json`, and `fixture::FakeGame` stands in for a running game.
