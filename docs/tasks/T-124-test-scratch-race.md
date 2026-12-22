@@ -40,3 +40,4 @@ The launch tests no longer fail at random because one test cleans up the folder 
 
 The same `remove_dir(parent)` is in launch/tests.rs, launch/running/tests.rs, launcher-cli/tests/launch.rs and src-tauri/src/game/tests.rs.
 Builder (74f22c4; Opus 5.6): cause shown outside the repo: `create_dir_all` fails with code 22, 2 or 17 while another thread removes the shared parent, and never without that. Each test's folder now sits directly in the temp folder. Five helpers, one more than the search found (src-tauri/src/download/tests.rs). The race test failed 10 of 10 on the old helper; the launch tests passed 50 of 50 with the fix.
+Review (Fable 5.2): PASS. No test weakened, no two tests can share a folder, all five helpers covered; 50 of 50 launch runs at a load of 71 to 88. Reviewed on the branch as cut; the full gate checks it on current main.
