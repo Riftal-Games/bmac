@@ -1,15 +1,20 @@
 import { motion } from "motion/react";
 import { Tabs } from "radix-ui";
-import { useId, useMemo, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { Spinner } from "../google/Spinner";
-import { contentPacks, contentWorlds, type Pack, type PackKind } from "../ipc/content";
+import { contentPacks, contentWorlds, type ContentItemKind, type Pack, type PackKind } from "../ipc/content";
+import { ConfirmDelete } from "./ConfirmDelete";
 import { Empty, LoadFailed } from "./contentParts";
+import { deleteItemFailure } from "./deleteText";
 import { AddOnIcon, ImportIcon, ResourcePackIcon, WorldIcon } from "./icons";
 import { IMPORT, importFailure } from "./importText";
 import { ease, focusRing } from "./motion";
 import { PackList, PacksOutline } from "./PackList";
+import { deleteQuestion } from "./profileText";
+import { RowMenu } from "./RowMenu";
 import { useContentIcons } from "./useContentIcons";
 import { useContentList } from "./useContentList";
+import type { DeleteControl, DeleteTarget } from "./useDeleteContent";
 import type { ImportControl } from "./useImport";
 import type { Loaded } from "./useLoad";
 import { WorldsOutline, WorldsTable } from "./WorldsTable";
@@ -23,19 +28,42 @@ const tabs: { value: ContentTab; label: string }[] = [
   { value: "resource-packs", label: "Resource packs" },
 ];
 
+/** One failure line under the tab row: amber for what stopping the game clears, red for the rest. */
+function TabLine({ id, warning, children }: { id?: string; warning: boolean; children: string }) {
+  return (
+    <motion.p
+      id={id}
+      role="alert"
+      initial={{ opacity: 0, y: -4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease }}
+      className={`flex items-center justify-end gap-2 text-sm ${warning ? "text-warning" : "text-danger"}`}
+    >
+      <span
+        aria-hidden
+        className={`size-1.5 shrink-0 rounded-full ${warning ? "bg-warning" : "bg-danger shadow-[var(--glow-danger)]"}`}
+      />
+      <span className="min-w-0 break-words">{children}</span>
+    </motion.p>
+  );
+}
+
 /** The one button that imports into any tab. It stays focusable while it is off. */
 function ImportButton({
   busy,
   playing,
+  deleting,
   describedBy,
   onPress,
 }: {
   busy: boolean;
   playing: boolean;
+  /** A delete for this profile is unanswered, which an import could put another item under. */
+  deleting: boolean;
   describedBy: string | undefined;
   onPress: () => void;
 }) {
-  const off = busy || playing;
+  const off = busy || playing || deleting;
   return (
     <motion.button
       type="button"
@@ -121,35 +149,100 @@ function ContentPanel<T>({
 /**
  * The profile's content under its header, one tab each for worlds, add-ons and resource packs, with Import at the
  * end of the row. The tabs list `profileId`'s worlds, behaviour packs and resource packs, loaded again when its game
- * ends (`playing` turns false) and after an import.
+ * ends (`playing` turns false) and after an import or a delete. Each row's menu deletes it once confirmed, though not
+ * while an import runs in this profile or a list is loading again: the item under an id can then be another one.
  */
 export function ContentTabs({
   profileId,
   playing,
   imports,
+  deletions,
 }: {
   profileId: string;
   playing: boolean;
   imports: ImportControl;
+  deletions: DeleteControl;
 }) {
   const { tab, setTab, busy, failure, revision } = imports;
   const indicator = useId();
   const failureId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  // The row the confirmation was opened from, and its last place in its tab's list.
+  const origin = useRef<{ kind: ContentItemKind; id: string; index: number } | null>(null);
+  // Both only ever grow, so the sum changes whenever either does.
+  const stale = revision + deletions.revision;
 
-  const worlds = useContentList(contentWorlds, profileId, playing, revision);
+  const worlds = useContentList(contentWorlds, profileId, playing, stale);
   const worldList = worlds.state.status === "ready" ? worlds.state.value : null;
   const worldIcons = useContentIcons(profileId, "world", worldList);
 
   // One list holds both kinds of pack, so the two pack tabs share its load.
-  const packs = useContentList(contentPacks, profileId, playing, revision);
+  const packs = useContentList(contentPacks, profileId, playing, stale);
   const packList = packs.state.status === "ready" ? packs.state.value : null;
   const addOns = usePacksOfKind(packList, "behavior_pack");
   const addOnIcons = useContentIcons(profileId, "behavior_pack", addOns);
   const resourcePacks = usePacksOfKind(packList, "resource_pack");
   const resourcePackIcons = useContentIcons(profileId, "resource_pack", resourcePacks);
 
+  const holds = ({ profileId: owner, kind, id, name }: DeleteTarget) => {
+    if (owner !== profileId) return null;
+    if (kind === "world") return worldList?.some((world) => world.id === id && world.name === name) ?? null;
+    return packList?.some((pack) => pack.kind === kind && pack.id === id && pack.name === name) ?? null;
+  };
+  const unreadable = ({ kind }: DeleteTarget) => (kind === "world" ? worlds : packs).state.status === "error";
+  // An import can put another pack under an id before the lists show it.
+  const held = imports.importing || worlds.stale || packs.stale;
+
+  // Before the browser takes input, so no press lands on a confirmation for an item the drawn list no longer holds.
+  useLayoutEffect(() => {
+    const from = origin.current;
+    if (from !== null) {
+      const list = from.kind === "world" ? worldList : from.kind === "behavior_pack" ? addOns : resourcePacks;
+      const at = list?.findIndex((item) => item.id === from.id) ?? -1;
+      if (at >= 0) from.index = at;
+    }
+    deletions.listed(holds, unreadable);
+  });
+
+  const rowMenu = (kind: ContentItemKind, { id, name }: { id: string; name: string }) => (
+    <RowMenu
+      kind={kind}
+      id={id}
+      name={name}
+      off={deletions.off}
+      held={held}
+      onDelete={() => {
+        origin.current = { kind, id, index: 0 };
+        deletions.ask({ profileId, kind, id, name });
+      }}
+    />
+  );
+
+  const confirmDelete = () => {
+    const target = deletions.pending;
+    if (held || target === null || holds(target) !== true) return;
+    deletions.confirm(({ kind, id }) => {
+      if (kind === "world") worlds.remove((world) => world.id === id);
+      else packs.remove((pack) => pack.kind === kind && pack.id === id);
+    });
+  };
+
+  // The row's button, else the one now in its place, else the selected tab.
+  const afterDelete = () => {
+    const from = origin.current;
+    const buttons = [...(root.current?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].filter(
+      (button) => button.dataset.rowKind === from?.kind,
+    );
+    const target =
+      buttons.find((button) => button.dataset.rowId === from?.id) ??
+      buttons[Math.min(from?.index ?? 0, buttons.length - 1)] ??
+      root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    target?.focus();
+  };
+
   return (
     <Tabs.Root
+      ref={root}
       value={tab}
       onValueChange={(value) => setTab(value as ContentTab)}
       className="flex flex-1 flex-col gap-4"
@@ -189,30 +282,22 @@ export function ContentTabs({
         <ImportButton
           busy={busy}
           playing={playing}
+          deleting={deletions.running}
           describedBy={failure ? failureId : undefined}
-          onPress={imports.start}
+          onPress={() => {
+            if (!deletions.running) imports.start();
+          }}
         />
       </div>
       {failure && (
-        <motion.p
-          key={failure.shown}
-          id={failureId}
-          role="alert"
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease }}
-          className={`flex items-center justify-end gap-2 text-sm ${
-            failure.kind === "playing" ? "text-warning" : "text-danger"
-          }`}
-        >
-          <span
-            aria-hidden
-            className={`size-1.5 shrink-0 rounded-full ${
-              failure.kind === "playing" ? "bg-warning" : "bg-danger shadow-[var(--glow-danger)]"
-            }`}
-          />
+        <TabLine key={failure.shown} id={failureId} warning={failure.kind === "playing"}>
           {importFailure(failure.kind)}
-        </motion.p>
+        </TabLine>
+      )}
+      {deletions.failure && (
+        <TabLine key={`delete-${deletions.failure.shown}`} warning={deletions.failure.kind === "playing"}>
+          {deleteItemFailure(deletions.failure.kind, deletions.failure.target.name)}
+        </TabLine>
       )}
       <ContentPanel
         value="worlds"
@@ -224,7 +309,9 @@ export function ContentTabs({
         empty="No worlds yet"
         icon={<WorldIcon size={22} />}
       >
-        {(list) => <WorldsTable worlds={list} icons={worldIcons} />}
+        {(list) => (
+          <WorldsTable worlds={list} icons={worldIcons} menu={(world) => rowMenu("world", world)} />
+        )}
       </ContentPanel>
       <ContentPanel
         value="add-ons"
@@ -236,7 +323,14 @@ export function ContentTabs({
         empty="No add-ons yet"
         icon={<AddOnIcon size={22} />}
       >
-        {(list) => <PackList packs={list} icons={addOnIcons} icon={<AddOnIcon size={18} />} />}
+        {(list) => (
+          <PackList
+            packs={list}
+            icons={addOnIcons}
+            icon={<AddOnIcon size={18} />}
+            menu={(pack) => rowMenu(pack.kind, pack)}
+          />
+        )}
       </ContentPanel>
       <ContentPanel
         value="resource-packs"
@@ -248,8 +342,23 @@ export function ContentTabs({
         empty="No resource packs yet"
         icon={<ResourcePackIcon size={22} />}
       >
-        {(list) => <PackList packs={list} icons={resourcePackIcons} icon={<ResourcePackIcon size={18} />} />}
+        {(list) => (
+          <PackList
+            packs={list}
+            icons={resourcePackIcons}
+            icon={<ResourcePackIcon size={18} />}
+            menu={(pack) => rowMenu(pack.kind, pack)}
+          />
+        )}
       </ContentPanel>
+      <ConfirmDelete
+        question={deletions.pending && deleteQuestion(deletions.pending.name)}
+        deleting={deletions.deleting}
+        off={held && !deletions.deleting}
+        onConfirm={confirmDelete}
+        onCancel={deletions.cancel}
+        onClosed={afterDelete}
+      />
     </Tabs.Root>
   );
 }

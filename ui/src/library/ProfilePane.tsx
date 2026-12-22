@@ -12,6 +12,7 @@ import { ProfileOptions } from "./ProfileOptions";
 import { VERSIONS_FAILED } from "./profileText";
 import type { ProfilesView } from "./ProfileList";
 import { ContentTabs, ContentTabsOutline } from "./ContentTabs";
+import type { DeleteControl } from "./useDeleteContent";
 import type { ImportControl } from "./useImport";
 import type { VersionChoices } from "./versionChoices";
 import { VersionPicker } from "./VersionPicker";
@@ -340,6 +341,7 @@ export function ProfilePane({
   options,
   playing,
   imports,
+  deletions,
   reviewRef,
 }: {
   view: ProfilesView;
@@ -350,6 +352,7 @@ export function ProfilePane({
   /** Whether the shown profile's game runs; its worlds load again when it ends. */
   playing: boolean;
   imports: ImportControl;
+  deletions: DeleteControl;
   reviewRef?: Ref<HTMLButtonElement>;
 }) {
   const ready = view.status === "ready" && profile !== null;
@@ -379,7 +382,7 @@ export function ProfilePane({
       </div>
       <div className="relative flex flex-1 flex-col">
         {ready ? (
-          <ContentTabs profileId={profile.id} playing={playing} imports={imports} />
+          <ContentTabs profileId={profile.id} playing={playing} imports={imports} deletions={deletions} />
         ) : (
           <ContentTabsOutline pulse={view.status === "loading"} />
         )}

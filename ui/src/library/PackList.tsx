@@ -20,7 +20,7 @@ export function PacksOutline({ label }: { label: string }) {
           <span key={index} aria-hidden className={row} style={{ opacity: 1 - index * 0.25 }}>
             <span className={`${square} animate-pulse bg-surface`} style={delay} />
             <span className="h-3 w-36 animate-pulse rounded-full bg-surface" style={delay} />
-            <span className="ml-auto h-3 w-10 animate-pulse rounded-full bg-surface/70" style={delay} />
+            <span className="mr-14 ml-auto h-3 w-10 animate-pulse rounded-full bg-surface/70" style={delay} />
           </span>
         );
       })}
@@ -28,15 +28,17 @@ export function PacksOutline({ label }: { label: string }) {
   );
 }
 
-/** Mockup A3's list: each pack's picture or the tab's `icon`, its name, and its version when it has one. */
+/** Mockup A3's list: each pack's picture or the tab's `icon`, its name, its version when it has one, and its menu. */
 export function PackList({
   packs,
   icons,
   icon,
+  menu,
 }: {
   packs: Pack[];
   icons: ReadonlyMap<string, string>;
   icon: ReactNode;
+  menu: (pack: Pack) => ReactNode;
 }) {
   return (
     <ul className="flex flex-col">
@@ -57,6 +59,7 @@ export function PackList({
               {pack.version}
             </span>
           )}
+          {menu(pack)}
         </motion.li>
       ))}
     </ul>

@@ -3,7 +3,7 @@ import coreContentRs from "../../../crates/launcher-core/src/content/mod.rs?raw"
 import contentRs from "../../../src-tauri/src/content.rs?raw";
 import ipcRs from "../../../src-tauri/src/ipc.rs?raw";
 import libRs from "../../../src-tauri/src/lib.rs?raw";
-import { contentIcon, contentImport, contentPacks, contentWorlds, type ContentItemKind } from "./content";
+import { contentDelete, contentIcon, contentImport, contentPacks, contentWorlds, type ContentItemKind } from "./content";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -311,4 +311,37 @@ describe("contentImport", () => {
     invoke.mockRejectedValue(kind);
     await expect(contentImport("p-1")).rejects.toBe(kind);
   });
+});
+
+describe("contentDelete", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("calls the registered command with the backend's argument names, for each kind it knows", async () => {
+    expect(libRs).toMatch(/^\s*content::content_delete,$/m);
+    expect(command("content_delete")).toEqual(["profileId", "kind", "id"]);
+    expect(contentRs).toMatch(/fn content_delete\([^)]*\) -> Result<\(\), ErrorKind>/);
+    expect(itemKinds()).toEqual(kinds);
+    expect(errorKinds()).toEqual(expect.arrayContaining(["unknown_item", "playing", "folder_unwritable", "no_space"]));
+
+    invoke.mockResolvedValue(null);
+    for (const kind of kinds) {
+      await expect(contentDelete("p-1", kind, "w-1")).resolves.toBeUndefined();
+      expect(invoke).toHaveBeenLastCalledWith("content_delete", { profileId: "p-1", kind, id: "w-1" });
+    }
+  });
+
+  it.each([...contentKinds, ...importKinds])("rejects with the backend's %s kind", async (kind) => {
+    invoke.mockRejectedValue(kind);
+    await expect(contentDelete("p-1", "world", "w-1")).rejects.toBe(kind);
+  });
+
+  it.each(["folder_unwritable", "failed to remove /Users/someone/worlds/w-1"])(
+    "rejects with unknown for %s",
+    async (error) => {
+      invoke.mockRejectedValue(error);
+      await expect(contentDelete("p-1", "world", "w-1")).rejects.toBe("unknown");
+    },
+  );
 });

@@ -1,10 +1,10 @@
-import { motion } from "motion/react";
-import { AlertDialog, Dialog, DropdownMenu } from "radix-ui";
-import { useId, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { Dialog, DropdownMenu } from "radix-ui";
+import { useId, useRef, useState, type FormEvent, type Ref, type RefObject } from "react";
 import { Spinner } from "../google/Spinner";
 import { profilesDelete, profilesRename, type Profile, type ProfileErrorKind } from "../ipc/profiles";
+import { ConfirmDelete } from "./ConfirmDelete";
+import { MenuContent, MenuItem, menuTrigger } from "./menu";
 import { MoreIcon, PencilIcon, TrashIcon } from "./icons";
-import { ease, focusRing } from "./motion";
 import {
   DELETE,
   deleteQuestion,
@@ -13,54 +13,7 @@ import {
   RENAME,
   renameFailure,
 } from "./profileText";
-import { danger, FailureLine, NameField, primary, quiet, Sheet } from "./Sheet";
-
-const item =
-  "group flex min-h-(--control-height) cursor-default items-center gap-2.5 rounded-sm px-3 text-sm text-text outline-none transition-colors duration-(--duration-fast) ease-(--ease-out) data-highlighted:bg-surface-strong data-disabled:text-text-muted";
-
-function MenuItem({
-  icon,
-  label,
-  reason,
-  tone = "normal",
-  disabled = false,
-  onSelect,
-}: {
-  icon: ReactNode;
-  label: string;
-  /** Why the item is off, shown under its label. */
-  reason?: string;
-  tone?: "normal" | "danger";
-  disabled?: boolean;
-  onSelect: () => void;
-}) {
-  const id = useId();
-  return (
-    <DropdownMenu.Item
-      disabled={disabled}
-      onSelect={onSelect}
-      aria-labelledby={`${id}-label`}
-      aria-describedby={reason ? `${id}-reason` : undefined}
-      className={`${item} ${tone === "danger" ? "data-highlighted:text-danger" : ""}`}
-    >
-      <span
-        className={`flex transition-colors duration-(--duration-fast) ease-(--ease-out) ${
-          disabled ? "text-text-faint" : "text-text-muted group-data-highlighted:text-current"
-        }`}
-      >
-        {icon}
-      </span>
-      <span className="flex min-w-0 flex-col py-2">
-        <span id={`${id}-label`}>{label}</span>
-        {reason && (
-          <span id={`${id}-reason`} className="text-xs text-text-faint">
-            {reason}
-          </span>
-        )}
-      </span>
-    </DropdownMenu.Item>
-  );
-}
+import { FailureLine, NameField, primary, quiet, Sheet } from "./Sheet";
 
 /**
  * The "…" button right of the profile's name, with Rename and Delete. Delete is off, saying why, when the frame
@@ -93,39 +46,28 @@ export function ProfileOptions({
           ref={triggerRef}
           type="button"
           aria-label={PROFILE_OPTIONS}
-          className={`flex size-(--control-height) shrink-0 items-center justify-center rounded-sm text-text-muted transition-[background-color,color,scale] duration-(--duration-fast) ease-(--ease-out) hover:bg-surface/60 hover:text-text active:scale-[0.94] data-[state=open]:bg-surface data-[state=open]:text-text ${focusRing}`}
+          className={menuTrigger}
         >
           <MoreIcon />
         </button>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          asChild
-          align="start"
-          sideOffset={6}
-          onCloseAutoFocus={(event) => {
-            if (chose.current) event.preventDefault();
-            chose.current = false;
-          }}
-        >
-          <motion.div
-            initial={{ opacity: 0, y: -4, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.18, ease }}
-            className="z-30 flex w-60 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-md border border-border bg-surface p-1.5 shadow-[var(--shadow-popover)]"
-          >
-            <MenuItem icon={<PencilIcon />} label={RENAME} onSelect={choose(onRename)} />
-            <MenuItem
-              icon={<TrashIcon />}
-              label={DELETE}
-              tone="danger"
-              disabled={deleteOff !== null}
-              reason={deleteOff ?? undefined}
-              onSelect={choose(onDelete)}
-            />
-          </motion.div>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
+      <MenuContent
+        align="start"
+        onCloseAutoFocus={(event) => {
+          if (chose.current) event.preventDefault();
+          chose.current = false;
+        }}
+      >
+        <MenuItem icon={<PencilIcon />} label={RENAME} onSelect={choose(onRename)} />
+        <MenuItem
+          icon={<TrashIcon />}
+          label={DELETE}
+          tone="danger"
+          disabled={deleteOff !== null}
+          reason={deleteOff ?? undefined}
+          onSelect={choose(onDelete)}
+        />
+      </MenuContent>
     </DropdownMenu.Root>
   );
 }
@@ -282,8 +224,7 @@ export function DeleteProfileDialog({
   const [deleting, setDeleting] = useState(false);
   const busy = useRef(false);
 
-  const confirm = (event: MouseEvent) => {
-    event.preventDefault();
+  const confirm = () => {
     if (!profile || busy.current) return;
     const { id } = profile;
     busy.current = true;
@@ -306,53 +247,12 @@ export function DeleteProfileDialog({
   };
 
   return (
-    <AlertDialog.Root
-      open={profile !== null}
-      onOpenChange={(open) => {
-        if (!open && !busy.current) onCancel();
-      }}
-    >
-      <AlertDialog.Portal>
-        <AlertDialog.Overlay asChild>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-40 bg-bg/70 backdrop-blur-sm"
-          />
-        </AlertDialog.Overlay>
-        <AlertDialog.Content
-          asChild
-          aria-describedby={undefined}
-          onEscapeKeyDown={(event) => {
-            if (busy.current) event.preventDefault();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            onClosed();
-          }}
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.24, ease }}
-            className="fixed top-1/2 left-1/2 z-50 flex w-96 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-6 rounded-lg border border-border bg-bg-raised p-6 shadow-[var(--shadow-popover)]"
-          >
-            <AlertDialog.Title className="text-xl font-semibold tracking-tight break-words">
-              {deleteQuestion(profile?.name ?? "")}
-            </AlertDialog.Title>
-            <div className="flex justify-end gap-2">
-              <AlertDialog.Cancel className={quiet} disabled={deleting}>
-                Cancel
-              </AlertDialog.Cancel>
-              <AlertDialog.Action onClick={confirm} aria-busy={deleting || undefined} className={danger}>
-                {deleting && <Spinner />}
-                {DELETE}
-              </AlertDialog.Action>
-            </div>
-          </motion.div>
-        </AlertDialog.Content>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
+    <ConfirmDelete
+      question={profile && deleteQuestion(profile.name)}
+      deleting={deleting}
+      onConfirm={confirm}
+      onCancel={onCancel}
+      onClosed={onClosed}
+    />
   );
 }

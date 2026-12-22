@@ -128,3 +128,11 @@ export async function contentImport(profileId: string): Promise<ImportResult | n
   if (!Array.isArray(added) || !Array.isArray(failures)) throw "unknown" satisfies ContentErrorKind;
   return { added: added.map(toAdded), failures: failures.map(toKind) };
 }
+
+/**
+ * Deletes the `kind` item `id` of profile `profileId`. There is no undo and the backend does not ask first. Rejects
+ * with a {@link ContentErrorKind}.
+ */
+export async function contentDelete(profileId: string, kind: ContentItemKind, id: string): Promise<void> {
+  await call("content_delete", { profileId, kind, id });
+}

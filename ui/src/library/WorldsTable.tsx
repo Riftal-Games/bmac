@@ -1,4 +1,5 @@
 import { motion, useReducedMotion } from "motion/react";
+import type { ReactNode } from "react";
 import type { World } from "../ipc/content";
 import { Tile } from "./contentParts";
 import { WorldIcon } from "./icons";
@@ -6,6 +7,9 @@ import { ease } from "./motion";
 import { lastPlayedText } from "./worldText";
 
 const columnHead = "h-9 border-b border-border px-3 text-left text-xs font-semibold tracking-[0.04em] text-text-muted uppercase";
+
+// The menu button's width and its cell's padding.
+const actions = "w-17";
 
 // 16:9 at the height of mockup A1's tile. The tile and the preview share it, so names line up down the column and
 // nothing moves when a preview comes.
@@ -23,6 +27,7 @@ export function WorldsOutline() {
         <span className="w-[28%] px-3">
           <span className="block h-2.5 w-20 rounded-full bg-surface/70" />
         </span>
+        <span className={actions} />
       </span>
       {[0, 1, 2].map((row) => {
         const delay = { animationDelay: reduced ? undefined : `${row * 120}ms` };
@@ -40,6 +45,7 @@ export function WorldsOutline() {
             <span className="w-[28%] px-3">
               <span className="block h-3 w-16 animate-pulse rounded-full bg-surface/70" style={delay} />
             </span>
+            <span className={actions} />
           </span>
         );
       })}
@@ -47,8 +53,19 @@ export function WorldsOutline() {
   );
 }
 
-/** Mockup A1's table, with the two columns there is data for: the world and when it was last played. */
-export function WorldsTable({ worlds, icons }: { worlds: World[]; icons: ReadonlyMap<string, string> }) {
+/**
+ * Mockup A1's table, with the two columns there is data for: the world and when it was last played. Each row ends in
+ * its menu.
+ */
+export function WorldsTable({
+  worlds,
+  icons,
+  menu,
+}: {
+  worlds: World[];
+  icons: ReadonlyMap<string, string>;
+  menu: (world: World) => ReactNode;
+}) {
   const now = new Date();
   return (
     <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
@@ -60,6 +77,7 @@ export function WorldsTable({ worlds, icons }: { worlds: World[]; icons: Readonl
           <th scope="col" className={`${columnHead} w-[28%]`}>
             Last played
           </th>
+          <td className={`h-9 border-b border-border ${actions}`} />
         </tr>
       </thead>
       <tbody>
@@ -87,6 +105,7 @@ export function WorldsTable({ worlds, icons }: { worlds: World[]; icons: Readonl
             <td className="h-16 border-b border-border/60 px-3 text-text-muted">
               {lastPlayedText(world.lastPlayed, now, navigator.language)}
             </td>
+            <td className="h-16 border-b border-border/60 px-3">{menu(world)}</td>
           </motion.tr>
         ))}
       </tbody>

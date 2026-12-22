@@ -7,7 +7,7 @@ type Failure = { kind: ContentErrorKind; shown: number };
 // By profile id.
 type Failures = ReadonlyMap<string, Failure>;
 
-function without(failures: Failures, id: string): Failures {
+export function without<T>(failures: ReadonlyMap<string, T>, id: string): ReadonlyMap<string, T> {
   if (!failures.has(id)) return failures;
   const next = new Map(failures);
   next.delete(id);
@@ -30,7 +30,8 @@ function tabFor(added: Added[]): ContentTab | null {
  */
 export function useImport(profileId: string | null, playingId: string | null) {
   const [tab, setTab] = useState<ContentTab>("worlds");
-  const [busy, setBusy] = useState(false);
+  // The profile the running import is for.
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [failures, setFailures] = useState<Failures>(() => new Map());
   // Changes when the selected profile's lists need loading again.
   const [revision, setRevision] = useState(0);
@@ -62,7 +63,7 @@ export function useImport(profileId: string | null, playingId: string | null) {
       return;
     }
     running.current = true;
-    setBusy(true);
+    setBusyId(profileId);
     setFailures((current) => without(current, profileId));
     contentImport(profileId)
       .then(
@@ -82,13 +83,17 @@ export function useImport(profileId: string | null, playingId: string | null) {
       )
       .finally(() => {
         running.current = false;
-        setBusy(false);
+        setBusyId(null);
       });
   };
 
   const failure = profileId === null ? null : (failures.get(profileId) ?? null);
 
-  return { tab, setTab, busy, failure, revision, start };
+  const busy = busyId !== null;
+  // Whether the running import is for the selected profile.
+  const importing = busy && busyId === profileId;
+
+  return { tab, setTab, busy, importing, failure, revision, start };
 }
 
 export type ImportControl = ReturnType<typeof useImport>;

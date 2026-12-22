@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContentTabs as Tabbed } from "./ContentTabs";
 import { Library } from "./Library";
+import { useDeleteContent } from "./useDeleteContent";
 import { useImport } from "./useImport";
 
 const invoke = vi.fn();
@@ -35,7 +36,10 @@ function backend({
 }
 
 function ContentTabs({ profileId, playing }: { profileId: string; playing: boolean }) {
-  return <Tabbed profileId={profileId} playing={playing} imports={useImport(profileId, playing ? profileId : null)} />;
+  const gameId = playing ? profileId : null;
+  const imports = useImport(profileId, gameId);
+  const deletions = useDeleteContent(profileId, gameId);
+  return <Tabbed profileId={profileId} playing={playing} imports={imports} deletions={deletions} />;
 }
 
 const main = () => screen.getByRole("main");
@@ -158,7 +162,7 @@ const worlds = [
 const worldCalls = () => invoke.mock.calls.filter(([command]) => command === "content_worlds");
 const bodyRows = () => within(panel()).getAllByRole("row").slice(1);
 const rowText = (row: HTMLElement) =>
-  [within(row).getByRole("rowheader"), within(row).getByRole("cell")].map((cell) => cell.textContent);
+  [within(row).getByRole("rowheader"), within(row).getAllByRole("cell")[0]!].map((cell) => cell.textContent);
 
 describe("The Worlds panel", () => {
   beforeAll(() => {
@@ -341,6 +345,11 @@ describe("The Worlds panel", () => {
     screen.getByRole("tab", { name: "Worlds" }).focus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "Import" })).toHaveFocus();
+    // Each row's menu button is next, and nothing else in the panel.
+    for (const button of within(panel()).getAllByRole("button")) {
+      await userEvent.tab();
+      expect(button).toHaveFocus();
+    }
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
 

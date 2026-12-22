@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContentTabs } from "./ContentTabs";
 import { Library } from "./Library";
+import { useDeleteContent } from "./useDeleteContent";
 import { useImport } from "./useImport";
 
 const invoke = vi.fn();
@@ -65,7 +66,10 @@ function deferred<T>() {
 
 function Tabs({ profileId = "p1", playingId = null }: { profileId?: string; playingId?: string | null }) {
   const imports = useImport(profileId, playingId);
-  return <ContentTabs profileId={profileId} playing={playingId === profileId} imports={imports} />;
+  const deletions = useDeleteContent(profileId, playingId);
+  return (
+    <ContentTabs profileId={profileId} playing={playingId === profileId} imports={imports} deletions={deletions} />
+  );
 }
 
 const button = () => screen.getByRole("button", { name: "Import" });

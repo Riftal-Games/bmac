@@ -1,14 +1,22 @@
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  chmodSync,
+  closeSync,
+  constants,
+  cpSync,
   existsSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmdirSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -30,6 +38,10 @@ const WORLD = "E2E World";
 const PACK = "E2E Pack";
 const NOT_CONTENT = "That file isn't a world or pack";
 const PLAYING = "Stop the game to import";
+const NO_DELETE_WHILE_PLAYING = "Stop the game to delete";
+const COULD_NOT_DELETE = `Couldn't delete ${WORLD}`;
+// The second profile, which holds copies of Default's items under the same ids.
+const COPY = "E2E Copy";
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 type Tab = "Worlds" | "Add-ons" | "Resource packs";
@@ -75,11 +87,14 @@ function appReadsPickList(): boolean {
   return environments.length === 1 && environments[0].includes(`BMAC_PICK_FILES=${pickFiles}`);
 }
 
-const profileId = () =>
-  (JSON.parse(readFileSync(path.join(dataDir, "profiles.json"), "utf8")) as { profiles: { id: string; name: string }[] })
-    .profiles.find((profile) => profile.name === "Default")!.id;
+const profilesFile = () => path.join(dataDir, "profiles.json");
 
-const profileDir = () => path.join(dataDir, "profile-data", profileId());
+const profileId = (name = "Default") =>
+  (JSON.parse(readFileSync(profilesFile(), "utf8")) as { profiles: { id: string; name: string }[] }).profiles.find(
+    (profile) => profile.name === name,
+  )!.id;
+
+const profileDir = (name = "Default") => path.join(dataDir, "profile-data", profileId(name));
 const gameFolder = (kind: string) => path.join(profileDir(), "games/com.mojang", kind);
 const entries = (folder: string) => (existsSync(folder) ? readdirSync(folder).sort() : []);
 
@@ -271,6 +286,190 @@ const withImports = (): Lists => ({
   resourcePacks: [...listsBefore.resourcePacks, importedPack],
 });
 
+type Kind = "world" | "resource_pack";
+type Tree = Record<string, string>;
+
+/** Every entry under `root` by its relative path: a file as the hash of its bytes, anything else as what it is. */
+function tree(root: string): Tree {
+  const found: Tree = {};
+  for (const name of readdirSync(root, { recursive: true, encoding: "utf8" }).sort()) {
+    const file = path.join(root, name);
+    const stats = lstatSync(file);
+    found[name] = stats.isFile()
+      ? createHash("sha256").update(readFileSync(file)).digest("hex")
+      : stats.isDirectory()
+        ? "folder"
+        : "other";
+  }
+  return found;
+}
+
+/** `before` less the entry `gone` and everything under it, which `before` must hold. */
+function less(before: Tree, gone: string): Tree {
+  expect(before[gone]).toBe("folder");
+  return Object.fromEntries(
+    Object.entries(before).filter(([name]) => name !== gone && !name.startsWith(`${gone}/`)),
+  );
+}
+
+const itemPath = (kind: Kind, id: string) =>
+  path.join("games/com.mojang", kind === "world" ? "minecraftWorlds" : "resource_packs", id);
+
+const rowButton = (name: string, kind: Kind, id: string) =>
+  `main button[aria-label="More actions for ${name}"][data-row-kind="${kind}"][data-row-id="${id}"]`;
+
+/** The ids of the shown tab's rows of `kind`, in the order drawn. */
+const rowIds = (kind: Kind) =>
+  browser.execute(
+    (wanted) =>
+      [...document.querySelectorAll<HTMLElement>(`main [role="tabpanel"][data-state="active"] [data-row-id]`)]
+        .filter((button) => button.dataset.rowKind === wanted)
+        .map((button) => button.dataset.rowId ?? ""),
+    kind,
+  );
+
+/** Waits until `selector` and everything around it is fully opaque: a dialog or menu has finished fading in. */
+const shown = (selector: string) =>
+  browser.waitUntil(
+    () =>
+      browser.execute((target) => {
+        let node: Element | null = document.querySelector(target);
+        if (!node) return false;
+        for (; node; node = node.parentElement) if (getComputedStyle(node).opacity !== "1") return false;
+        return true;
+      }, selector),
+    { timeout: 5_000, timeoutMsg: `${selector} never finished fading in` },
+  );
+
+const gone = (selector: string) => $(selector).waitForExist({ reverse: true, timeout: 10_000 });
+
+// Radix opens a menu on pointerdown, which a WebDriver click may not send, so the keyboard opens it.
+async function openMenu(trigger: string) {
+  await $(trigger).waitForExist({ timeout: 10_000 });
+  await browser.execute((selector) => document.querySelector<HTMLElement>(selector)?.focus(), trigger);
+  await browser.keys("Enter");
+  await shown('[role="menu"]');
+}
+
+/** The open menu's items: each label, the line under it and whether it is off. */
+const menuItems = () =>
+  browser.execute(() => {
+    const text = (id: string | null) => (id ? (document.getElementById(id)?.textContent ?? null) : null);
+    return [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => ({
+      label: text(item.getAttribute("aria-labelledby")) ?? item.textContent,
+      reason: text(item.getAttribute("aria-describedby")),
+      off: item.getAttribute("aria-disabled") === "true",
+    }));
+  });
+
+const deleteOn = [{ label: "Delete", reason: null, off: false }];
+
+/** Chooses the open menu's Delete, by a click or by Enter on it where the click doesn't land. */
+async function chooseDelete() {
+  await $('[role="menu"] [role="menuitem"]').click();
+  if (await $('[role="menu"]').isExisting()) {
+    await browser.execute(() => document.querySelector<HTMLElement>('[role="menu"] [role="menuitem"]')?.focus());
+    await browser.keys("Enter");
+  }
+  await gone('[role="menu"]');
+  await shown('[role="alertdialog"]');
+}
+
+/**
+ * Chooses the open menu's Delete while it is off, by a click and by Enter, and checks that the item got both and
+ * that nothing came of them.
+ */
+async function chooseOffDelete() {
+  await browser.execute(() => {
+    const seen = { presses: 0 };
+    (window as unknown as { chosen: { presses: number } }).chosen = seen;
+    document.querySelector('[role="menu"] [role="menuitem"]')!.addEventListener("click", () => (seen.presses += 1));
+  });
+  await $('[role="menu"] [role="menuitem"]').click();
+  await browser.execute(() => document.querySelector<HTMLElement>('[role="menu"] [role="menuitem"]')?.focus());
+  await browser.keys("Enter");
+  expect(
+    await browser.execute(() => (window as unknown as { chosen: { presses: number } }).chosen.presses),
+  ).toBeGreaterThanOrEqual(2);
+  // Long enough for a confirmation to open or a delete to land.
+  await browser.pause(1_000);
+  await expect($('[role="alertdialog"]')).not.toBeExisting();
+  await expect($('[role="menu"]')).toBeDisplayed();
+}
+
+async function closeMenu() {
+  await browser.keys("Escape");
+  await gone('[role="menu"]');
+}
+
+const dialogText = () =>
+  browser.execute(() => {
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    return {
+      title: dialog.querySelector("h2")?.textContent ?? "",
+      buttons: [...dialog.querySelectorAll("button")].map((button) => button.textContent ?? ""),
+      all: dialog.textContent ?? "",
+    };
+  });
+
+/** Presses the confirmation's button and waits for the dialog to go. */
+async function answer(button: "Cancel" | "Delete") {
+  await $('[role="alertdialog"]').$(`button=${button}`).click();
+  await gone('[role="alertdialog"]');
+}
+
+/** What has focus: a row's menu button as `kind/id`, a tab as `tab <label>`, else its tag. */
+const focused = () =>
+  browser.execute(() => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.dataset.rowId) return `${active.dataset.rowKind}/${active.dataset.rowId}`;
+    if (active?.getAttribute("role") === "tab") return `tab ${active.textContent}`;
+    return active?.tagName ?? "";
+  });
+
+async function expectFocus(wanted: string) {
+  await browser.waitUntil(async () => (await focused()) === wanted, { timeout: 5_000 }).catch(() => undefined);
+  expect(await focused()).toBe(wanted);
+}
+
+async function selectProfile(name: string) {
+  await $('nav[aria-label="Library"] [role="group"]').$(`button*=${name}`).click();
+  await expect($("main h1")).toHaveText(name);
+}
+
+/** Puts a FIFO where the pick list is, so the app's next read of it waits until [`releaseImport`]. */
+function holdNextImport() {
+  rmSync(pickFiles);
+  const made = spawnSync("/usr/bin/mkfifo", [pickFiles]);
+  if (made.status !== 0) throw new Error(`mkfifo failed with ${made.status}`);
+}
+
+/** Whether an import was waiting on the FIFO. If so it now reads an empty list, which is a cancel. */
+async function releaseImport(): Promise<boolean> {
+  let writer: number;
+  try {
+    // Without a reader this fails instead of blocking.
+    writer = openSync(pickFiles, constants.O_WRONLY | constants.O_NONBLOCK);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENXIO") throw error;
+    return false;
+  }
+  // A reader blocked in its open can sleep on if the writer is gone before it wakes.
+  await browser.pause(100);
+  closeSync(writer);
+  return true;
+}
+
+/** The pick list as an empty file again, whatever is there now. */
+async function restorePickList() {
+  if (!pickFiles) return;
+  if (existsSync(pickFiles) && statSync(pickFiles).isFIFO()) {
+    await releaseImport();
+    rmSync(pickFiles);
+  }
+  picks();
+}
+
 const mainAction = () => $("main button[data-main-action]");
 
 async function waitForAction(label: string, timeout = 30_000) {
@@ -351,6 +550,22 @@ const thisRunsGames = () =>
   spawnSync("pgrep", ["-f", "--", dataDir], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).map(Number);
 
 describe("Import: a world and a pack through the Import button", () => {
+  let profilesBefore = "";
+  // The second profile's data folder, once there is one.
+  let added = "";
+  let failed = false;
+  // The two worlds in the order first drawn, and the pack.
+  let kept = "";
+  let doomed = "";
+  let pack = "";
+  // The folder a test has made unwritable, and its mode before.
+  let locked: { folder: string; mode: number } | null = null;
+
+  const unlock = () => {
+    if (locked) chmodSync(locked.folder, locked.mode);
+    locked = null;
+  };
+
   // Alone, this spec signs in and downloads the version the stand-in game plays.
   before(async function () {
     this.timeout(150_000);
@@ -384,9 +599,15 @@ describe("Import: a world and a pack through the Import button", () => {
     contentBefore = contentOnDisk();
     foldersBefore = folders();
     listsBefore = await lists();
+    profilesBefore = readFileSync(profilesFile(), "utf8");
   });
 
-  after(() => {
+  afterEach(function () {
+    if (this.currentTest?.state === "failed") failed = true;
+  });
+
+  after(async () => {
+    unlock();
     useFakeGame();
     // A game a failed test left running would outlive the run.
     for (const pid of thisRunsGames()) {
@@ -397,10 +618,14 @@ describe("Import: a world and a pack through the Import button", () => {
         if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
       }
     }
-    picks();
     // library.e2e.ts starts from what this spec leaves, a failed run included.
+    await restorePickList();
+    if (profilesBefore) writeFileSync(profilesFile(), profilesBefore);
+    if (added) rmSync(added, { recursive: true, force: true });
     removeImported();
     if (fixtures) rmSync(fixtures, { recursive: true, force: true });
+    // A failed test can leave a dialog, a menu or a profile that is gone on screen.
+    if (failed) await browser.execute(() => location.reload());
   });
 
   it("content: offers Import beside the tabs, on and with no line", async () => {
@@ -519,6 +744,234 @@ describe("Import: a world and a pack through the Import button", () => {
     await runImport();
     await expectImport(idle);
     expect(await lists()).toEqual(withImports());
+    await still();
+  });
+
+  it("content: two worlds share a name, and a second profile holds the same ids", async function () {
+    this.timeout(150_000);
+    const first = await rowIds("world");
+    expect(first).toHaveLength(1);
+    picks(worldFile);
+    await runImport();
+    await browser.waitUntil(async () => (await rowIds("world")).length === 2, { timeout: 10_000 });
+    expect((await panel()).worlds).toEqual([WORLD, WORLD]);
+    [kept, doomed] = await rowIds("world");
+    const packs = entries(gameFolder("resource_packs"));
+    expect(packs).toHaveLength(1);
+    pack = packs[0];
+
+    await $('nav[aria-label="Library"]').$("button=New profile").click();
+    const sheet = $('[role="dialog"]');
+    await sheet.waitForDisplayed({ timeout: 10_000 });
+    await sheet.$("input").setValue(COPY);
+    await sheet.$('button[type="submit"]').click();
+    await sheet.waitForDisplayed({ reverse: true, timeout: 10_000 });
+    await expect($("main h1")).toHaveText(COPY);
+    added = profileDir(COPY);
+    cpSync(path.join(profileDir(), "games"), path.join(added, "games"), { recursive: true });
+    for (const item of [itemPath("world", kept), itemPath("world", doomed), itemPath("resource_pack", pack)]) {
+      expect(tree(path.join(profileDir(COPY), item))).toEqual(tree(path.join(profileDir(), item)));
+    }
+    // Its lists load on selection, so the copies show after leaving it and coming back.
+    await selectProfile("Default");
+    await selectProfile(COPY);
+    expect((await lists()).worlds).toEqual([WORLD, WORLD]);
+    expect((await loaded("Resource packs")).packs.map((each) => each.name)).toEqual([PACK]);
+    await selectProfile("Default");
+    expect((await loaded("Worlds")).worlds).toEqual([WORLD, WORLD]);
+    expect(await rowIds("world")).toEqual([kept, doomed]);
+    await still();
+  });
+
+  it("content: a world row's menu holds Delete alone", async () => {
+    await openMenu(rowButton(WORLD, "world", doomed));
+    expect(await menuItems()).toEqual(deleteOn);
+    await still();
+  });
+
+  it("content: Delete asks in the task's words and no others", async () => {
+    await chooseDelete();
+    expect(await dialogText()).toEqual({
+      title: `Delete ${WORLD}?`,
+      buttons: ["Cancel", "Delete"],
+      all: `Delete ${WORLD}?CancelDelete`,
+    });
+    await still();
+  });
+
+  it("content: Cancel deletes nothing and returns to the menu button", async () => {
+    const before = tree(profileDir());
+    await answer("Cancel");
+    await expectFocus(`world/${doomed}`);
+    // Long enough for a delete to have landed.
+    await browser.pause(1_000);
+    expect(tree(profileDir())).toEqual(before);
+    expect(await rowIds("world")).toEqual([kept, doomed]);
+  });
+
+  it("content: Escape deletes nothing and returns to the menu button", async () => {
+    const before = tree(profileDir());
+    await openMenu(rowButton(WORLD, "world", doomed));
+    await chooseDelete();
+    await browser.keys("Escape");
+    await gone('[role="alertdialog"]');
+    await expectFocus(`world/${doomed}`);
+    await browser.pause(1_000);
+    expect(tree(profileDir())).toEqual(before);
+    expect(await rowIds("world")).toEqual([kept, doomed]);
+    await still();
+  });
+
+  it("content: deletes one of two worlds with the same name, and only its folder", async () => {
+    const before = tree(profileDir());
+    const copy = tree(profileDir(COPY));
+    await openMenu(rowButton(WORLD, "world", doomed));
+    await chooseDelete();
+    await answer("Delete");
+    await browser.waitUntil(async () => (await rowIds("world")).length === 1, { timeout: 10_000 });
+    expect(await rowIds("world")).toEqual([kept]);
+    await expectFocus(`world/${kept}`);
+    await browser.waitUntil(() => !existsSync(path.join(profileDir(), itemPath("world", doomed))), {
+      timeout: 10_000,
+    });
+    expect(tree(profileDir())).toEqual(less(before, itemPath("world", doomed)));
+    expect(tree(profileDir(COPY))).toEqual(copy);
+    expect((await importState()).lines).toEqual([]);
+    await still();
+  });
+
+  it("content: deletes the pack and only its folder", async () => {
+    await loaded("Resource packs");
+    const before = tree(profileDir());
+    const copy = tree(profileDir(COPY));
+    await openMenu(rowButton(PACK, "resource_pack", pack));
+    expect(await menuItems()).toEqual(deleteOn);
+    await chooseDelete();
+    expect((await dialogText()).all).toBe(`Delete ${PACK}?CancelDelete`);
+    await answer("Delete");
+    await browser.waitUntil(async () => (await panel()).empty === emptyLine["Resource packs"], { timeout: 10_000 });
+    await expectFocus("tab Resource packs");
+    expect(tree(profileDir())).toEqual(less(before, itemPath("resource_pack", pack)));
+    expect(tree(profileDir(COPY))).toEqual(copy);
+    await still();
+  });
+
+  it("content: the second profile still lists everything", async () => {
+    await selectProfile(COPY);
+    expect((await loaded("Resource packs")).packs.map((each) => each.name)).toEqual([PACK]);
+    expect((await loaded("Worlds")).worlds).toEqual([WORLD, WORLD]);
+    expect((await rowIds("world")).sort()).toEqual([kept, doomed].sort());
+    await still();
+  });
+
+  it("content: keeps Delete off while an import runs", async () => {
+    await selectProfile("Default");
+    expect((await loaded("Worlds")).worlds).toEqual([WORLD]);
+    const before = tree(profileDir());
+    holdNextImport();
+    await importButton().click();
+    await browser.waitUntil(async () => (await importState()).busy, { timeout: 10_000 });
+    await openMenu(rowButton(WORLD, "world", kept));
+    expect(await menuItems()).toEqual([{ label: "Delete", reason: null, off: true }]);
+    await chooseOffDelete();
+    expect((await importState()).busy).toBe(true);
+    expect(tree(profileDir())).toEqual(before);
+    // The app can open the list after the first try, or sleep through one, so tries go on until the import ends.
+    let releases = 0;
+    await browser.waitUntil(
+      async () => {
+        if (await releaseImport()) releases += 1;
+        return !(await importState()).busy;
+      },
+      { timeout: 20_000, interval: 250, timeoutMsg: "the held import never ended" },
+    );
+    expect(releases).toBeGreaterThan(0);
+    if (releases > 1) console.log(`the held import took ${releases} releases`);
+    await restorePickList();
+    await browser.waitUntil(async () => isDeepStrictEqual(await menuItems(), deleteOn), { timeout: 10_000 });
+    await closeMenu();
+    expect(tree(profileDir())).toEqual(before);
+    await expectImport(idle);
+  });
+
+  it("content: a delete that fails says so and keeps the row", async () => {
+    const before = tree(profileDir());
+    const folder = gameFolder("minecraftWorlds");
+    locked = { folder, mode: statSync(folder).mode & 0o7777 };
+    chmodSync(folder, 0o500);
+    try {
+      await openMenu(rowButton(WORLD, "world", kept));
+      await chooseDelete();
+      await answer("Delete");
+      await browser.waitUntil(async () => (await importState()).lines.includes(COULD_NOT_DELETE), {
+        timeout: 10_000,
+        timeoutMsg: `${COULD_NOT_DELETE} never showed`,
+      });
+      expect((await importState()).lines).toEqual([COULD_NOT_DELETE]);
+      expect(await rowIds("world")).toEqual([kept]);
+      await expectFocus(`world/${kept}`);
+    } finally {
+      unlock();
+    }
+    expect(tree(profileDir())).toEqual(before);
+    await still();
+  });
+
+  it("content: keeps Delete off while the game plays, saying to stop it", async () => {
+    await mainAction().click();
+    await waitForAction("Stop");
+    expect(thisRunsGames()).toHaveLength(1);
+    await openMenu(rowButton(WORLD, "world", kept));
+    expect(await menuItems()).toEqual([{ label: "Delete", reason: NO_DELETE_WHILE_PLAYING, off: true }]);
+    await still();
+  });
+
+  it("content: choosing Delete while the game plays deletes nothing", async () => {
+    const before = tree(path.join(profileDir(), "games"));
+    await chooseOffDelete();
+    expect(tree(path.join(profileDir(), "games"))).toEqual(before);
+    expect(await rowIds("world")).toEqual([kept]);
+    await closeMenu();
+  });
+
+  it("content: after Stop it deletes the last world, and the tab shows No worlds yet", async () => {
+    await mainAction().click();
+    await waitForAction("Play");
+    await browser.waitUntil(() => thisRunsGames().length === 0, {
+      timeout: 10_000,
+      timeoutMsg: "the game was still running after Stop",
+    });
+    const before = tree(profileDir());
+    const copy = tree(profileDir(COPY));
+    await openMenu(rowButton(WORLD, "world", kept));
+    expect(await menuItems()).toEqual(deleteOn);
+    await chooseDelete();
+    await answer("Delete");
+    await browser.waitUntil(async () => (await panel()).empty === "No worlds yet", { timeout: 10_000 });
+    await expectFocus("tab Worlds");
+    expect(tree(profileDir())).toEqual(less(before, itemPath("world", kept)));
+    expect(tree(profileDir(COPY))).toEqual(copy);
+    // The failed delete's line goes with the next one.
+    await expectImport(idle);
+    await still();
+  });
+
+  it("content: removes the second profile", async () => {
+    await selectProfile(COPY);
+    await openMenu('main button[aria-label="Profile options"]');
+    await browser.execute(() => {
+      const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
+      items.find((item) => item.textContent === "Delete")!.focus();
+    });
+    await browser.keys("Enter");
+    await shown('[role="alertdialog"]');
+    await answer("Delete");
+    await expect($("main h1")).toHaveText("Default");
+    const profiles = (text: string) => (JSON.parse(text) as { profiles: unknown[] }).profiles;
+    expect(profiles(readFileSync(profilesFile(), "utf8"))).toEqual(profiles(profilesBefore));
+    // The id the second profile used goes back too, so the next profile made gets the one it would have.
+    writeFileSync(profilesFile(), profilesBefore);
+    rmSync(added, { recursive: true, force: true });
     await still();
   });
 
