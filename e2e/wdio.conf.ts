@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { explainStall, requireDrawing } from "./drawing";
 import { keychainState, UNREADABLE } from "./keychain";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -165,7 +166,7 @@ export const config: WebdriverIO.Config = {
   reporters: ["spec"],
   logLevel: "warn",
   outputDir: path.join(root, "e2e/logs"),
-  mochaOpts: { ui: "bdd", timeout: 60_000 },
+  mochaOpts: { ui: "bdd", timeout: 60_000, rootHooks: { beforeEach: requireDrawing } },
   onComplete: () => {
     mock?.stdin?.end();
     if (mock) {
@@ -176,12 +177,13 @@ export const config: WebdriverIO.Config = {
   },
   // WebDriver screenshots need no macOS Screen Recording permission, unlike `screencapture`.
   // Failures are always captured; BMAC_SCREENSHOTS=1 captures every test, for UI evidence.
-  afterTest: async (test, _context, { passed }) => {
+  afterTest: async (test, _context, { passed, error }) => {
     if (!passed || process.env.BMAC_SCREENSHOTS === "1") {
       const name = test.title.replace(/[^a-z0-9]+/gi, "-");
       const prefix = passed ? "" : "FAILED-";
       mkdirSync(screenshots, { recursive: true });
       await browser.saveScreenshot(path.join(screenshots, `${prefix}${name}.png`));
     }
+    if (error) await explainStall(error);
   },
 };

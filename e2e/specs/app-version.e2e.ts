@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { browser, $, expect } from "@wdio/globals";
+import { whyNotDrawing } from "../drawing";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -40,5 +41,31 @@ describe("app version", () => {
       }
     });
     expect(outcome).toBe("rejected");
+  });
+});
+
+describe("the app's window under test", () => {
+  it("stays above normal windows, so none covers it and stops it drawing", async () => {
+    const onTop = await browser.tauri.execute(({ core }) =>
+      core.invoke("plugin:window|is_always_on_top", { label: "main" }),
+    );
+    expect(onTop).toBe(true);
+    expect(await whyNotDrawing()).toBeNull();
+  });
+
+  it("is reported when it draws no frame", async () => {
+    await browser.execute(() => {
+      const page = window as unknown as { realFrame?: typeof requestAnimationFrame };
+      page.realFrame = window.requestAnimationFrame;
+      window.requestAnimationFrame = () => 0;
+    });
+    try {
+      expect(await whyNotDrawing(200)).toContain("the app's window stopped drawing: no frame in 0.2 s");
+    } finally {
+      await browser.execute(() => {
+        window.requestAnimationFrame = (window as unknown as { realFrame: typeof requestAnimationFrame }).realFrame;
+      });
+    }
+    expect(await whyNotDrawing()).toBeNull();
   });
 });

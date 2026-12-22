@@ -127,7 +127,8 @@ type ChainablePromiseElement = ReturnType<typeof $>;
 async function pick(item: ChainablePromiseElement, gone: string) {
   await item.click();
   if (await $(gone).isDisplayed()) {
-    await browser.execute((element) => (element as unknown as HTMLElement).focus(), item);
+    // Awaited, since `execute` sends the page an element but not a promise of one.
+    await browser.execute((element) => (element as unknown as HTMLElement).focus(), await item);
     await browser.keys("Enter");
   }
   await $(gone).waitForDisplayed({ reverse: true, timeout: 5_000 });

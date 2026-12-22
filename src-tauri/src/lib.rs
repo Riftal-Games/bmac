@@ -78,6 +78,11 @@ pub fn run() {
         .setup(|app| {
             use tauri::Manager;
             app.add_capability(include_str!("../capabilities-e2e/wdio.json"))?;
+            // WebKit draws no frames in a window that another one covers, so the specs would wait forever for
+            // animations to end. Normal windows can't cover one that is always on top.
+            app.get_webview_window("main")
+                .ok_or("the main window is missing")?
+                .set_always_on_top(true)?;
             Ok(())
         });
 
