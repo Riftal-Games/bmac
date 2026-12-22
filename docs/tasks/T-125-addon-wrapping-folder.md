@@ -32,3 +32,4 @@ An add-on made by compressing its folder in Finder imports, as a pack made that 
   re-reading manifests while the folder was locked.
 
 ## Log
+Builder (ed0665e; Opus 5.6): the manifests in a pack folder are read once, after the locks and before the first rename, and each installed pack can be matched only once. 210 rounds with random kills always left each uuid a whole pack. 1,000 packs into a profile with 4,000 took 1.0 s (debug). Tested with `ditto`, not Finder's own Compress.
