@@ -3,7 +3,7 @@ id: T-107
 title: Show each world's preview image in the Worlds list
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-103, T-106]
 e2e: true
 paths:

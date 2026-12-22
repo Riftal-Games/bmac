@@ -3,7 +3,7 @@ id: T-109
 title: Unpack an untrusted world or pack archive into a temp folder within limits
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-101]
 e2e: false
 paths:

@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-106 (packs and icon commands)
-In progress: none.
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-107. Also todo: T-100 (magenta world previews, core).
+In progress: T-107 (world previews), T-109 (archive unpacking), in parallel.
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-108 and T-110. Also todo: T-100 (magenta world previews, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -193,9 +193,9 @@ per world); one manual check after T-116 that an imported pack shows in the game
 | T-104 | List a profile's installed packs with bmac content packs | backend | done |
 | T-105 | Read a world's or a pack's icon with bmac content icon | backend | done |
 | T-106 | Expose the content tabs' remaining reads as Tauri commands | backend | done |
-| T-107 | Show each world's preview image in the Worlds list | ui | todo |
+| T-107 | Show each world's preview image in the Worlds list | ui | in_progress |
 | T-108 | List the selected profile's packs in the Add-ons and Resource packs tabs | ui | todo |
-| T-109 | Unpack an untrusted world or pack archive into a temp folder within limits | backend | todo |
+| T-109 | Unpack an untrusted world or pack archive into a temp folder within limits | backend | in_progress |
 | T-110 | Import a .mcworld into a profile with bmac content import | backend | todo |
 | T-111 | Import a .mcpack into the pack folder its manifest names | backend | todo |
 | T-112 | Import every pack and world inside a .mcaddon | backend | todo |
