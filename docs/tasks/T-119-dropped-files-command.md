@@ -3,7 +3,7 @@ id: T-119
 title: Import files dropped on the window through a Tauri command
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-115]
 e2e: false
 paths:

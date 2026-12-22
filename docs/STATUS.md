@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-125 (import a .mcaddon with one folder around its packs)
-In progress: T-116 (the Import button) has passed review and gets its E2E test; T-126 (a download test that sometimes fails) is being built; T-115 (the app's delete command) has passed review and is merging. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-117 and T-119. Also todo: T-121 (other GL stack arguments, core).
+Last merged: T-115 (the app's delete command)
+In progress: T-116 (the Import button) has passed review and gets its E2E test; T-126 (a download test that sometimes fails) is being built; T-119 (dropped files, backend) is being built. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-117. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -207,9 +207,9 @@ per world); one manual check after T-116 that an imported pack shows in the game
 | T-112 | Import every pack and world inside a .mcaddon | backend | done |
 | T-113 | Delete a world or pack from a profile with bmac content delete | backend | done |
 | T-114 | Import files the player picks in a native panel through a Tauri command | backend | done |
-| T-115 | Expose deleting a world or pack as a Tauri command | backend | in_progress |
+| T-115 | Expose deleting a world or pack as a Tauri command | backend | done |
 | T-116 | Import files from an Import button beside the content tabs | ui | in_progress |
 | T-117 | Delete a world or pack from its row's menu after a confirmation | ui | todo |
 | T-118 | Drive content import end to end with the stand-in setup | infra | todo |
-| T-119 | Import files dropped on the window through a Tauri command | backend | todo |
+| T-119 | Import files dropped on the window through a Tauri command | backend | in_progress |
 | T-120 | Import files dropped onto the window | ui | todo |
