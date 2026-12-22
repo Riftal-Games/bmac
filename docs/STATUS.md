@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-124 (launch tests no longer clean up each other's folder)
-In progress: T-112 (import a .mcaddon) and T-113 (delete a world or pack) are being built side by side. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+Last merged: T-113 (delete a world or pack with bmac content delete)
+In progress: T-112 (import a .mcaddon) is being built. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
 Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-114. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -203,7 +203,7 @@ per world); one manual check after T-116 that an imported pack shows in the game
 | T-110 | Import a .mcworld into a profile with bmac content import | backend | done |
 | T-111 | Import a .mcpack into the pack folder its manifest names | backend | done |
 | T-112 | Import every pack and world inside a .mcaddon | backend | in_progress |
-| T-113 | Delete a world or pack from a profile with bmac content delete | backend | in_progress |
+| T-113 | Delete a world or pack from a profile with bmac content delete | backend | done |
 | T-114 | Import files the player picks in a native panel through a Tauri command | backend | todo |
 | T-115 | Expose deleting a world or pack as a Tauri command | backend | todo |
 | T-116 | Import files from an Import button beside the content tabs | ui | todo |

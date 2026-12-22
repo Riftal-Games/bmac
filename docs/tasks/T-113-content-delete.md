@@ -3,7 +3,7 @@ id: T-113
 title: Delete a world or pack from a profile with bmac content delete
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: [T-110]
 e2e: false
 paths:
@@ -19,16 +19,16 @@ paths:
 refuses while that profile's game runs.
 
 ## Acceptance
-- [ ] `content::delete(data_dir, profile_id, kind, id)` checks `id` as T-105 does (`UnknownItem` otherwise), renames
+- [x] `content::delete(data_dir, profile_id, kind, id)` checks `id` as T-105 does (`UnknownItem` otherwise), renames
       the folder to `<profile data folder>/.delete-<random>/` (outside `games/`), then removes it. The game folders
       never hold a half-deleted world. Tests.
-- [ ] A link at the item's path is `UnknownItem` (lists skip links, so the app never offers one) and it and its target
+- [x] A link at the item's path is `UnknownItem` (lists skip links, so the app never offers one) and it and its target
       are untouched; a linked ancestor folder is refused. Tests.
-- [ ] `Playing` while this profile's game runs, checked right before the rename; leftover `.delete-*` folders are
+- [x] `Playing` while this profile's game runs, checked right before the rename; leftover `.delete-*` folders are
       removed by the next import or delete. Tests.
-- [ ] CLI tests: `bmac content delete` prints `deleted` and exits 0; an unknown id prints `bmac: <reason>` and exits 1.
+- [x] CLI tests: `bmac content delete` prints `deleted` and exits 0; an unknown id prints `bmac: <reason>` and exits 1.
       The CLI asks for no confirmation (the app does).
-- [ ] `scripts/gate.sh fast` passes.
+- [x] `scripts/gate.sh fast` passes.
 
 ## Out of scope
 - Backups before deleting (the mockup's Back up; a later task). Removing a pack from the worlds that list it in
@@ -43,3 +43,4 @@ From T-105 review: `item_folder` checks the item folder with symlink_metadata an
 From T-111: imports hold a lock on the pack folder from finding the packs to the last rename, and `.import-*` folders are locked while in use so a clean-up skips them. Delete needs the same: it must not take a pack from under an import, and `.delete-*` clean-up must not touch one in use. Built beside T-112, which changes content/import/**; ipc.rs only if a new variant needs a `disk` arm.
 Builder (cff2fa5; Opus 5.6): `content::delete` opens every folder on the way without following links, renames through those handles, and compares what was moved with what was checked; anything else is put back. It takes the import's lock on the item's folder. 60 deletes of a 1,500-file world with random kills never left it partly deleted. Accepted: files that can't be removed stay in `.delete-*` for the next delete or import; an item swapped in just before the rename is lost if bmac is also killed before the comparison, or if both putting it back and setting it aside fail.
 Review (Fable 5.2): PASS. 24 odd ids and thousands of link swaps in four places deleted nothing but the item named; 70 deletes with random kills left none partly deleted; one of 8 deletes at once wins. Accepted: clean-up goes by name, so any unlocked `.delete-*` or `.import-*` folder in a profile's data folder is removed, whoever made it; with the profile folder itself swapped for a link mid-delete, empty `.delete-*` folders can appear in the other profile.
+5407537 Merged. Full gate PASS.
