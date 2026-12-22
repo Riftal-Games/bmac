@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-116 (the Import button beside the content tabs)
-In progress: T-117 (deleting from the content tabs) is being built; T-126 (a download test that sometimes fails) is being built; T-119 (dropped files, backend) has passed review and is merging. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+Last merged: T-119 (dropped files, backend)
+In progress: T-117 (deleting from the content tabs) is being built; T-126 (a download test that sometimes fails) is being built. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
 Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-118 and T-120. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -211,5 +211,5 @@ per world); one manual check after T-116 that an imported pack shows in the game
 | T-116 | Import files from an Import button beside the content tabs | ui | done |
 | T-117 | Delete a world or pack from its row's menu after a confirmation | ui | in_progress |
 | T-118 | Drive content import end to end with the stand-in setup | infra | todo |
-| T-119 | Import files dropped on the window through a Tauri command | backend | in_progress |
+| T-119 | Import files dropped on the window through a Tauri command | backend | done |
 | T-120 | Import files dropped onto the window | ui | todo |

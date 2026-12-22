@@ -3,7 +3,7 @@ id: T-119
 title: Import files dropped on the window through a Tauri command
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: [T-115]
 e2e: false
 paths:
@@ -20,12 +20,12 @@ The app keeps the paths of the files last dropped on the main window, and `conte
 them, so the page never sends a path back.
 
 ## Acceptance
-- [ ] A window-event handler stores the paths of each `DragDropEvent::Drop` on the main window in app state, replacing
+- [x] A window-event handler stores the paths of each `DragDropEvent::Drop` on the main window in app state, replacing
       any earlier drop; other windows' drops are ignored. Test through a function the handler calls.
-- [ ] `content_import_dropped(profileId) -> null | {added, failures}` (T-114's shape) takes the stored drop once: a
+- [x] `content_import_dropped(profileId) -> null | {added, failures}` (T-114's shape) takes the stored drop once: a
       second call, or a call more than 30 s after the drop, returns null. Files whose extension is not `.mcworld`,
       `.mcpack` or `.mcaddon` count as `not_content` failures. Tests.
-- [ ] lib.rs, build.rs, main-window.toml and `ipc/tests.rs` agree; a no-path test; `cargo test -p bmac-app` and
+- [x] lib.rs, build.rs, main-window.toml and `ipc/tests.rs` agree; a no-path test; `cargo test -p bmac-app` and
       `scripts/gate.sh fast` pass.
 
 ## Out of scope
@@ -40,3 +40,4 @@ them, so the page never sends a path back.
 ## Log
 Builder (f872f44; Opus 5.6): paths come only from the main window's `WindowEvent::DragDrop`, and a drop is taken once under a lock within 30 s. A drop without files clears the earlier one. In the running app, fake `tauri://drag-drop` events emitted by the page stored nothing. Open: whether a link the page itself makes draggable can arrive as a file drop. Not tried: a real drag from Finder.
 Review (Fable 5.2): PASS. Events and drops faked by the main page stored nothing, and the sign-in window was refused every call. A link the page makes draggable: wry would accept a `file:` address from the drag pasteboard, and WebKit's main source refuses to put one there for a web page; not tried with a real drag. If it got through, only a world, pack or add-on file could be imported and the page would see its name, kind and icon. No test covers the handler's registration in lib.rs, so one real drop from Finder is needed (T-120).
+c1b3d52 Merged. Full gate PASS.
