@@ -3,7 +3,7 @@ id: T-125
 title: Import a .mcaddon zipped with one folder around its packs
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-112]
 e2e: false
 paths:
