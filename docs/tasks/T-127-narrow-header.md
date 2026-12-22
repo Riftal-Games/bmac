@@ -22,6 +22,10 @@ In the smallest window the profile's name stays readable and no header text runs
 - [ ] At 1100x720 the header looks as it did.
 - [ ] A check in the real app measures it: the name has a width, and the header's text and the tab row don't overlap.
       jsdom has no layout, so a unit test cannot show this.
+- [ ] In a narrow window the header's parts don't move when the main action's label or a scrollbar changes, and the
+      name doesn't move when a download starts or ends.
+- [ ] The profile pane can't be moved sideways, for example by selecting text in the open log and dragging past the
+      window's right edge.
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Out of scope
@@ -33,3 +37,4 @@ In the smallest window the profile's name stays readable and no header text runs
 
 ## Log
 Builder (16c8285; Sonnet 5.6): below a window width of 1080 px the header wraps: the name keeps its place, the picker and main action go under it together when they don't fit beside it, and the hint takes its own line. Before, at 800x520 with no version chosen the name was 0 px wide, and 68 px in the other states with the controls shown. 19 states measured at 1100x720 are unchanged. Gate fast PASS, all five E2E specs pass. Accepted: below 1080 px the tabs move up by one line when the hint goes. Seen: the pane can be scrolled sideways by script; the reviewer looks at whether a player can do it.
+Review (16c8285; Opus 5.6): PASS. 1248 layouts of the real pane in a WKWebView: below 1080 px nothing overlaps, has no width or leaves the window; at 1080 px and wider all 384 are as before. Two jumps: between about 831 and 855 px the buttons drop under the name when the sign-in spinner makes the main action wider, or when a scrollbar appears; and the name moves 6 px when a download starts. An older bug: selecting log text and dragging past the right edge slides the pane sideways (227 px at 800x520) and leaves it there; Tab does not. The main session added both to this task, since each is one class in the same file. Known and as before: at 1080 to 1100 px a name of 40 capital Ws pushes the hint into the tabs when signed out.
