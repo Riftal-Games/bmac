@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { browser, $, expect } from "@wdio/globals";
+import { expectHeaderFits } from "../header";
 
 // Set by wdio.conf.ts, which starts the mock, makes the data folder and builds the stand-in game client.
 const mockUrl = process.env.BMAC_E2E_MOCK_URL ?? "";
@@ -212,6 +213,7 @@ describe("Play, the game log and Stop with the stand-in client", () => {
     expect(games).toHaveLength(1);
     expect(executable(games[0])).toBe(fakeGame);
     expect(existsSync(runningRecord())).toBe(true);
+    await expectHeaderFits("playing", ["name", "options", "picker", "action", "line", "tabs"]);
   });
 
   // Both of the stand-in's first lines are in the log before Stop, so the log checked here is complete.
@@ -250,6 +252,7 @@ describe("Play, the game log and Stop with the stand-in client", () => {
     await waitForAction("Play");
     // The next Play closes the previous game's Details.
     await expect(details()).toHaveAttribute("aria-expanded", "false");
+    await expectHeaderFits("the crash line", ["name", "options", "picker", "action", "line", "tabs"]);
   });
 
   it("opens the crashed game's log from Details on the crash line", async () => {

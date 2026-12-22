@@ -2,13 +2,15 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { browser, $, expect } from "@wdio/globals";
+import { expectHeaderFits } from "../header";
 import { keychainState, UNREADABLE } from "../keychain";
 
 // Set by wdio.conf.ts, which starts the mock (crates/launcher-core/examples/mock_google.rs) and the data folder.
 const mockUrl = process.env.BMAC_E2E_MOCK_URL ?? "";
 const dataDir = process.env.BMAC_E2E_DATA_DIR ?? "";
 
-const RENAMED = "Second run";
+// As long as a name may be.
+const RENAMED = "Second run of the long winter survival 2";
 
 type MockState = { requests: string[]; foreign: string[]; newest: string };
 
@@ -527,6 +529,7 @@ describe("The profile library: profiles, the options menu and the account", () =
     const { newest } = await mockState();
     const sheet = $('[role="dialog"]');
     // The selected name is replaced by what is typed.
+    expect([...RENAMED]).toHaveLength(40);
     await browser.keys(RENAMED.split(""));
     await expect(sheet.$("input")).toHaveValue(RENAMED);
     await sheet.$("button=Rename").click();
@@ -540,6 +543,7 @@ describe("The profile library: profiles, the options menu and the account", () =
     await expect(optionsButton()).toBeFocused();
     expect(storedProfiles().map(({ name }) => name)).toEqual(["Default", "Survival", RENAMED]);
     await still();
+    await expectHeaderFits("Play, the longest name", ["name", "options", "picker", "action", "tabs"]);
   });
 
   it("library: Delete asks first, naming the profile", async () => {
@@ -744,6 +748,7 @@ describe("The profile library: profiles, the options menu and the account", () =
     await expect(account()).not.toBeExisting();
     await waitForAction("Sign in to play");
     await still();
+    await expectHeaderFits("signed out, a version chosen", ["name", "options", "picker", "action", "line", "tabs"]);
   });
 
   it("library: sent nothing to another host and left the Keychain unchanged", async () => {

@@ -28,14 +28,31 @@ function Backdrop({ dim }: { dim: boolean }) {
   );
 }
 
+// The header wraps in a window too narrow for one row. Under 1080 px the hint takes its own line, and under 900 px the
+// name takes a row of its own, with the picker and main action below it. From 900 px up those two fit beside the name at
+// the main action's widest label, even with a scrollbar, so neither a label nor a scrollbar moves them between rows.
+// The queries are on the window's width, which a scrollbar leaves alone. The name's block keeps one height, so the name
+// stays put when a download takes the picker and main action away.
+const headerRow =
+  "flex h-14 min-w-0 items-center gap-4 max-[1080px]:h-auto max-[1080px]:min-h-14 max-[1080px]:flex-wrap max-[1080px]:gap-y-2";
+const nameBlock =
+  "flex min-w-0 items-center gap-1 max-[1080px]:min-h-14 max-[1080px]:flex-1 max-[1080px]:basis-40 max-[900px]:basis-full";
+const spacer = "flex-1 max-[1080px]:hidden";
+const controlsBlock = "flex shrink-0 items-center gap-4 max-[1080px]:ml-auto";
+
 /** The header's outline with nothing in it: pulsing while the profiles load, still when there is no profile. */
 function Outline({ pulse }: { pulse: boolean }) {
   const shade = pulse ? "animate-pulse bg-surface" : "bg-surface/50";
   return (
-    <div aria-hidden className="flex h-14 items-center gap-4">
-      <span className={`h-8 w-56 rounded-full ${shade}`} />
-      <span className="flex-1" />
-      <span className={`h-14 w-45 rounded-md ${shade}`} />
+    <div aria-hidden className={headerRow}>
+      <span className={nameBlock}>
+        <span className={`h-8 w-56 max-w-full rounded-full ${shade}`} />
+      </span>
+      <span className={spacer} />
+      {/* As wide as the picker and main action when narrow, so it wraps as they do. */}
+      <span className={`${controlsBlock} max-[1080px]:w-93 max-[1080px]:justify-end`}>
+        <span className={`h-14 w-45 rounded-md ${shade}`} />
+      </span>
     </div>
   );
 }
@@ -220,8 +237,8 @@ function Header({
       transition={{ duration: 0.26, ease }}
       className="flex flex-col gap-2"
     >
-      <header className="flex h-14 min-w-0 items-center gap-4">
-        <div className="flex min-w-0 items-center gap-1">
+      <header className={headerRow}>
+        <div className={nameBlock}>
           <h1 title={profile.name} className="min-w-0 truncate text-title font-bold tracking-tight">
             {profile.name}
           </h1>
@@ -232,7 +249,7 @@ function Header({
             triggerRef={options.triggerRef}
           />
         </div>
-        <span className="flex-1" />
+        <span className={spacer} />
         {!running && reason?.beside && (
           <motion.span
             key={reason.text}
@@ -240,14 +257,14 @@ function Header({
             initial={{ opacity: 0, x: 4 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.2, ease }}
-            className="max-w-44 shrink text-right text-[13px] leading-snug text-text-muted"
+            className="max-w-44 shrink text-right text-[13px] leading-snug text-text-muted max-[1080px]:order-last max-[1080px]:w-full max-[1080px]:max-w-none"
           >
             {reason.text}
           </motion.span>
         )}
         {/* A2: while this profile's version downloads, the card below stands in for the picker and main action. */}
         {!running && (
-          <>
+          <div className={controlsBlock}>
             <div data-testid="profile-version" className="flex shrink-0">
               <VersionPicker
                 value={profile.version}
@@ -270,7 +287,7 @@ function Header({
               refusal={control.refusal}
               buttonRef={mainButton}
             />
-          </>
+          </div>
         )}
       </header>
       {!running && reason && !reason.beside && (
@@ -357,7 +374,7 @@ export function ProfilePane({
 }) {
   const ready = view.status === "ready" && profile !== null;
   return (
-    <div data-testid="profile-pane" className="relative flex flex-1 flex-col gap-5 p-8">
+    <div data-testid="profile-pane" className="relative flex flex-1 flex-col gap-5 overflow-x-clip p-8">
       <Backdrop dim={!ready} />
       <div className="relative flex flex-col">
         {view.status === "loading" && (

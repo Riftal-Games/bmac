@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { browser, $, expect } from "@wdio/globals";
+import { expectHeaderFits } from "../header";
 import { keychainStamp, keychainState, UNREADABLE } from "../keychain";
 
 // Set by wdio.conf.ts, which starts the mock (crates/launcher-core/examples/mock_google.rs) and the data folder.
@@ -210,6 +211,8 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await expect($("main h1")).toHaveText("Default");
     await expect($('[data-testid="profile-version"]')).toHaveText("Choose a version");
     await settled('[data-testid="profile-version"]');
+    await expect(mainAction()).toHaveText("Sign in to play", { wait: 20_000 });
+    await expectHeaderFits("signed out, no version", ["name", "options", "picker", "action", "line", "tabs"]);
   });
 
   // The mock also lists an older version without a launch recipe, which bmac hides.
@@ -235,24 +238,6 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await expect(versionTrigger()).toBeFocused();
     await expect(versionTrigger()).toHaveText("Choose a version");
     // The chevron turns back as the list closes; the screenshot waits for it.
-    await browser.waitUntil(() => browser.execute(() => document.getAnimations().length === 0));
-  });
-
-  it("chooses the newest version for the Default profile in the picker", async () => {
-    const { newest } = await mockState();
-    const list = await openPicker();
-    const option = list.$(`[role="option"]*=${newest}`);
-    await option.waitForDisplayed({ timeout: 20_000 });
-    await option.click();
-    if (await list.isDisplayed()) {
-      await browser.execute((element) => (element as unknown as HTMLElement).focus(), option);
-      await browser.keys("Enter");
-    }
-    await list.waitForDisplayed({ reverse: true, timeout: 5_000 });
-    await expect(versionTrigger()).toHaveAttribute("aria-label", `Version ${newest}`, { wait: 10_000 });
-    await expect($('nav[aria-label="Library"]')).toHaveText(expect.stringContaining(`${newest} · Not downloaded`));
-    // Only the sidebar marks a version not downloaded; the header's Download is enough there.
-    await expect($("main")).not.toHaveText(expect.stringContaining("Not downloaded"));
     await browser.waitUntil(() => browser.execute(() => document.getAnimations().length === 0));
   });
 
@@ -303,11 +288,39 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await $('[role="menu"]').waitForDisplayed({ reverse: true });
     await expect(account()).toBeFocused();
     expect((await mockState()).accept_tos).toBe(0);
+    await expectHeaderFits("signed in, no version", ["name", "options", "picker", "action", "line", "tabs"]);
+  });
+
+  it("chooses the newest version for the Default profile in the picker", async () => {
+    const { newest } = await mockState();
+    const list = await openPicker();
+    const option = list.$(`[role="option"]*=${newest}`);
+    await option.waitForDisplayed({ timeout: 20_000 });
+    await option.click();
+    if (await list.isDisplayed()) {
+      await browser.execute((element) => (element as unknown as HTMLElement).focus(), option);
+      await browser.keys("Enter");
+    }
+    await list.waitForDisplayed({ reverse: true, timeout: 5_000 });
+    await expect(versionTrigger()).toHaveAttribute("aria-label", `Version ${newest}`, { wait: 10_000 });
+    await expect($('nav[aria-label="Library"]')).toHaveText(expect.stringContaining(`${newest} · Not downloaded`));
+    // Only the sidebar marks a version not downloaded; the header's Download is enough there.
+    await expect($("main")).not.toHaveText(expect.stringContaining("Not downloaded"));
+    await browser.waitUntil(() => browser.execute(() => document.getAnimations().length === 0));
   });
 
   it("shows Google Play's terms and sends acceptTos only on Accept", async () => {
     await expect(mainAction()).toHaveText("Download");
     await expect(mainAction()).toHaveAttribute("aria-disabled", "true");
+    await $("main").$("button=Review terms").waitForDisplayed();
+    await expectHeaderFits("a version chosen, terms to review", [
+      "name",
+      "options",
+      "picker",
+      "action",
+      "line",
+      "tabs",
+    ]);
     await $("main").$("button=Review terms").click();
     const dialog = $('[role="dialog"]');
     await dialog.waitForDisplayed({ timeout: 30_000 });
@@ -357,6 +370,7 @@ describe("Google sign-in, terms and download against the local mock", () => {
       await expect(card).toHaveText(expect.stringContaining(`Downloading ${newest}`));
       await expect(card).toHaveText(expect.stringContaining(GAME));
       await expect(mainAction()).not.toBeExisting();
+      await expectHeaderFits("downloading", ["name", "options", "line", "tabs"]);
     } finally {
       // The app doesn't retry an APK that times out, so this hold ends with the test.
       await release(GAME_FILE);
@@ -380,6 +394,7 @@ describe("Google sign-in, terms and download against the local mock", () => {
     expect(existsSync(path.join(folder, "lib/arm64-v8a/libminecraftpe.so"))).toBe(true);
     await expect($('nav[aria-label="Library"]')).not.toHaveText(expect.stringContaining("Not downloaded"));
     await expect($("main")).not.toHaveText(expect.stringContaining("Not downloaded"));
+    await expectHeaderFits("Play", ["name", "options", "picker", "action", "tabs"]);
   });
 
   it("placed each launch file with the mock's hash, reading 1.26.0.2's split only by ranges", async () => {
