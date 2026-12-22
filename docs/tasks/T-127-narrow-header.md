@@ -3,7 +3,7 @@ id: T-127
 title: Keep the profile header readable in the smallest window
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-120]
 e2e: true
 paths:

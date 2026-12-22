@@ -17,11 +17,11 @@ Dropping `.mcworld`, `.mcpack` or `.mcaddon` files on the window imports them in
 does.
 
 ## Acceptance
-- [ ] `onContentDrag(handler): Promise<unlisten>` wraps Tauri's webview drag-drop event and passes only `"enter" |
+- [x] `onContentDrag(handler): Promise<unlisten>` wraps Tauri's webview drag-drop event and passes only `"enter" |
       "leave" | "drop"`, never paths or positions; `contentImportDropped(profileId)` as `contentImport`. Tests.
-- [ ] While files are dragged over the window, the content area shows a drop outline with "Drop to import"; leave or
+- [x] While files are dragged over the window, the content area shows a drop outline with "Drop to import"; leave or
       drop removes it. Tests.
-- [ ] A drop runs the same flow as Import (T-116): spinner, reload, tab switch, failure lines; while the selected
+- [x] A drop runs the same flow as Import (T-116): spinner, reload, tab switch, failure lines; while the selected
       profile's game runs it shows "Stop the game to import" and imports nothing. With no profile selected, a drop does
       nothing. Tests.
 - [ ] `scripts/gate.sh fast` passes. Manual check by Nasir or the E2E tester with Screen Recording: dragging a fixture
@@ -43,3 +43,4 @@ Builder's changes (e51c23b): any open dialog in the page blocks drops, found by 
 Review (Opus 5.6): PASS; 26 of 31 single code changes were caught, and three test gaps go back to the builder. In the running app, with drag events sent by the page: no path reached the page or the log, the new wrapper element moved nothing at 1100x720 or 800x520, drops worked again after dialogs were opened and closed quickly, and Import and Delete worked as before. No E2E run of its own: WebDriver cannot make a native drop.
 Nasir's check by hand: drop a world from Finder; first hold it still over the window for a few seconds and move it around, since any pointer move the page hears hides the outline and nobody has seen whether a real drag sends one; drag out of the window; press Escape during a drag.
 Test changes (ab1206a): the three gaps are closed, and the dialog observer's disconnect has a test. Each new test was seen to fail with the code broken. Gate fast PASS (739 UI tests); no app code changed.
+737397b Merged. Full gate PASS. Stays in progress until Nasir has dropped a real file from Finder.
