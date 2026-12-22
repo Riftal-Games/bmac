@@ -3,11 +3,14 @@ id: T-100
 title: Save real world previews instead of solid magenta
 milestone: M1
 area: core
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
-  - (bmac-core repo; set when the cause is known)
+  - (mcpelauncher-client repo) src/fake_egl.cpp
+  - (bmac-core repo) the mcpelauncher-client pin, README.md
+  - core.lock
+  - docs/upstream/**
 ---
 
 ## Goal
@@ -32,3 +35,5 @@ The world list in the game shows each world's preview picture, not a magenta til
 - Priority is the newest release only (1.26.71.1).
 
 ## Log
+Cause (investigation, 2026-12-22): the game calls `glCopyImageSubDataEXT` with 15 arguments, so 7 ints go on the stack. Android arm64 gives each an 8-byte slot, Apple arm64 packs them 4 bytes apart, and `fake_egl.cpp` hands the game ANGLE's own macOS pointer. The copy into the readback texture does nothing, and a never-written Metal texture reads as magenta on the Mac tested. Reproduced and fixed with a wrapper in a standalone probe. Not proved: that the icon writer uses this copy at run time; the second Acceptance item decides that.
+Fix: override `glCopyImageSubDataEXT` (and the plain and OES names) in `setupGLOverrides()` for Apple arm64. The sibling calls with the same mismatch are T-121.

@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-106 (packs and icon commands)
-In progress: T-107 (world previews), T-109 (archive unpacking), in parallel.
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-108 and T-110. Also todo: T-100 (magenta world previews, core).
+In progress: T-100 (magenta world previews, core), T-107 (world previews), T-109 (archive unpacking), in parallel.
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-108 and T-110. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -35,7 +35,8 @@ Waiting on Nasir (S-1):
 | T-074 | One launch sequence shared by the CLI and the app | backend | done |
 | T-075 | Stop the claim-release tests flaking | backend | done |
 | T-076 | Check the game again once a chosen version is saved | ui | done |
-| T-100 | Save real world previews instead of solid magenta | core | todo |
+| T-100 | Save real world previews instead of solid magenta | core | in_progress |
+| T-121 | Pass stack arguments correctly in the other GL calls the game imports | core | todo |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | done |
