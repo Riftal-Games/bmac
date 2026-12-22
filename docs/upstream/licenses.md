@@ -175,6 +175,9 @@ the binary), leaves **198 crates that end up in `bmac` or `launcher-cli`**. The 
 | `0BSD OR MIT OR Apache-2.0` (adler2) | 1 |
 | `CC0-1.0 OR MIT-0 OR Apache-2.0` (dunce) | 1 |
 
+Not in the counts above: `rfd` 0.17.2 (`MIT`), the macOS file panel, a direct dependency of bmac-app since T-114. It
+brings no other new crate.
+
 Obligations: notice for every crate (all MIT, BSD, Apache and Unicode licenses ask for the text in binary
 distributions; Zlib asks only that its notice stay in source distributions, clause 3). The four MPL-2.0 crates are file-level copyleft: MPL-2.0 section 3.2(a) says "You must inform recipients of
 the Executable Form how they can obtain a copy of such Source Code Form" (mozilla.org/MPL/2.0, accessed 2026-12-17); they are unmodified crates.io
