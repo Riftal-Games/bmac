@@ -26,6 +26,7 @@ default branch `ng`.
 | mcpelauncher-client | `48b9d7d` | `src/quit_signal.h`, `src/quit_signal.cpp`, `src/main.cpp`, `src/fake_looper.cpp`, `CMakeLists.txt` | SIGTERM quits the game. SDL's audio start-up takes SIGTERM for its event queue when no handler is set and nothing reads that queue, so the signal was dropped and bmac's Stop was always a kill. The client's own handler records the signal and the looper requests the exit between frames: the activity's pause, stop and destroy callbacks run and the client exits 0 (T-071; client-cli.md, "Signals") |
 | mcpelauncher-client | `ad61496` | `src/quit_signal.cpp` | The SIGTERM request is taken with an atomic exchange, so two looper threads polling at once cannot both ask the game to quit (T-071 review) |
 | mcpelauncher-client | `fc54b1d` | `src/window_callbacks.cpp` | Closing the game window saves the game. Cmd+Q, the close button and the menu's Quit reach `WindowCallbacks::onClose`, which was `_Exit(0)`: the activity's callbacks never ran, so the world was not saved. It requests the exit the way SIGTERM does, and the old `_Exit(0)` runs 10 s later as the fallback for a game that no longer turns its looper (T-072; client-cli.md, "Signals") |
+| mcpelauncher-client | `8aad4b9` | `src/fake_egl.cpp` | `glCopyImageSubData` and its EXT and OES names take seven arguments on the stack. The game puts them 8 bytes apart, macOS arm64 reads them 4 bytes apart, so the copy into the screenshot's read-back texture copied nothing and world previews were saved magenta. The game gets a function that takes its layout (T-100; world-preview.md) |
 | mcpelauncher-core | `bc95ecb` | `src/minecraft_utils.cpp` | 1.26.71.1 renamed `rtc::` to `webrtc::`; the `getifaddrs`/`freeifaddrs` replacement goes by mangled name and was dropped without an error. ADR-013 |
 | libc-shim | `89cbdd5` | `src/pthreads.cpp` | macOS has no `pthread_condattr_setclock`: a `CLOCK_MONOTONIC` condition variable compared its deadline with the wall clock, so every bounded wait returned at once. Affects every game version on macOS. ADR-013 |
 
@@ -63,6 +64,8 @@ README note about where the repository comes from.
 | `a4498cf` | bmac-core (submodule pin) | `mcpelauncher-client` to `ad61496` | The atomic SIGTERM request above (T-071 review) |
 | `5a81fa9` | bmac-core (submodule pin) | `mcpelauncher-client` to `fc54b1d` | The saving window close above (T-072) |
 | `e4ea80c` | bmac-core | `README.md` | Lists the saving window close among the client's changes (T-072) |
+| `c05df29` | bmac-core (submodule pin) | `mcpelauncher-client` to `8aad4b9` | The texture copy fix above (T-100) |
+| `0d1f1fa` | bmac-core | `README.md` | Lists the texture copy fix among the client's changes (T-100) |
 
 The rows from `1ae00fa` to `47d4314` that name `bmac-prepare.sh` or a file under `patches/` are the history of
 those changes as patch files; `65d4b9f` removes both.
