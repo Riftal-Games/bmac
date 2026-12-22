@@ -22,8 +22,8 @@
 //! linked world or pack folder, or a linked file in one, counts as absent. Listing and icons write nothing, so a
 //! profile that has never run lists nothing rather than gaining folders.
 //!
-//! [`archive`] unpacks a world or pack file into a temp folder beside `games/`, and [`import()`] moves a world from
-//! there into `minecraftWorlds/`.
+//! [`archive`] unpacks a world or pack file into a temp folder beside `games/`, and [`import()`] moves the world or
+//! pack from there into the folder for its kind.
 
 pub mod archive;
 #[cfg(any(test, feature = "fixtures"))]
@@ -49,6 +49,7 @@ use serde::Serialize;
 
 use self::archive::ArchiveError;
 pub use self::import::{Added, Imported, import};
+use self::manifest::Manifest;
 use crate::paths;
 use crate::profiles::{self, PROFILES_FILE, ProfileError};
 
@@ -303,7 +304,8 @@ impl Pack {
         &self.name
     }
 
-    /// The manifest's `header.uuid`, or `None` without a readable one.
+    /// The manifest's `header.uuid`, cleaned as a name is, or `None` without a readable one. For showing only: two
+    /// packs whose manifests give different texts can show the same one.
     pub fn uuid(&self) -> Option<&str> {
         self.uuid.as_deref()
     }
@@ -548,10 +550,15 @@ fn regular(path: &Path) -> Option<fs::Metadata> {
         .filter(fs::Metadata::is_file)
 }
 
+/// The manifest of the pack in `folder`, or `None` when it is missing, not a regular file, a link, longer than
+/// [`MANIFEST_READ_MAX`], or not JSON.
+fn read_manifest(folder: &Path) -> Option<Manifest> {
+    let (bytes, _) = read_start(&folder.join(MANIFEST_FILE), MANIFEST_READ_MAX)?;
+    manifest::parse(&bytes).ok()
+}
+
 fn pack(folder: &Path, kind: PackKind, id: String) -> Pack {
-    let manifest = read_start(&folder.join(MANIFEST_FILE), MANIFEST_READ_MAX)
-        .and_then(|(bytes, _)| manifest::parse(&bytes).ok())
-        .unwrap_or_default();
+    let manifest = read_manifest(folder).unwrap_or_default();
     let name = manifest
         .name()
         .and_then(|name| {
@@ -570,7 +577,10 @@ fn pack(folder: &Path, kind: PackKind, id: String) -> Pack {
         kind,
         id,
         name,
-        uuid: manifest.uuid().map(str::to_owned),
+        uuid: manifest
+            .uuid()
+            .map(clean_name)
+            .filter(|uuid| !uuid.is_empty()),
         version: manifest.version().map(str::to_owned),
         has_icon: regular(&folder.join(PACK_ICON_FILE)).is_some(),
     }
@@ -698,8 +708,10 @@ pub enum ContentError {
         kind: ItemKind,
         id: String,
     },
-    /// The file to import is not one bmac imports: another extension, not a zip, or no world in it.
+    /// The file to import is not one bmac imports: another extension, not a zip, or no world or pack in it.
     NotContent,
+    /// The pack to import is neither a resource pack nor a behaviour pack: a skin pack or a world template, say.
+    Unsupported,
     /// The file to import could not be opened or unpacked. Never the [`ArchiveError`]s that have a variant here:
     /// see the conversion.
     Archive(Box<ArchiveError>),
@@ -730,7 +742,10 @@ impl fmt::Display for ContentError {
             ),
             Self::Read(error) => write!(f, "could not read the profile's game data: {error}"),
             Self::UnknownItem { kind, id } => write!(f, "no {} has the id {id:?}", kind.noun()),
-            Self::NotContent => f.write_str("the file is not a Minecraft world (.mcworld)"),
+            Self::NotContent => f.write_str("the file is not a Minecraft world (.mcworld) or pack (.mcpack)"),
+            Self::Unsupported => f.write_str(
+                "the pack is neither a resource pack nor a behavior pack, the only kinds bmac imports",
+            ),
             Self::Archive(error) => write!(f, "{error}"),
             Self::Playing => {
                 f.write_str("the profile's game is running; \"bmac stop\" stops it")

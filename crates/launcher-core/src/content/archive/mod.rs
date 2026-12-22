@@ -396,15 +396,24 @@ fn copy_capped(mut reader: impl Read, cap: u64, writer: &mut impl Write) -> Resu
     }
 }
 
+/// Makes an empty temp folder in the profile's folder, which must exist, for an import to move things through.
+pub(super) fn temp_folder(data_dir: &Path, profile_id: &str) -> io::Result<TempFolder> {
+    TempFolder::create(&paths::profile_data_dir(data_dir, profile_id))
+}
+
 /// A `.import-*` folder, locked while this value lives and removed when it is dropped.
 #[derive(Debug)]
-struct TempFolder {
+pub(super) struct TempFolder {
     path: PathBuf,
     /// Fields drop after `Drop::drop` has run, so the lock outlasts the removal.
     _lock: File,
 }
 
 impl TempFolder {
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
     fn create(parent: &Path) -> io::Result<Self> {
         loop {
             let path = parent.join(format!("{TEMP_PREFIX}{:016x}", random()?));

@@ -424,14 +424,14 @@ fn a_refused_import_says_why_and_leaves_the_worlds_as_they_were() {
     let data = three_worlds("import-refused");
     let before = world_folders(&data);
     let world = fixture::world_zip("", "A");
-    let not_a_world = "bmac: the file is not a Minecraft world (.mcworld)\n";
+    let not_content = "bmac: the file is not a Minecraft world (.mcworld) or pack (.mcpack)\n";
     for (name, bytes, said) in [
-        ("text.mcworld", &b"not a zip"[..], not_a_world),
-        ("a.zip", &world, not_a_world),
+        ("text.mcworld", &b"not a zip"[..], not_content),
+        ("a.zip", &world, not_content),
         (
             "empty.mcworld",
             &fixture::zip(&[("levelname.txt", b"A")]),
-            not_a_world,
+            not_content,
         ),
     ] {
         let file = picked(&data, name, bytes);
@@ -471,4 +471,56 @@ fn import_is_refused_while_the_profiles_own_game_runs() {
     drop(game);
     ok(&data, &args);
     assert_eq!(world_folders(&data).len(), before.len() + 1);
+}
+
+const RESOURCE_UUID: &str = "0c9a6e2c-3f5b-4c8e-9d1a-2b3c4d5e6f70";
+const BEHAVIOR_UUID: &str = "1d0b7f3d-406c-4d9f-8e2b-3c4d5e6f7081";
+
+#[test]
+fn import_adds_a_resource_pack_and_a_behavior_pack() {
+    let data = data_with_profiles("import-packs");
+    let resource = picked(
+        &data,
+        "r.mcpack",
+        &fixture::pack_zip("", "Leaves", RESOURCE_UUID, "resources"),
+    );
+    let behavior = picked(
+        &data,
+        "b.mcpack",
+        &fixture::pack_zip("Mobs/", "fixture.key", BEHAVIOR_UUID, "data"),
+    );
+    let resource_line = format!("resource_pack\t{RESOURCE_UUID}\tLeaves");
+    let behavior_line = format!("behavior_pack\t{BEHAVIOR_UUID}\tFixture");
+    // The second round replaces what the first added.
+    for _ in 0..2 {
+        assert_eq!(
+            ok(&data, &["content", "import", "p2", &resource]),
+            format!("{resource_line}\n")
+        );
+        assert_eq!(
+            ok(&data, &["content", "import", "p2", &behavior]),
+            format!("{behavior_line}\n")
+        );
+        assert_eq!(
+            ok(&data, &["content", "packs", "p2"]),
+            format!("{behavior_line}\t1.0.0\n{resource_line}\t1.0.0\n")
+        );
+    }
+}
+
+#[test]
+fn a_pack_of_a_kind_bmac_does_not_import_says_so_and_adds_nothing() {
+    let data = data_with_profiles("import-skins");
+    let file = picked(
+        &data,
+        "s.mcpack",
+        &fixture::pack_zip("", "Skins", RESOURCE_UUID, "skin_pack"),
+    );
+    let args = ["content", "import", "p2", &file];
+    assert_eq!(bmac(&data, &args).status.code(), Some(1));
+    assert_eq!(
+        fails(&data, &args),
+        "bmac: the pack is neither a resource pack nor a behavior pack, the only kinds bmac imports\n"
+    );
+    assert_eq!(ok(&data, &["content", "packs", "p2"]), "");
 }

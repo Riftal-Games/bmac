@@ -233,6 +233,7 @@ impl From<ContentError> for ErrorKind {
             ContentError::LinkedFolder { .. }
             | ContentError::Read(_)
             | ContentError::NotContent
+            | ContentError::Unsupported
             | ContentError::Archive(_)
             | ContentError::Playing
             | ContentError::GameCheck(_)

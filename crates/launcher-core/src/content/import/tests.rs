@@ -9,18 +9,18 @@ use crate::content::worlds;
 use crate::paths;
 
 /// A data folder with the profiles `p1` and `p2`, and files to import into `p2`.
-struct Setup {
-    data: PathBuf,
+pub(super) struct Setup {
+    pub(super) data: PathBuf,
 }
 
 impl Setup {
-    fn new(test: &str) -> Self {
+    pub(super) fn new(test: &str) -> Self {
         Self {
             data: data_with_profiles(&format!("import-{test}")),
         }
     }
 
-    fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+    pub(super) fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let file = self.data.join(name);
         fs::write(&file, bytes).unwrap();
         file
@@ -40,7 +40,7 @@ impl Setup {
         added.clone()
     }
 
-    fn profile_folder(&self) -> PathBuf {
+    pub(super) fn profile_folder(&self) -> PathBuf {
         paths::profile_data_dir(&self.data, PROFILE)
     }
 
@@ -50,7 +50,7 @@ impl Setup {
         self.assert_no_temp_folder();
     }
 
-    fn assert_no_temp_folder(&self) {
+    pub(super) fn assert_no_temp_folder(&self) {
         let mut left = names(&self.profile_folder());
         left.retain(|name| name != "games");
         assert_eq!(left, [""; 0]);
@@ -58,7 +58,7 @@ impl Setup {
 }
 
 /// The sorted names in `folder`, none when it does not exist.
-fn names(folder: &Path) -> Vec<String> {
+pub(super) fn names(folder: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
     };
@@ -216,14 +216,7 @@ fn a_file_that_is_not_a_zip_is_not_content() {
 #[test]
 fn another_extension_is_not_content() {
     let s = Setup::new("other-extension");
-    for name in [
-        "a.zip",
-        "a.mcpack",
-        "a.mcaddon",
-        "mcworld",
-        ".mcworld",
-        "a.mcworld.txt",
-    ] {
+    for name in ["a.zip", "a.mcaddon", "mcworld", ".mcworld", "a.mcworld.txt"] {
         let file = s.file(name, &world_zip("", "A"));
         let error = import(&s.data, PROFILE, &file).unwrap_err();
         assert!(
@@ -306,7 +299,7 @@ fn a_game_that_starts_while_the_file_is_unpacked_stops_the_import() {
     let s = Setup::new("playing-late");
     let file = s.file("a.mcworld", &world_zip("", "A"));
     let mut game = None;
-    let error = import_with(&s.data, PROFILE, &file, || {
+    let error = import_with(&s.data, PROFILE, &file, &mut |_| {
         game = Some(FakeGame::start(&s.data, PROFILE));
     })
     .unwrap_err();

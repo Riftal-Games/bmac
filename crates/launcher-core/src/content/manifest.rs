@@ -5,8 +5,9 @@
 //! comments outside strings are blanked out before `serde_json` reads the text.
 //!
 //! The strings these files give reach the UI and the tab-separated output of `bmac`, so each is cleaned
-//! ([`super::clean_name`]) before it is shown. The one exception is [`Manifest::name`], which stays as written
-//! because it may be a key; [`display_name`] gives the cleaned name.
+//! ([`super::clean_name`]) before it is shown. Three stay as written: [`Manifest::name`], because it may be a key
+//! ([`display_name`] gives the cleaned name), and [`Manifest::uuid`] and [`Manifest::module_types`], because they are
+//! compared, and cleaning would make different texts equal.
 
 use std::fmt;
 
@@ -17,13 +18,14 @@ use super::clean_name;
 /// The game's file of display texts for English (United States), relative to a pack folder.
 pub const EN_US_LANG_FILE: &str = "texts/en_US.lang";
 
-/// What bmac reads from a manifest's `header`. Each field is `None` when the manifest lacks it, has it in a form
-/// bmac does not read, or it cleans to nothing.
+/// What bmac reads from a manifest: its `header`, and the types of its `modules`. Each header field is `None` when
+/// the manifest lacks it or has it in a form bmac does not read.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Manifest {
     name: Option<String>,
     uuid: Option<String>,
     version: Option<String>,
+    module_types: Vec<String>,
 }
 
 impl Manifest {
@@ -33,14 +35,20 @@ impl Manifest {
         self.name.as_deref()
     }
 
-    /// `header.uuid`, cleaned.
+    /// `header.uuid` as written, uncleaned and not checked to be a UUID.
     pub fn uuid(&self) -> Option<&str> {
         self.uuid.as_deref()
     }
 
-    /// `header.version` as dotted text: `[1, 2, 0]` and `"1.2.0"` both give `1.2.0`.
+    /// `header.version` as dotted text, cleaned: `[1, 2, 0]` and `"1.2.0"` both give `1.2.0`. `None` when that cleans
+    /// to nothing.
     pub fn version(&self) -> Option<&str> {
         self.version.as_deref()
+    }
+
+    /// The `type` of each entry of `modules`, as written and uncleaned. Entries without a text `type` are left out.
+    pub fn module_types(&self) -> &[String] {
+        &self.module_types
     }
 }
 
@@ -62,23 +70,28 @@ impl fmt::Display for ManifestError {
 impl std::error::Error for ManifestError {}
 
 /// Reads `bytes`, a whole `manifest.json`. A JSON document without a `header` object reads as a manifest with no
-/// fields.
+/// header fields.
 pub fn parse(bytes: &[u8]) -> Result<Manifest, ManifestError> {
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     let json: Value =
         serde_json::from_slice(&strip_comments(bytes)).map_err(ManifestError::NotJson)?;
-    let Some(header) = json.get("header") else {
-        return Ok(Manifest::default());
-    };
-    let text = |field: &str| header.get(field).and_then(Value::as_str);
+    let modules = json.get("modules").and_then(Value::as_array);
+    let module_types = modules
+        .into_iter()
+        .flatten()
+        .filter_map(|module| module.get("type")?.as_str())
+        .map(str::to_owned)
+        .collect();
+    let header = |field: &str| json.get("header")?.get(field);
+    let text = |field: &str| header(field).and_then(Value::as_str);
     Ok(Manifest {
         name: text("name").map(str::to_owned),
-        uuid: text("uuid").and_then(cleaned),
-        version: header
-            .get("version")
+        uuid: text("uuid").map(str::to_owned),
+        version: header("version")
             .and_then(version)
             .as_deref()
             .and_then(cleaned),
+        module_types,
     })
 }
 
@@ -256,6 +269,21 @@ mod tests {
     }
 
     #[test]
+    fn module_types_are_read_as_written_with_or_without_a_header() {
+        let manifest = read(
+            r#"{"modules": [{"type": "resources"}, {"type": "Data "}, {"type": 3}, {}, "script", {"type": "x"}]}"#,
+        );
+        assert_eq!(manifest.module_types(), ["resources", "Data ", "x"]);
+        for text in [
+            "{}",
+            r#"{"modules": {"type": "data"}}"#,
+            r#"{"modules": []}"#,
+        ] {
+            assert_eq!(read(text).module_types(), [""; 0], "{text}");
+        }
+    }
+
+    #[test]
     fn line_and_block_comments_outside_strings_are_accepted() {
         let manifest = read(
             "// made by hand\n{\n  /* the header */ \"header\": {\n    \"name\": \"A // not a comment /* nor this */\", // trailing\n    \"uuid\": \"u\\\"//x\", /* multi\n line */ \"version\": [1, /* minor */ 0, 3]\n  }\n}\n// end",
@@ -288,12 +316,12 @@ mod tests {
     }
 
     #[test]
-    fn the_uuid_and_version_are_cleaned() {
+    fn the_version_is_cleaned_and_the_uuid_is_not() {
         let manifest = read(r#"{"header": {"uuid": " ab\tcd\u202e ", "version": "\u00a7a1.0\n"}}"#);
-        assert_eq!(manifest.uuid(), Some("abcd"));
+        assert_eq!(manifest.uuid(), Some(" ab\tcd\u{202e} "));
         assert_eq!(manifest.version(), Some("1.0"));
         let blank = read(r#"{"header": {"uuid": " \u200b ", "version": "  "}}"#);
-        assert_eq!(blank.uuid(), None);
+        assert_eq!(blank.uuid(), Some(" \u{200b} "));
         assert_eq!(blank.version(), None);
     }
 

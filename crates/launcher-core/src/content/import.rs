@@ -1,15 +1,17 @@
-//! Adds a world file to a profile's game data.
+//! Adds a world or pack file to a profile's game data.
 //!
 //! The file is unpacked beside `games/` ([`archive`]), and what it holds is moved into place with one rename, so
-//! the game folders gain a whole world or nothing. Importing never replaces: every import makes a new folder.
+//! the game folders gain a whole world or pack, or nothing. Every world import makes a new folder. A pack takes the
+//! place of the profile's packs of its kind with its uuid ([`pack`]).
 //!
 //! An import is refused while the profile's game runs, checked before unpacking and again right before the rename.
-//! No lock is held between that second check and the rename: a game that starts in the gap sees the world whole or
-//! not at all.
+//! Nothing keeps a game from starting between that second check and the rename: one that does sees the world or pack
+//! whole or not at all.
 //!
-//! Missing folders down to `minecraftWorlds/` are made. As in [`archive`], a link in the place of one is refused,
-//! and a process of the same user that swaps one in after the check is not guarded against.
+//! Missing folders down to the one for the item's kind are made. As in [`archive`], a link in the place of one is
+//! refused, and a process of the same user that swaps one in after the check is not guarded against.
 
+mod pack;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +28,9 @@ use crate::launch::{self, LaunchError, RUNNING_FILE};
 
 /// The extension of a world file, in any case.
 const WORLD_EXTENSION: &str = "mcworld";
+
+/// The extension of a pack file, in any case.
+const PACK_EXTENSION: &str = "mcpack";
 
 const NEW_ID_CHARS: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -67,27 +72,42 @@ impl Added {
     }
 }
 
-/// Adds the `.mcworld` file `file` to the profile `profile_id` as a new world. The file's `level.dat` is at its
-/// root, or in the only folder there; files beside that folder are left out.
+/// Adds the `.mcworld` or `.mcpack` file `file` to the profile `profile_id`: a world as a new world, a pack in place
+/// of any the profile has with its uuid. The file's `level.dat` or `manifest.json` is at its root, or in the only
+/// folder there; files beside that folder are left out.
 pub fn import(data_dir: &Path, profile_id: &str, file: &Path) -> Result<Imported, ContentError> {
-    import_with(data_dir, profile_id, file, || {})
+    import_with(data_dir, profile_id, file, &mut |_| {})
 }
 
-/// [`import`], calling `unpacked` once the file is unpacked and before the second look for a running game.
+/// A point an import has reached, where a test can look at what a kill would leave, or get in the way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// The file is unpacked, and the second look for a running game is still to come.
+    Unpacked,
+    /// A rename into or out of the profile's pack folder is done.
+    PackMoved,
+}
+
+/// [`import`], calling `reached` at each [`Step`].
 fn import_with(
     data_dir: &Path,
     profile_id: &str,
     file: &Path,
-    unpacked: impl FnOnce(),
+    reached: &mut dyn FnMut(Step),
 ) -> Result<Imported, ContentError> {
     super::known_profile(data_dir, profile_id)?;
-    if !has_extension(file, WORLD_EXTENSION) {
+    let is_pack = has_extension(file, PACK_EXTENSION);
+    if !is_pack && !has_extension(file, WORLD_EXTENSION) {
         return Err(ContentError::NotContent);
     }
     refuse_while_playing(data_dir, profile_id)?;
     let archive = archive::unpack(data_dir, profile_id, file, &Limits::default())?;
-    unpacked();
-    let added = add_world(data_dir, profile_id, archive.path())?;
+    reached(Step::Unpacked);
+    let added = if is_pack {
+        pack::check(archive.path())?.add(data_dir, profile_id, reached)?
+    } else {
+        add_world(data_dir, profile_id, archive.path())?
+    };
     Ok(Imported { added: vec![added] })
 }
 

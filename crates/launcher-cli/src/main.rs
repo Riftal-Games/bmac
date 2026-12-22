@@ -165,13 +165,14 @@ enum ContentCommand {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Add a .mcworld file to a profile as a new world, and print one line per added item: kind ("world"), id (the
-    /// new folder's name) and name, tab-separated. The world is added whole or not at all. Refused while the
-    /// profile's game runs.
+    /// Add a .mcworld or .mcpack file to a profile, and print one line per added item: kind ("world",
+    /// "resource_pack" or "behavior_pack"), id (its folder's name) and name, tab-separated. A world is always added
+    /// as a new one. A pack replaces any the profile has of that kind with the same uuid, whatever their version. The
+    /// item is added whole or not at all. Refused while the profile's game runs.
     Import {
         /// The profile's id, as "bmac profiles list" prints it.
         profile: String,
-        /// The .mcworld file. It is left as it is.
+        /// The .mcworld or .mcpack file. It is left as it is.
         file: PathBuf,
     },
 }

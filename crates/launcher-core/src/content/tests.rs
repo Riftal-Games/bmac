@@ -438,6 +438,20 @@ fn packs_of_an_unknown_profile_is_its_own_error() {
 }
 
 #[test]
+fn a_pack_uuid_is_listed_cleaned() {
+    let data = data_with_profiles("pack-uuid-cleaned");
+    for (id, uuid) in [("a", r"\u00a7a ab\tcd\u202e "), ("b", r" \u200b ")] {
+        manifest_file(
+            &pack_folder(&data, PackKind::ResourcePack, id),
+            format!(r#"{{"header": {{"uuid": "{uuid}"}}}}"#),
+        );
+    }
+    let listed = packs(&data, PROFILE).unwrap();
+    let uuids: Vec<_> = listed.iter().map(Pack::uuid).collect();
+    assert_eq!(uuids, [Some("abcd"), None]);
+}
+
+#[test]
 fn a_pack_without_a_readable_manifest_lists_under_its_folder_name() {
     let data = data_with_profiles("packs-no-manifest");
     pack_folder(&data, PackKind::ResourcePack, "missing");
