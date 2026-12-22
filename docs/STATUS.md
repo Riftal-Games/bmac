@@ -1,9 +1,9 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-109 (unpack world and pack archives)
+Last merged: T-100's engine pin (glCopyImageSubData wrapper); the task waits on Nasir's check of a real world preview (docs/upstream/world-preview.md)
 In progress: T-100 (magenta world previews, core), T-107 (world previews), T-110 (import a .mcworld), T-122 (Ctrl+C kills the running-game check), in parallel.
 Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-108 and T-111. Also todo: T-121 (other GL stack arguments, core), T-123 (E2E window stall).
-Game launch: Play in the app starts 1.26.71.1 (bmac-core ng e4ea80c); Stop and Cmd+Q save and quit
+Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
 - bmac-core: decided 2026-12-17, the agent runs the fork (upstream mcpelauncher-manifest `ng` plus small patches).
