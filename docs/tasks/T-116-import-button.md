@@ -3,7 +3,7 @@ id: T-116
 title: Import files from an Import button beside the content tabs
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-108, T-114]
 e2e: true
 paths:
@@ -38,3 +38,4 @@ An Import button beside the content tabs opens the file panel, and what the play
 - After this merges, ask Nasir for the manual check in T-111's Context.
 
 ## Log
+Started before T-114 merged; its reviewed command is `content_import({profileId})`, and its E2E waits for T-114 on main. The button must stay off while an import runs, tab switches and profile changes included: a second call waits behind the first with no window to show for it.
