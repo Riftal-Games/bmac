@@ -3,7 +3,7 @@ id: T-121
 title: Pass stack arguments correctly in the other GL calls the game imports
 milestone: M1
 area: core
-status: todo
+status: in_progress
 depends_on: [T-100]
 e2e: false
 paths:
