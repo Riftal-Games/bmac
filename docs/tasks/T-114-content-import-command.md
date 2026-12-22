@@ -46,6 +46,8 @@ chosen ones into the profile, so no file path ever passes through the webview.
   Tauri is held at 2.12.7 (PLAN.md, "Setup findings"): pin the newest tauri-plugin-dialog 2.x whose `tauri`
   requirement accepts 2.12.7 with `=` and a comment saying why. If none builds, use `rfd` at the version that plugin
   release uses. If neither builds, stop and report.
+  Changed after the first review: use `rfd` directly. The plugin puts its script in every window, the Google sign-in
+  window included, and a wrapper cannot stop it while `withGlobalTauri` is on.
 - New crates (tauri-plugin-dialog is Apache-2.0 OR MIT; rfd and what it pulls in) go on ADR-005's licence review
   list; name them all in the Log for the main session.
 - The override follows `BMAC_GAME_CLIENT` (debug-only, fixed for the app's run): E2E writes the fixture's path into
@@ -59,3 +61,4 @@ From T-110: `too_large` covers `TooLarge`, `FileTooLarge`, `TooManyEntries` and 
 Started before T-112 merged: T-112 keeps `content::import`'s signature and adds `ContentError::RepeatedPack` (an add-on with two packs of one kind and uuid), which maps to `not_content`. That arm goes in when this branch is rebased onto it.
 Builder (f02e2d2; Opus 5.6): the panel opens as a sheet from the blocking pool, and the dialog plugin is registered through a wrapper that forwards neither its commands nor its page script (which replaces `alert` and `confirm` in every window). `BMAC_PICK_FILES` is absent from the release binary. New crates for ADR-005's licence review: tauri-plugin-dialog 2.8.4 (Apache-2.0 OR MIT, pinned: 2.9.0 needs Tauri 2.13), tauri-plugin-fs 2.7.1 (Apache-2.0 OR MIT, pulled in, never registered), rfd 0.17.2 (MIT). Not tried by hand: picking files, Cancel and the filter in the real panel.
 Found, not caused here: a page with an HTML file input can still open WebKit's own upload panel (read in wry's source, not tried). bmac-app's release tests do not compile (`LaunchFiles::from_parts` in src-tauri/src/download/tests.rs is debug-only) and the full gate leaves them out, so the release half of the `BMAC_PICK_FILES` test was run by hand.
+Review (Fable 5.2) of f02e2d2: PASS. No command let the page or the sign-in window open a panel, read a file or see a path; versions, licences and checksums of the three crates match crates.io. Sent back for one improvement: `rfd` instead of the plugin, to keep its script out of bmac's windows. Correction to the note above: T-112 also adds `ArchiveError::DirectoryTooLarge`, which maps to `too_large`.
