@@ -13,18 +13,20 @@ const profiles = [
 ];
 
 type Worlds = (profileId: string) => Promise<unknown>;
-type Icon = (id: string, profileId: string) => Promise<unknown>;
+type Icon = (id: string, profileId: string, kind: string) => Promise<unknown>;
 
 function backend({
   list = async () => profiles,
   worlds = async () => [],
+  packs = async () => [],
   icon = async () => null,
-}: { list?: () => Promise<unknown>; worlds?: Worlds; icon?: Icon } = {}) {
+}: { list?: () => Promise<unknown>; worlds?: Worlds; packs?: Worlds; icon?: Icon } = {}) {
   invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
     if (command === "google_status") return { state: "signed_out" };
     if (command === "profiles_list") return list();
     if (command === "content_worlds") return worlds(String(args?.profileId));
-    if (command === "content_icon") return icon(String(args?.id), String(args?.profileId));
+    if (command === "content_packs") return packs(String(args?.profileId));
+    if (command === "content_icon") return icon(String(args?.id), String(args?.profileId), String(args?.kind));
     if (command === "versions_installed") return [{ name: "1.21.72.01" }];
     if (command === "versions_remote") return [];
     return [];
@@ -497,5 +499,141 @@ describe("The world previews", () => {
     });
     expect(preview("Home base")).toHaveAttribute("src", jpeg("saved again"));
     expect(preview("Nether hub")).toBeNull();
+  });
+});
+
+const pack = (kind: string, id: string, name: string, version: string | null = "1.0.0", hasIcon = false) => ({
+  kind,
+  id,
+  name,
+  version,
+  hasIcon,
+});
+const packs = [
+  pack("behavior_pack", "backpacks", "Backpacks", "2.1.0", true),
+  pack("resource_pack", "faithful", "Faithful", "1.19.0", true),
+  pack("behavior_pack", "kit", "Furniture kit", null),
+  pack("resource_pack", "kit", "Furniture kit art", "0.3.0"),
+  // The same folder name as a behaviour pack's, which the backend allows.
+  pack("resource_pack", "backpacks", "Backpacks art", null, true),
+];
+const packCalls = () => invoke.mock.calls.filter(([command]) => command === "content_packs");
+const open = (name: string) => userEvent.click(screen.getByRole("tab", { name }));
+const items = () => within(panel()).getAllByRole("listitem");
+const texts = () => items().map((item) => [...item.querySelectorAll(":scope > span[title]")].map((n) => n.textContent));
+const picture = (name: string) => within(panel()).getByText(name).closest("li")!.querySelector("img");
+
+describe("The pack panels", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("list their own kind in the order given, with tile, name and version when known", async () => {
+    backend({ packs: async () => packs });
+    render(<ContentTabs profileId="p1" playing={false} />);
+
+    await open("Add-ons");
+    await within(panel()).findByRole("list");
+    expect(texts()).toEqual([["Backpacks", "2.1.0"], ["Furniture kit"]]);
+    expect(within(items()[1]!).getByTestId("pack-tile").querySelector("svg")).toBeInTheDocument();
+    expect(panel()).toHaveAttribute("tabindex", "-1");
+    expect(within(panel()).queryByRole("switch")).toBeNull();
+
+    await open("Resource packs");
+    expect(texts()).toEqual([["Faithful", "1.19.0"], ["Furniture kit art", "0.3.0"], ["Backpacks art"]]);
+    expect(packCalls()).toEqual([["content_packs", { profileId: "p1" }]]);
+  });
+
+  it("draw each pack's icon by its kind and id, keeping the tile when there is none or it fails", async () => {
+    backend({
+      packs: async () => packs,
+      icon: (id, _, kind) =>
+        id === "faithful" ? Promise.reject("disk") : Promise.resolve(jpeg(`${kind} ${id}`)),
+    });
+    render(<ContentTabs profileId="p1" playing={false} />);
+
+    await open("Add-ons");
+    await vi.waitFor(() => expect(picture("Backpacks")).toHaveAttribute("src", jpeg("behavior_pack backpacks")));
+    expect(picture("Furniture kit")).toBeNull();
+
+    await open("Resource packs");
+    expect(picture("Backpacks art")).toHaveAttribute("src", jpeg("resource_pack backpacks"));
+    expect(picture("Faithful")).toBeNull();
+    expect(iconCalls()).toHaveLength(3);
+  });
+
+  it("say their empty line when the profile has only the other kind", async () => {
+    backend({ packs: async () => packs.filter(({ kind }) => kind === "resource_pack") });
+    render(<ContentTabs profileId="p1" playing={false} />);
+
+    await open("Add-ons");
+    expect(await within(panel()).findByText("No add-ons yet")).toBeVisible();
+    expect(within(panel()).queryByRole("list")).toBeNull();
+    expect(panel()).toHaveAttribute("tabindex", "0");
+  });
+
+  it.each([
+    ["Add-ons", "Loading add-ons", "Couldn't load add-ons", "Backpacks"],
+    ["Resource packs", "Loading resource packs", "Couldn't load resource packs", "Faithful"],
+  ])("show %s loading, then failed, and load both pack tabs again on Retry", async (tab, loading, failed, name) => {
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    let calls = 0;
+    backend({ packs: () => (++calls === 1 ? first.promise : second.promise) });
+    render(<ContentTabs profileId="p1" playing={false} />);
+
+    await open(tab);
+    expect(within(panel()).getByRole("status", { name: loading })).toBeInTheDocument();
+
+    await act(async () => first.reject("disk"));
+    const alert = within(panel()).getByRole("alert");
+    expect(alert.textContent).toBe(`${failed}Retry`);
+
+    await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(within(panel()).getByRole("status", { name: loading })).toBeInTheDocument();
+    expect(panel()).toHaveFocus();
+
+    await act(async () => second.resolve(packs));
+    expect(within(panel()).getByText(name)).toBeVisible();
+    expect(packCalls()).toHaveLength(2);
+    expect(worldCalls()).toHaveLength(1);
+  });
+
+  it("don't take the Worlds list down when packs can't load", async () => {
+    backend({ worlds: async () => worlds, packs: () => Promise.reject("disk") });
+    render(<ContentTabs profileId="p1" playing={false} />);
+
+    expect(await within(panel()).findByRole("table")).toBeVisible();
+    expect(within(panel()).queryByRole("alert")).toBeNull();
+  });
+
+  it("load again when the game ends, keeping the list until the new one comes", async () => {
+    const later = deferred<unknown>();
+    let calls = 0;
+    backend({ packs: () => (++calls === 1 ? Promise.resolve(packs.slice(0, 1)) : later.promise) });
+    const { rerender } = render(<ContentTabs profileId="p1" playing />);
+    await open("Add-ons");
+    await within(panel()).findByRole("list");
+
+    rerender(<ContentTabs profileId="p1" playing={false} />);
+    expect(packCalls()).toHaveLength(2);
+    expect(texts()).toEqual([["Backpacks", "2.1.0"]]);
+
+    await act(async () => later.resolve(packs));
+    expect(items()).toHaveLength(2);
+  });
+
+  it("never show the last profile's packs while another's load, nor its late answer", async () => {
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    backend({ packs: (id) => (id === "p1" ? first.promise : second.promise) });
+    const { rerender } = render(<ContentTabs profileId="p1" playing={false} />);
+    await open("Add-ons");
+
+    rerender(<ContentTabs profileId="p2" playing={false} />);
+    await act(async () => first.resolve(packs));
+
+    expect(within(panel()).getByRole("status", { name: "Loading add-ons" })).toBeInTheDocument();
+    expect(within(panel()).queryByText("Backpacks")).toBeNull();
   });
 });

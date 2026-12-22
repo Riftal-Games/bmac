@@ -49,6 +49,7 @@ function backend({
     if (command === "versions_download_cancel") return Promise.resolve(true);
     if (command === "game_check") return Promise.resolve({ state: "ready" });
     if (command === "content_worlds") return Promise.resolve([]);
+    if (command === "content_packs") return Promise.resolve([]);
     throw new Error(`unexpected command ${command}`);
   });
 }

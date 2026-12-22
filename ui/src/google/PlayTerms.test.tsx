@@ -18,6 +18,7 @@ function backend(commands: Partial<Record<Command, Answer>>) {
     if (command === "profiles_list") return Promise.resolve([{ id: "p1", name: "Survival", version: "1.21.72.01" }]);
     if (command === "versions_installed") return Promise.resolve([]);
     if (command === "content_worlds") return Promise.resolve([]);
+    if (command === "content_packs") return Promise.resolve([]);
     const answer = commands[command as Command];
     if (!answer) throw new Error(`unexpected command ${command}`);
     return answer(args);

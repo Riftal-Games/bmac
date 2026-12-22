@@ -1,217 +1,103 @@
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { Tabs } from "radix-ui";
-import { useId, useRef, useState, type ReactNode } from "react";
-import type { World } from "../ipc/content";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { contentPacks, contentWorlds, type Pack, type PackKind } from "../ipc/content";
+import { Empty, LoadFailed } from "./contentParts";
 import { AddOnIcon, ResourcePackIcon, WorldIcon } from "./icons";
 import { ease, focusRing } from "./motion";
-import { useWorldIcons } from "./useWorldIcons";
-import { useWorlds } from "./useWorlds";
-import { lastPlayedText, WORLDS_FAILED } from "./worldText";
+import { PackList, PacksOutline } from "./PackList";
+import { useContentIcons } from "./useContentIcons";
+import { useContentList } from "./useContentList";
+import type { Loaded } from "./useLoad";
+import { WorldsOutline, WorldsTable } from "./WorldsTable";
+import { WORLDS_FAILED } from "./worldText";
 
 export type ContentTab = "worlds" | "add-ons" | "resource-packs";
 
-const tabs: { value: ContentTab; label: string; empty: string; icon: ReactNode }[] = [
-  { value: "worlds", label: "Worlds", empty: "No worlds yet", icon: <WorldIcon size={22} /> },
-  { value: "add-ons", label: "Add-ons", empty: "No add-ons yet", icon: <AddOnIcon size={22} /> },
-  {
-    value: "resource-packs",
-    label: "Resource packs",
-    empty: "No resource packs yet",
-    icon: <ResourcePackIcon size={22} />,
-  },
+const tabs: { value: ContentTab; label: string }[] = [
+  { value: "worlds", label: "Worlds" },
+  { value: "add-ons", label: "Add-ons" },
+  { value: "resource-packs", label: "Resource packs" },
 ];
 
-const columnHead = "h-9 border-b border-border px-3 text-left text-xs font-semibold tracking-[0.04em] text-text-muted uppercase";
+/** The packs of one kind, in the order given, or null while there is no list. The array changes only with `packs`. */
+function usePacksOfKind(packs: Pack[] | null, kind: PackKind): Pack[] | null {
+  return useMemo(() => packs?.filter((pack) => pack.kind === kind) ?? null, [packs, kind]);
+}
 
-function Empty({ icon, children }: { icon: ReactNode; children: string }) {
+/** One tab's panel: the outline, the failure line, the empty line or the list, as `status` and `items` say. */
+function ContentPanel<T>({
+  value,
+  status,
+  items,
+  onRetry,
+  outline,
+  failed,
+  empty,
+  icon,
+  children,
+}: {
+  value: ContentTab;
+  status: Loaded<unknown, unknown>["status"];
+  items: T[] | null;
+  onRetry: () => void;
+  outline: ReactNode;
+  failed: string;
+  empty: string;
+  icon: ReactNode;
+  children: (items: T[]) => ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const retry = () => {
+    // Retry goes with the line, so focus waits on the panel for the list.
+    panel.current?.focus();
+    onRetry();
+  };
+
+  const listed = items !== null && items.length > 0;
+  // A panel that holds rows or a button is reached through them, so it is not a tab stop of its own.
+  const tabStop = status === "error" || listed ? -1 : 0;
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease }}
-      className="flex flex-1 flex-col items-center justify-center gap-3 py-16"
+    <Tabs.Content
+      ref={panel}
+      value={value}
+      tabIndex={tabStop}
+      className={`flex flex-1 flex-col rounded-md ${focusRing}`}
     >
-      <span
-        aria-hidden
-        className="flex size-12 items-center justify-center rounded-md border border-border bg-tile-deep/60 text-text-faint"
-      >
-        {icon}
-      </span>
-      <p className="text-[15px] text-text-muted">{children}</p>
-    </motion.div>
-  );
-}
-
-// 16:9 at the height of mockup A1's tile. The tile and the preview share it, so names line up down the column and
-// nothing moves when a preview comes.
-const thumbnail = "aspect-video h-9 shrink-0 rounded-sm";
-
-/** The table's outline while the worlds load: its header and three rows fading out, in the table's two columns. */
-function WorldsOutline() {
-  const reduced = useReducedMotion() ?? false;
-  return (
-    <div role="status" aria-label="Loading worlds" className="flex flex-col">
-      <span aria-hidden className="flex h-9 items-center border-b border-border">
-        <span className="flex-1 px-3">
-          <span className="block h-2.5 w-14 rounded-full bg-surface/70" />
-        </span>
-        <span className="w-[28%] px-3">
-          <span className="block h-2.5 w-20 rounded-full bg-surface/70" />
-        </span>
-      </span>
-      {[0, 1, 2].map((row) => {
-        const delay = { animationDelay: reduced ? undefined : `${row * 120}ms` };
-        return (
-          <span
-            key={row}
-            aria-hidden
-            className="flex h-16 items-center border-b border-border/60"
-            style={{ opacity: 1 - row * 0.25 }}
-          >
-            <span className="flex flex-1 items-center gap-3 px-3">
-              <span className={`${thumbnail} animate-pulse bg-surface`} style={delay} />
-              <span className="h-3 w-36 animate-pulse rounded-full bg-surface" style={delay} />
-            </span>
-            <span className="w-[28%] px-3">
-              <span className="block h-3 w-16 animate-pulse rounded-full bg-surface/70" style={delay} />
-            </span>
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-function WorldsFailed({ onRetry }: { onRetry: () => void }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease }}
-      role="alert"
-      className="flex flex-1 items-center justify-center gap-3 py-16"
-    >
-      <span className="flex items-center gap-2 text-sm text-danger">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger shadow-[var(--glow-danger)]" />
-        {WORLDS_FAILED}
-      </span>
-      <motion.button
-        type="button"
-        onClick={onRetry}
-        whileTap={{ scale: 0.97 }}
-        className={`flex h-(--control-height) shrink-0 items-center rounded-md border border-border px-4 text-sm font-medium text-text transition-colors duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface ${focusRing}`}
-      >
-        Retry
-      </motion.button>
-    </motion.div>
-  );
-}
-
-/** A world's preview, faded in once it has loaded. Draws nothing for one that fails to decode. */
-function WorldPreview({ src }: { src: string }) {
-  const [drawn, setDrawn] = useState(false);
-  const [broken, setBroken] = useState<string | null>(null);
-  if (broken === src) return null;
-  return (
-    <img
-      src={src}
-      alt=""
-      draggable={false}
-      onLoad={() => setDrawn(true)}
-      onError={() => {
-        setBroken(src);
-        setDrawn(false);
-      }}
-      className={`absolute inset-0 size-full bg-tile-deep object-cover transition-[opacity,scale] duration-(--duration-base) ease-(--ease-out) group-hover:scale-105 ${
-        drawn ? "opacity-100" : "opacity-0"
-      }`}
-    />
-  );
-}
-
-/** The world tile, under the world's preview when it has one. */
-function WorldTile({ preview }: { preview: string | undefined }) {
-  return (
-    <span
-      aria-hidden
-      data-testid="world-tile"
-      className={`${thumbnail} relative flex items-center justify-center overflow-hidden bg-tile-deep text-accent/80 transition-colors duration-(--duration-base) ease-(--ease-out) group-hover:bg-tile group-hover:text-accent`}
-    >
-      <WorldIcon size={18} />
-      {preview !== undefined && <WorldPreview src={preview} />}
-    </span>
-  );
-}
-
-/** Mockup A1's table, with the two columns there is data for: the world and when it was last played. */
-function WorldsTable({ worlds, icons }: { worlds: World[]; icons: ReadonlyMap<string, string> }) {
-  const now = new Date();
-  return (
-    <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
-      <thead>
-        <tr>
-          <th scope="col" className={columnHead}>
-            World
-          </th>
-          <th scope="col" className={`${columnHead} w-[28%]`}>
-            Last played
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {worlds.map((world, index) => (
-          <motion.tr
-            key={world.id}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, ease, delay: Math.min(index, 8) * 0.03 }}
-            className="group transition-colors duration-(--duration-fast) ease-(--ease-out) hover:bg-surface/40"
-          >
-            <th scope="row" className="h-16 border-b border-border/60 px-3 text-left font-normal">
-              <span className="flex min-w-0 items-center gap-3">
-                <WorldTile preview={world.hasIcon ? icons.get(world.id) : undefined} />
-                <span title={world.name} className="min-w-0 truncate font-semibold text-text">
-                  {world.name}
-                </span>
-              </span>
-            </th>
-            <td className="h-16 border-b border-border/60 px-3 text-text-muted">
-              {lastPlayedText(world.lastPlayed, now, navigator.language)}
-            </td>
-          </motion.tr>
-        ))}
-      </tbody>
-    </table>
+      {status === "loading" ? (
+        outline
+      ) : status === "error" ? (
+        <LoadFailed onRetry={retry}>{failed}</LoadFailed>
+      ) : listed ? (
+        children(items)
+      ) : (
+        <Empty icon={icon}>{empty}</Empty>
+      )}
+    </Tabs.Content>
   );
 }
 
 /**
  * The profile's content under its header, one tab each for worlds, add-ons and resource packs. The tab chosen stays
- * when another profile is selected. The Worlds tab lists `profileId`'s worlds, loaded again when its game ends
- * (`playing` turns false).
+ * when another profile is selected. The tabs list `profileId`'s worlds, behaviour packs and resource packs, loaded
+ * again when its game ends (`playing` turns false).
  */
 export function ContentTabs({ profileId, playing }: { profileId: string; playing: boolean }) {
   const [tab, setTab] = useState<ContentTab>("worlds");
   const indicator = useId();
-  const worlds = useWorlds(profileId, playing);
-  const icons = useWorldIcons(profileId, worlds.state.status === "ready" ? worlds.state.value : null);
-  const worldsPanel = useRef<HTMLDivElement>(null);
-  const retryWorlds = () => {
-    // Retry goes with the line, so focus waits on the panel for the list.
-    worldsPanel.current?.focus();
-    worlds.retry();
-  };
 
-  const worldsBody =
-    worlds.state.status === "loading" ? (
-      <WorldsOutline />
-    ) : worlds.state.status === "error" ? (
-      <WorldsFailed onRetry={retryWorlds} />
-    ) : worlds.state.value.length > 0 ? (
-      <WorldsTable worlds={worlds.state.value} icons={icons} />
-    ) : null;
-  // A panel that holds rows or a button is reached through them, so it is not a tab stop of its own.
-  const worldsTabStop = worlds.state.status === "loading" || worldsBody === null ? 0 : -1;
+  const worlds = useContentList(contentWorlds, profileId, playing);
+  const worldList = worlds.state.status === "ready" ? worlds.state.value : null;
+  const worldIcons = useContentIcons(profileId, "world", worldList);
+
+  // One list holds both kinds of pack, so the two pack tabs share its load.
+  const packs = useContentList(contentPacks, profileId, playing);
+  const packList = packs.state.status === "ready" ? packs.state.value : null;
+  const addOns = usePacksOfKind(packList, "behavior_pack");
+  const addOnIcons = useContentIcons(profileId, "behavior_pack", addOns);
+  const resourcePacks = usePacksOfKind(packList, "resource_pack");
+  const resourcePackIcons = useContentIcons(profileId, "resource_pack", resourcePacks);
 
   return (
     <Tabs.Root
@@ -250,23 +136,42 @@ export function ContentTabs({ profileId, playing }: { profileId: string; playing
           );
         })}
       </Tabs.List>
-      {tabs.map(({ value, empty, icon }) =>
-        value === "worlds" ? (
-          <Tabs.Content
-            key={value}
-            ref={worldsPanel}
-            value={value}
-            tabIndex={worldsTabStop}
-            className={`flex flex-1 flex-col rounded-md ${focusRing}`}
-          >
-            {worldsBody ?? <Empty icon={icon}>{empty}</Empty>}
-          </Tabs.Content>
-        ) : (
-          <Tabs.Content key={value} value={value} className={`flex flex-1 flex-col rounded-md ${focusRing}`}>
-            <Empty icon={icon}>{empty}</Empty>
-          </Tabs.Content>
-        ),
-      )}
+      <ContentPanel
+        value="worlds"
+        status={worlds.state.status}
+        items={worldList}
+        onRetry={worlds.retry}
+        outline={<WorldsOutline />}
+        failed={WORLDS_FAILED}
+        empty="No worlds yet"
+        icon={<WorldIcon size={22} />}
+      >
+        {(list) => <WorldsTable worlds={list} icons={worldIcons} />}
+      </ContentPanel>
+      <ContentPanel
+        value="add-ons"
+        status={packs.state.status}
+        items={addOns}
+        onRetry={packs.retry}
+        outline={<PacksOutline label="Loading add-ons" />}
+        failed="Couldn't load add-ons"
+        empty="No add-ons yet"
+        icon={<AddOnIcon size={22} />}
+      >
+        {(list) => <PackList packs={list} icons={addOnIcons} icon={<AddOnIcon size={18} />} />}
+      </ContentPanel>
+      <ContentPanel
+        value="resource-packs"
+        status={packs.state.status}
+        items={resourcePacks}
+        onRetry={packs.retry}
+        outline={<PacksOutline label="Loading resource packs" />}
+        failed="Couldn't load resource packs"
+        empty="No resource packs yet"
+        icon={<ResourcePackIcon size={22} />}
+      >
+        {(list) => <PackList packs={list} icons={resourcePackIcons} icon={<ResourcePackIcon size={18} />} />}
+      </ContentPanel>
     </Tabs.Root>
   );
 }

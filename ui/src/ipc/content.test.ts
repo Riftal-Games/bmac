@@ -3,7 +3,7 @@ import coreContentRs from "../../../crates/launcher-core/src/content/mod.rs?raw"
 import contentRs from "../../../src-tauri/src/content.rs?raw";
 import ipcRs from "../../../src-tauri/src/ipc.rs?raw";
 import libRs from "../../../src-tauri/src/lib.rs?raw";
-import { contentIcon, contentWorlds, type ContentItemKind } from "./content";
+import { contentIcon, contentPacks, contentWorlds, type ContentItemKind } from "./content";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -25,11 +25,19 @@ function command(name: string): string[] {
   return [...params.matchAll(/(\w+):\s/g)].map(([, param]) => camel(param!)).filter((param) => param !== "window");
 }
 
-// The fields of the backend's World as they go on the wire.
-function worldFields(): string[] {
-  const match = contentRs.match(/#\[serde\(rename_all = "camelCase"\)\]\npub struct World \{\n([\s\S]*?)\n\}/);
-  if (match?.[1] === undefined) throw new Error("struct World not found");
-  return [...match[1].matchAll(/^ {4}(\w+):/gm)].map(([, field]) => camel(field!));
+// The fields of one of the backend's structs as they go on the wire.
+function structFields(name: string): string[] {
+  const pattern = new RegExp(`#\\[serde\\(rename_all = "camelCase"\\)\\]\\npub struct ${name} \\{\\n([\\s\\S]*?)\\n\\}`);
+  const body = contentRs.match(pattern)?.[1];
+  if (body === undefined) throw new Error(`struct ${name} not found`);
+  return [...body.matchAll(/^ {4}(\w+):/gm)].map(([, field]) => camel(field!));
+}
+
+// The variants of the backend's PackKind, as serde's snake_case names them on the wire.
+function packKinds(): string[] {
+  const body = coreContentRs.match(/#\[serde\(rename_all = "snake_case"\)\]\npub enum PackKind \{\n([\s\S]*?)\n\}/)?.[1];
+  if (body === undefined) throw new Error("enum PackKind not found");
+  return [...body.matchAll(/^ {4}([A-Z]\w*)/gm)].map(([, variant]) => snake(variant!));
 }
 
 // The kinds content_icon takes, from the match in ItemKind::parse.
@@ -60,7 +68,7 @@ describe("contentWorlds against the backend's source", () => {
   });
 
   it("reads the fields the backend puts on the wire, and knows its error kinds", () => {
-    expect(worldFields()).toEqual(Object.keys(home));
+    expect(structFields("World")).toEqual(Object.keys(home));
     expect(errorKinds()).toEqual(expect.arrayContaining(contentKinds));
   });
 });
@@ -107,6 +115,60 @@ describe("contentWorlds", () => {
 
     invoke.mockRejectedValueOnce("failed to read /Users/someone/Library/Application Support/bmac/worlds");
     await expect(contentWorlds("p-1")).rejects.toBe("unknown");
+  });
+});
+
+const textures = { kind: "resource_pack", id: "faithful", name: "Faithful", version: "1.2.0", hasIcon: true };
+const rules = { kind: "behavior_pack", id: "backpacks", name: "Backpacks", version: null, hasIcon: false };
+
+describe("contentPacks", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("calls the registered command with its argument name, and reads the backend's fields and kinds", async () => {
+    expect(libRs).toMatch(/^\s*content::content_packs,$/m);
+    expect(command("content_packs")).toEqual(["profileId"]);
+    expect(structFields("Pack")).toEqual(Object.keys(textures));
+    expect(packKinds()).toEqual([textures.kind, rules.kind]);
+
+    invoke.mockResolvedValue([]);
+    await contentPacks("p-1");
+    expect(invoke).toHaveBeenCalledWith("content_packs", { profileId: "p-1" });
+  });
+
+  it("returns the packs in the backend's order, built afresh with only the contract's fields", async () => {
+    const wire = { ...textures, path: "/Users/someone/packs/faithful" };
+    invoke.mockResolvedValue([wire, rules]);
+
+    const packs = await contentPacks("p-1");
+
+    expect(packs).toEqual([textures, rules]);
+    expect(packs[0]).not.toBe(wire);
+  });
+
+  it.each([
+    ["a list that is not an array", { packs: [rules] }],
+    ["no list at all", null],
+    ["a list holding null", [rules, null]],
+    ["a pack of another kind", [{ ...rules, kind: "world" }]],
+    ["a pack without a kind", [{ ...rules, kind: undefined }]],
+    ["a pack without an id", [{ ...rules, id: undefined }]],
+    ["a pack whose name is a number", [{ ...rules, name: 7 }]],
+    ["a pack whose version is a number", [{ ...rules, version: 1 }]],
+    ["a pack without a version", [{ ...rules, version: undefined }]],
+    ["a pack without hasIcon", [{ ...rules, hasIcon: undefined }]],
+  ])("rejects with unknown for %s", async (_, answer) => {
+    invoke.mockResolvedValue(answer);
+    await expect(contentPacks("p-1")).rejects.toBe("unknown");
+  });
+
+  it("rejects with the backend's kind, and with unknown for its free text", async () => {
+    invoke.mockRejectedValueOnce("unknown_profile");
+    await expect(contentPacks("p-1")).rejects.toBe("unknown_profile");
+
+    invoke.mockRejectedValueOnce("failed to read /Users/someone/packs");
+    await expect(contentPacks("p-1")).rejects.toBe("unknown");
   });
 });
 

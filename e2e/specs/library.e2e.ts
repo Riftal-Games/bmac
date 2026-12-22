@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { browser, $, expect } from "@wdio/globals";
 import { keychainState, UNREADABLE } from "../keychain";
 
@@ -268,22 +269,27 @@ const worldRows = () =>
   ) as Promise<WorldRow[]>;
 
 /**
- * Records the name of every row an image is put in, so an image that fails to decode and leaves again still proves
- * its bytes reached the page.
+ * Records the name of every row an image is put in, and the image's source, so an image that fails to decode and
+ * leaves again still proves its bytes reached the page.
  */
 const watchImages = () =>
   browser.execute(() => {
     const seen: string[] = [];
+    const sources: Record<string, string> = {};
     (window as unknown as { imageRows: string[] }).imageRows = seen;
+    (window as unknown as { imageSources: Record<string, string> }).imageSources = sources;
     new MutationObserver((records) => {
       for (const record of records) {
         for (const node of record.addedNodes) {
           if (!(node instanceof Element)) continue;
           const images = node.matches("img") ? [node] : [...node.querySelectorAll("img")];
           for (const image of images) {
-            const row = image.closest("tr") ?? (record.target as Element).closest("tr");
-            const name = row?.querySelector("th span[title]")?.textContent;
-            if (name) seen.push(name);
+            const row = image.closest("tr, li") ?? (record.target as Element).closest("tr, li");
+            const name = row?.querySelector(row.matches("li") ? "span[title]" : "th span[title]")?.textContent;
+            if (name) {
+              seen.push(name);
+              sources[name] = (image as HTMLImageElement).src;
+            }
           }
         }
       }
@@ -292,6 +298,129 @@ const watchImages = () =>
 
 const rowsWithImages = () =>
   browser.execute(() => (window as unknown as { imageRows: string[] }).imageRows);
+
+const imageSources = () =>
+  browser.execute(() => (window as unknown as { imageSources: Record<string, string> }).imageSources);
+
+type SeededPack = {
+  kind: "behavior_packs" | "resource_packs";
+  folder: string;
+  manifest: string;
+  icon: Buffer | null;
+};
+
+const manifest = (name: string, version?: number[]) =>
+  JSON.stringify({ format_version: 2, header: { name, uuid: "00000000-0000-4000-8000-000000000000", version } });
+
+// Undone by `removeSeeded`, as `seedWorlds` is.
+function seedPacks(profile: string, packs: SeededPack[]) {
+  const root = profileDataDir(profile);
+  const existed = existsSync(root);
+  const folderOf = (pack: SeededPack) => path.join(root, "games/com.mojang", pack.kind, pack.folder);
+  removeSeeded = () => {
+    const created = existed ? packs.map(folderOf) : [root];
+    for (const target of created) rmSync(target, { recursive: true, force: true });
+    removeSeeded = undefined;
+  };
+  for (const pack of packs) {
+    const target = folderOf(pack);
+    mkdirSync(target, { recursive: true });
+    writeFileSync(path.join(target, "manifest.json"), pack.manifest);
+    if (pack.icon) writeFileSync(path.join(target, "pack_icon.png"), pack.icon);
+  }
+}
+
+const activePanel = 'main [role="tabpanel"][data-state="active"]';
+
+async function showTab(label: "Worlds" | "Add-ons" | "Resource packs") {
+  const tab = $('main [role="tablist"]').$(`button=${label}`);
+  await tab.click();
+  // Radix picks a tab on mousedown; where a WebDriver click sends none, focusing the tab picks it.
+  if ((await tab.getAttribute("aria-selected")) !== "true") {
+    // Awaited first: `execute` hands the page an element, but not the `$` chain that stands for one.
+    const found = await tab;
+    await browser.execute((element) => (element as unknown as HTMLElement).focus(), found);
+  }
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+
+type PackRow = {
+  name: string;
+  version: string | null;
+  tile: boolean;
+  image: { width: number; height: number; alt: string | null; opacity: number } | null;
+};
+
+/** The shown tab's pack rows as drawn, in the order drawn. */
+const packRows = () =>
+  browser.execute((panel) =>
+    [...document.querySelectorAll(`${panel} li`)].map((row) => {
+      const [name, version] = [...row.querySelectorAll(":scope > span[title]")];
+      const tile = row.querySelector('[data-testid="pack-tile"]');
+      const image = tile?.querySelector("img");
+      return {
+        name: name?.textContent ?? "",
+        version: version?.textContent ?? null,
+        tile: (tile?.querySelector("svg")?.getBoundingClientRect().width ?? 0) > 0,
+        image: image
+          ? {
+              width: image.naturalWidth,
+              height: image.naturalHeight,
+              alt: image.getAttribute("alt"),
+              opacity: Math.round(Number(getComputedStyle(image).opacity) * 100) / 100,
+            }
+          : null,
+      };
+    }),
+  activePanel) as Promise<PackRow[]>;
+
+/** Waits until the shown tab's rows are exactly `wanted`, in that order. */
+async function expectPackRows(wanted: PackRow[]) {
+  let last: PackRow[] = [];
+  try {
+    await browser.waitUntil(
+      async () => {
+        last = await packRows();
+        // Not compared as JSON text: the driver returns an object's keys in its own order.
+        return isDeepStrictEqual(last, wanted);
+      },
+      { timeout: 10_000 },
+    );
+  } catch {
+    throw new Error(`the tab shows ${JSON.stringify(last)}, not ${JSON.stringify(wanted)}`);
+  }
+  await still();
+}
+
+const drawnPack = (name: string, version: string | null): PackRow => ({
+  name,
+  version,
+  tile: true,
+  image: { width: 320, height: 180, alt: "", opacity: 1 },
+});
+const tiledPack = (name: string, version: string | null): PackRow => ({ name, version, tile: true, image: null });
+
+/** Waits until the row `name` has been given an image and dropped it again, as for one that does not decode. */
+async function waitForDroppedImage(name: string) {
+  await browser.waitUntil(
+    async () =>
+      (await rowsWithImages()).includes(name) && (await packRows()).find((row) => row.name === name)?.image === null,
+    { timeout: 10_000, timeoutMsg: `${name}: the image that doesn't decode never arrived and left` },
+  );
+}
+
+const pngUrl = (bytes: Buffer) => `data:image/png;base64,${bytes.toString("base64")}`;
+
+// Starts as a PNG does, so the backend sends it, and holds nothing a decoder can read.
+const brokenPng = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.from("not an image".repeat(8)),
+]);
+
+async function saveTabScreenshot(file: string) {
+  mkdirSync(path.join(import.meta.dirname, "../screenshots"), { recursive: true });
+  await browser.saveScreenshot(path.join(import.meta.dirname, "../screenshots", file));
+}
 
 describe("The profile library: profiles, the options menu and the account", () => {
   before(() => {
@@ -499,6 +628,92 @@ describe("The profile library: profiles, the options menu and the account", () =
     await selectProfile("Survival");
     await expect($("main")).toHaveText(expect.stringContaining("No worlds"), { wait: 10_000 });
     expect(await worldRows()).toEqual([]);
+    await selectProfile("Default");
+    await waitForAction("Play", 30_000);
+    await still();
+  });
+
+  // The two kinds share one folder name with different pictures, so an icon asked for under the wrong kind shows.
+  let behaviorIcon: Buffer;
+  let resourceIcon: Buffer;
+
+  it("library: Add-ons lists the behaviour packs alone, with icon, name and version", async () => {
+    // Default is selected, so Survival's lists are not loaded until it is picked below.
+    behaviorIcon = await makeImage("image/png", "#5aa9e6", "#3f8f3a");
+    resourceIcon = await makeImage("image/png", "#e6955a", "#7a4a2a");
+    seedPacks("Survival", [
+      {
+        kind: "behavior_packs",
+        folder: "e2e-shared",
+        manifest: manifest("Behaviour drawn", [1, 2, 3]),
+        icon: behaviorIcon,
+      },
+      { kind: "behavior_packs", folder: "e2e-none", manifest: manifest("Behaviour plain"), icon: null },
+      {
+        kind: "behavior_packs",
+        folder: "e2e-broken",
+        manifest: manifest("Behaviour broken", [2, 0, 0]),
+        icon: brokenPng,
+      },
+      // A manifest nothing can read: the folder names the pack, and there is no version.
+      { kind: "behavior_packs", folder: "e2e-unreadable", manifest: "{ not json", icon: null },
+      {
+        kind: "resource_packs",
+        folder: "e2e-shared",
+        manifest: manifest("Resource drawn", [4, 5, 6]),
+        icon: resourceIcon,
+      },
+      { kind: "resource_packs", folder: "e2e-none", manifest: manifest("Resource plain", [7, 0, 0]), icon: null },
+      { kind: "resource_packs", folder: "e2e-broken", manifest: manifest("Resource broken"), icon: brokenPng },
+    ]);
+    await watchImages();
+    await selectProfile("Survival");
+    await showTab("Add-ons");
+    await waitForDroppedImage("Behaviour broken");
+    await expectPackRows([
+      tiledPack("Behaviour broken", "2.0.0"),
+      drawnPack("Behaviour drawn", "1.2.3"),
+      tiledPack("Behaviour plain", null),
+      tiledPack("e2e-unreadable", null),
+    ]);
+    const sources = await imageSources();
+    // Compared as booleans, so a failure does not print the images.
+    expect(sources["Behaviour drawn"] === pngUrl(behaviorIcon)).toBe(true);
+    expect(sources["Behaviour broken"] === pngUrl(brokenPng)).toBe(true);
+    expect(await rowsWithImages()).not.toContain("Behaviour plain");
+    expect(await rowsWithImages()).not.toContain("e2e-unreadable");
+    await saveTabScreenshot("T-108-e2e-add-ons-tab.png");
+  });
+
+  it("library: Resource packs lists the resource packs alone, keeping the tile where no icon can be drawn", async () => {
+    await showTab("Resource packs");
+    await waitForDroppedImage("Resource broken");
+    await expectPackRows([
+      tiledPack("Resource broken", null),
+      drawnPack("Resource drawn", "4.5.6"),
+      tiledPack("Resource plain", "7.0.0"),
+    ]);
+    const sources = await imageSources();
+    expect(sources["Resource drawn"] === pngUrl(resourceIcon)).toBe(true);
+    expect(sources["Resource broken"] === pngUrl(brokenPng)).toBe(true);
+    expect(await rowsWithImages()).not.toContain("Resource plain");
+    await saveTabScreenshot("T-108-e2e-resource-packs-tab.png");
+  });
+
+  it("library: with no packs, Add-ons and Resource packs each say so", async () => {
+    removeSeeded?.();
+    await selectProfile("Default");
+    await selectProfile("Survival");
+    for (const [tab, empty] of [
+      ["Add-ons", "No add-ons yet"],
+      ["Resource packs", "No resource packs yet"],
+    ] as const) {
+      await showTab(tab);
+      await expect($(activePanel)).toHaveText(empty, { wait: 10_000 });
+      expect(await packRows()).toEqual([]);
+      await still();
+    }
+    await showTab("Worlds");
     await selectProfile("Default");
     await waitForAction("Play", 30_000);
     await still();

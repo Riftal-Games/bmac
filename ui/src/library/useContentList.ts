@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
-import { contentWorlds, type ContentErrorKind, type World } from "../ipc/content";
+import type { ContentErrorKind } from "../ipc/content";
 import type { Loaded } from "./useLoad";
 
 type Request = { profileId: string; playing: boolean; selection: number; attempt: number };
 
 /**
- * The worlds of profile `profileId`. They load when the profile is selected, showing loading until they come, and
- * again when its game ends (`playing` turns false), keeping the list on screen until the new one comes, since a game
- * saves its worlds as it quits. `retry` shows loading first. Only the newest request's answer is kept.
+ * What `load` lists for profile `profileId`. It loads when the profile is selected, showing loading until it comes,
+ * and again when its game ends (`playing` turns false), keeping the list on screen until the new one comes, since a
+ * game saves its content as it quits. `retry` shows loading first. Only the newest request's answer is kept. `load`
+ * must be stable and reject with a {@link ContentErrorKind}.
  */
-export function useWorlds(profileId: string, playing: boolean) {
+export function useContentList<T>(load: (profileId: string) => Promise<T[]>, profileId: string, playing: boolean) {
   const [request, setRequest] = useState<Request>({ profileId, playing, selection: 0, attempt: 0 });
-  const [answer, setAnswer] = useState<{ selection: number; loaded: Loaded<World[], ContentErrorKind> } | null>(null);
+  const [answer, setAnswer] = useState<{ selection: number; loaded: Loaded<T[], ContentErrorKind> } | null>(null);
 
-  // Adjusted while rendering, so a newly selected profile never draws a frame with the last profile's worlds.
+  // Adjusted while rendering, so a newly selected profile never draws a frame with the last profile's list.
   if (request.profileId !== profileId || request.playing !== playing) {
     const selected = request.profileId !== profileId;
     const ended = !selected && request.playing && !playing;
@@ -28,9 +29,9 @@ export function useWorlds(profileId: string, playing: boolean) {
   const { selection, attempt } = request;
   useEffect(() => {
     let overtaken = false;
-    contentWorlds(profileId).then(
-      (worlds) => {
-        if (!overtaken) setAnswer({ selection, loaded: { status: "ready", value: worlds } });
+    load(profileId).then(
+      (items) => {
+        if (!overtaken) setAnswer({ selection, loaded: { status: "ready", value: items } });
       },
       (kind: ContentErrorKind) => {
         if (!overtaken) setAnswer({ selection, loaded: { status: "error", kind } });
@@ -39,14 +40,14 @@ export function useWorlds(profileId: string, playing: boolean) {
     return () => {
       overtaken = true;
     };
-  }, [profileId, selection, attempt]);
+  }, [load, profileId, selection, attempt]);
 
   const retry = useCallback(() => {
     setAnswer(null);
     setRequest((current) => ({ ...current, attempt: current.attempt + 1 }));
   }, []);
 
-  const state: Loaded<World[], ContentErrorKind> =
+  const state: Loaded<T[], ContentErrorKind> =
     answer !== null && answer.selection === selection ? answer.loaded : { status: "loading" };
   return { state, retry };
 }
