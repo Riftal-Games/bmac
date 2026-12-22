@@ -31,7 +31,7 @@ use crate::ipc::ErrorKind;
 const VERSION: &str = "1.26.71.1";
 const SUBSTITUTE_FROM: &str = "1.26.0.2";
 
-/// A test's folder, removed when the test ends, passed or failed, with the per-run folder above it once empty.
+/// A test's folder, removed when the test ends, passed or failed.
 struct Scratch(PathBuf);
 
 impl Deref for Scratch {
@@ -45,22 +45,28 @@ impl Deref for Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
-        if let Some(parent) = self.0.parent() {
-            let _ = fs::remove_dir(parent);
-        }
     }
 }
 
 /// Not `temp_dir()`: its path on macOS is long, and a launch puts a socket under the data folder.
 fn scratch(test: &str) -> Scratch {
-    let dir = Path::new("/tmp")
-        .join(format!("bmac-app-game-{}", std::process::id()))
-        .join(test);
+    let dir = Path::new("/tmp").join(format!("bmac-app-game-{}-{test}", std::process::id()));
     if dir.exists() {
         fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir_all(&dir).unwrap();
     Scratch(fs::canonicalize(dir).unwrap())
+}
+
+/// A folder shared with other tests could be removed by one while another creates its own in it.
+#[test]
+fn a_scratch_folder_is_directly_in_tmp_and_removed_at_the_end() {
+    let s = scratch("own-folder");
+    let dir = s.0.clone();
+    assert!(dir.is_dir());
+    assert_eq!(dir.parent(), Some(&*fs::canonicalize("/tmp").unwrap()));
+    drop(s);
+    assert!(!dir.exists());
 }
 
 /// A version folder as an extraction leaves it, with empty stand-ins for the files the listing and the recipe

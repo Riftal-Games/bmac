@@ -34,29 +34,34 @@ impl Setup {
     }
 }
 
-/// Not `temp_dir()`: its path on macOS is long enough to push the client's socket past the 103-byte limit.
-/// Removes a test's scratch folder when the test ends, passed or failed, and the per-run folder above it once it
-/// is empty.
+/// Removes a test's scratch folder when the test ends, passed or failed.
 struct Scratch(PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
-        if let Some(parent) = self.0.parent() {
-            let _ = fs::remove_dir(parent);
-        }
     }
 }
 
+/// Not `temp_dir()`: its path on macOS is long enough to push the client's socket past the 103-byte limit.
 fn scratch(test: &str) -> Scratch {
-    let dir = Path::new("/tmp")
-        .join(format!("bmac-cli-launch-{}", std::process::id()))
-        .join(test);
+    let dir = Path::new("/tmp").join(format!("bmac-cli-launch-{}-{test}", std::process::id()));
     if dir.exists() {
         fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir_all(&dir).unwrap();
     Scratch(fs::canonicalize(dir).unwrap())
+}
+
+/// A folder shared with other tests could be removed by one while another creates its own in it.
+#[test]
+fn a_scratch_folder_is_directly_in_tmp_and_removed_at_the_end() {
+    let s = scratch("own-folder");
+    let dir = s.0.clone();
+    assert!(dir.is_dir());
+    assert_eq!(dir.parent(), Some(&*fs::canonicalize("/tmp").unwrap()));
+    drop(s);
+    assert!(!dir.exists());
 }
 
 fn install(data: &Path, name: &str) {

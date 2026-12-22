@@ -144,18 +144,13 @@ impl Drop for Fake {
     fn drop(&mut self) {
         // The data folder holds no link: the download refuses to write through one.
         let _ = fs::remove_dir_all(&self.data);
-        // Gone once the last test of this run has dropped its folder.
-        if let Some(run) = self.data.parent() {
-            let _ = fs::remove_dir(run);
-        }
     }
 }
 
 impl Fake {
     fn new(test: &str, terms: bool) -> Self {
-        let data = std::env::temp_dir()
-            .join(format!("bmac-app-download-{}", std::process::id()))
-            .join(test);
+        let data =
+            std::env::temp_dir().join(format!("bmac-app-download-{}-{test}", std::process::id()));
         if fs::symlink_metadata(&data).is_ok() {
             fs::remove_dir_all(&data).unwrap();
         }
@@ -492,6 +487,17 @@ fn without_intermediate_progress(events: Vec<serde_json::Value>) -> Vec<serde_js
         kept.push(event);
     }
     kept
+}
+
+/// A folder shared with other tests could be removed by one while another creates its own in it.
+#[test]
+fn a_data_folder_is_directly_in_the_temp_folder_and_removed_at_the_end() {
+    let fake = Fake::new("own_folder", false);
+    let data = fake.data.clone();
+    assert!(data.is_dir());
+    assert_eq!(data.parent(), Some(&*std::env::temp_dir()));
+    drop(fake);
+    assert!(!data.exists());
 }
 
 #[test]

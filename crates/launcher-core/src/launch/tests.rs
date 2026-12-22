@@ -10,29 +10,40 @@ use super::*;
 use crate::apk::MANIFEST_ENTRY;
 use crate::apk::extract::GAME_LIBRARY;
 
-/// Removes a test's scratch folder when the test ends, passed or failed, and the per-run folder above it once it
-/// is empty.
+/// Removes a test's scratch folder when the test ends, passed or failed.
 struct Scratch(PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
-        if let Some(parent) = self.0.parent() {
-            let _ = fs::remove_dir(parent);
-        }
     }
 }
 
 fn scratch(test: &str) -> Scratch {
     // Not `temp_dir()`: its path on macOS is long enough to push the client's socket past the 103-byte limit.
-    let dir = Path::new("/tmp")
-        .join(format!("bmac-launch-{}", std::process::id()))
-        .join(test);
+    let dir = Path::new("/tmp").join(format!("bmac-launch-{}-{test}", std::process::id()));
     if dir.exists() {
         fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir_all(&dir).unwrap();
     Scratch(fs::canonicalize(dir).unwrap())
+}
+
+#[test]
+fn a_scratch_folder_can_be_made_while_other_tests_remove_theirs() {
+    std::thread::scope(|threads| {
+        for worker in 0..4 {
+            threads.spawn(move || {
+                for round in 0..100 {
+                    let s = scratch(&format!("race-{worker}-{round}"));
+                    let dir = s.0.clone();
+                    assert!(dir.is_dir());
+                    drop(s);
+                    assert!(!dir.exists());
+                }
+            });
+        }
+    });
 }
 
 /// A data folder and an engine folder with everything a 1.26.71.1 launch needs, and one profile, `p2`, named
