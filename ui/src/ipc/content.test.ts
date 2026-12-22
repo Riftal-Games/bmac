@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import coreContentRs from "../../../crates/launcher-core/src/content/mod.rs?raw";
 import contentRs from "../../../src-tauri/src/content.rs?raw";
 import ipcRs from "../../../src-tauri/src/ipc.rs?raw";
 import libRs from "../../../src-tauri/src/lib.rs?raw";
-import { contentWorlds } from "./content";
+import { contentIcon, contentWorlds, type ContentItemKind } from "./content";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -31,7 +32,15 @@ function worldFields(): string[] {
   return [...match[1].matchAll(/^ {4}(\w+):/gm)].map(([, field]) => camel(field!));
 }
 
-const contentKinds = ["unknown_profile", "disk", "unusable", "forbidden"];
+// The kinds content_icon takes, from the match in ItemKind::parse.
+function itemKinds(): string[] {
+  const body = coreContentRs.match(/pub fn parse\(text: &str\) -> Option<Self> \{\n([\s\S]*?)\n {4}\}/)?.[1];
+  if (body === undefined) throw new Error("ItemKind::parse not found");
+  return [...body.matchAll(/"(\w+)" => Some/g)].map(([, kind]) => kind!);
+}
+
+const kinds: ContentItemKind[] = ["world", "resource_pack", "behavior_pack"];
+const contentKinds = ["unknown_profile", "unknown_item", "disk", "unusable", "forbidden"];
 
 const home = { id: "w-1", name: "Home base", lastPlayed: 1_766_300_000, hasIcon: true };
 const fresh = { id: "w-2", name: "Fresh", lastPlayed: null, hasIcon: false };
@@ -98,5 +107,56 @@ describe("contentWorlds", () => {
 
     invoke.mockRejectedValueOnce("failed to read /Users/someone/Library/Application Support/bmac/worlds");
     await expect(contentWorlds("p-1")).rejects.toBe("unknown");
+  });
+});
+
+describe("contentIcon", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("calls the registered command with its argument names, for each kind the backend knows", async () => {
+    expect(libRs).toMatch(/^\s*content::content_icon,$/m);
+    expect(command("content_icon")).toEqual(["profileId", "kind", "id"]);
+    expect(itemKinds()).toEqual(kinds);
+
+    invoke.mockResolvedValue(null);
+    for (const kind of kinds) {
+      await contentIcon("p-1", kind, "w-1");
+      expect(invoke).toHaveBeenLastCalledWith("content_icon", { profileId: "p-1", kind, id: "w-1" });
+    }
+  });
+
+  it.each(["data:image/jpeg;base64,/9j/4AAQ", "data:image/png;base64,iVBORw0KGgo=", null])(
+    "returns %s as it came",
+    async (answer) => {
+      invoke.mockResolvedValue(answer);
+      await expect(contentIcon("p-1", "world", "w-1")).resolves.toBe(answer);
+    },
+  );
+
+  it.each([
+    ["another image type", "data:image/svg+xml;base64,PHN2Zz4="],
+    ["a page", "data:text/html;base64,PGI+"],
+    ["an image that is not base64", "data:image/png,iVBORw0KGgo="],
+    ["a web address", "https://example.com/data:image/png;base64,iVBORw0KGgo="],
+    ["a second line that looks right", "x\ndata:image/png;base64,iVBORw0KGgo="],
+    ["a path", "/Users/someone/world_icon.jpeg"],
+    ["empty text", ""],
+    ["nothing", undefined],
+    ["a list holding a good one", ["data:image/png;base64,iVBORw0KGgo="]],
+  ])("rejects with unknown for %s", async (_, answer) => {
+    invoke.mockResolvedValue(answer);
+    await expect(contentIcon("p-1", "world", "w-1")).rejects.toBe("unknown");
+  });
+
+  it.each(contentKinds)("rejects with the backend's %s kind", async (kind) => {
+    invoke.mockRejectedValue(kind);
+    await expect(contentIcon("p-1", "world", "w-1")).rejects.toBe(kind);
+  });
+
+  it("rejects with unknown for a kind outside the content contract, without passing its text on", async () => {
+    invoke.mockRejectedValue("failed to read /Users/someone/world_icon.jpeg");
+    await expect(contentIcon("p-1", "world", "w-1")).rejects.toBe("unknown");
   });
 });

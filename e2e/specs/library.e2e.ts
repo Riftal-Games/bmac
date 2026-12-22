@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { browser, $, expect } from "@wdio/globals";
 import { keychainState, UNREADABLE } from "../keychain";
@@ -177,6 +177,121 @@ async function fillNewProfile(name: string, version: string) {
   return { sheet, create };
 }
 
+type SeededWorld = { folder: string; name: string; icon: Buffer | null };
+
+/** A picture drawn by the webview itself, so the repo holds no image. */
+async function makeImage(type: "image/jpeg" | "image/png", sky: string, ground: string): Promise<Buffer> {
+  const url = await browser.execute(
+    (format, top, bottom) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 320;
+      canvas.height = 180;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = top;
+      context.fillRect(0, 0, 320, 180);
+      context.fillStyle = bottom;
+      context.fillRect(0, 100, 320, 80);
+      context.fillStyle = "#fff4c2";
+      context.fillRect(230, 25, 45, 45);
+      return canvas.toDataURL(format);
+    },
+    type,
+    sky,
+    ground,
+  );
+  expect(url.startsWith(`data:${type};base64,`)).toBe(true);
+  return Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+}
+
+const profileDataDir = (name: string) => {
+  const profile = storedProfiles().find((stored) => stored.name === name);
+  if (!profile) throw new Error(`no profile ${name}`);
+  return path.join(dataDir, "profile-data", profile.id);
+};
+
+// Undoes `seedWorlds`; set while seeded worlds are on disk.
+let removeSeeded: (() => void) | undefined;
+
+function seedWorlds(profile: string, worlds: SeededWorld[]) {
+  const root = profileDataDir(profile);
+  const existed = existsSync(root);
+  const folder = path.join(root, "games/com.mojang/minecraftWorlds");
+  removeSeeded = () => {
+    const created = existed ? worlds.map((world) => path.join(folder, world.folder)) : [root];
+    for (const target of created) rmSync(target, { recursive: true, force: true });
+    removeSeeded = undefined;
+  };
+  for (const world of worlds) {
+    const target = path.join(folder, world.folder);
+    mkdirSync(target, { recursive: true });
+    writeFileSync(path.join(target, "levelname.txt"), world.name);
+    writeFileSync(path.join(target, "level.dat"), "e2e");
+    if (world.icon) writeFileSync(path.join(target, "world_icon.jpeg"), world.icon);
+  }
+}
+
+async function selectProfile(name: string) {
+  await $('nav[aria-label="Library"] [role="group"]').$(`button*=${name}`).click();
+  await expect($("main h1")).toHaveText(name);
+}
+
+type WorldRow = {
+  name: string;
+  tile: boolean;
+  image: { type: string; width: number; height: number; alt: string | null; opacity: number } | null;
+};
+
+/** The Worlds table's rows as drawn, by world name. */
+const worldRows = () =>
+  browser.execute(() =>
+    [...document.querySelectorAll("main table tbody tr")]
+      .map((row) => {
+        const tile = row.querySelector('[data-testid="world-tile"]');
+        const image = tile?.querySelector("img");
+        return {
+          name: row.querySelector("th span[title]")?.textContent ?? "",
+          tile: (tile?.querySelector("svg")?.getBoundingClientRect().width ?? 0) > 0,
+          image: image
+            ? {
+                type: image.src.slice(0, image.src.indexOf(";")),
+                width: image.naturalWidth,
+                height: image.naturalHeight,
+                alt: image.getAttribute("alt"),
+                // Rounded, as WebKit can report a finished fade as 0.999999.
+                opacity: Math.round(Number(getComputedStyle(image).opacity) * 100) / 100,
+              }
+            : null,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  ) as Promise<WorldRow[]>;
+
+/**
+ * Records the name of every row an image is put in, so an image that fails to decode and leaves again still proves
+ * its bytes reached the page.
+ */
+const watchImages = () =>
+  browser.execute(() => {
+    const seen: string[] = [];
+    (window as unknown as { imageRows: string[] }).imageRows = seen;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          const images = node.matches("img") ? [node] : [...node.querySelectorAll("img")];
+          for (const image of images) {
+            const row = image.closest("tr") ?? (record.target as Element).closest("tr");
+            const name = row?.querySelector("th span[title]")?.textContent;
+            if (name) seen.push(name);
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+
+const rowsWithImages = () =>
+  browser.execute(() => (window as unknown as { imageRows: string[] }).imageRows);
+
 describe("The profile library: profiles, the options menu and the account", () => {
   before(() => {
     expect(mockUrl).toMatch(/^http:\/\/localhost:\d+$/);
@@ -323,6 +438,72 @@ describe("The profile library: profiles, the options menu and the account", () =
     await waitForAction("Play", 30_000);
     await still();
   });
+
+  it("library: a world's JPEG and PNG previews arrive and are drawn in their rows", async () => {
+    // Default is selected, so Survival's list is not loaded until it is picked below.
+    const jpeg = await makeImage("image/jpeg", "#5aa9e6", "#3f8f3a");
+    const png = await makeImage("image/png", "#e6955a", "#7a4a2a");
+    seedWorlds("Survival", [
+      { folder: "e2e-jpeg", name: "Jpeg preview", icon: jpeg },
+      { folder: "e2e-png", name: "Png preview", icon: png },
+      // Starts as a JPEG does, so the backend sends it, and holds nothing a decoder can read.
+      {
+        folder: "e2e-broken",
+        name: "Broken preview",
+        icon: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("not an image".repeat(8))]),
+      },
+      { folder: "e2e-none", name: "No preview", icon: null },
+    ]);
+    await watchImages();
+    await selectProfile("Survival");
+
+    const drawn = (type: string) => ({
+      tile: true,
+      image: { type: `data:image/${type}`, width: 320, height: 180, alt: "", opacity: 1 },
+    });
+    await browser.waitUntil(
+      async () => {
+        const rows = await worldRows();
+        return rows.filter((row) => row.image?.width && row.image.opacity === 1).length >= 2;
+      },
+      { timeout: 10_000, timeoutMsg: "the two previews never showed" },
+    );
+    await still();
+    const rows = await worldRows();
+    expect(rows.find((row) => row.name === "Jpeg preview")).toEqual({ name: "Jpeg preview", ...drawn("jpeg") });
+    expect(rows.find((row) => row.name === "Png preview")).toEqual({ name: "Png preview", ...drawn("png") });
+  });
+
+  it("library: a preview that doesn't decode, and a world with none, keep the tile and the name", async () => {
+    await browser.waitUntil(
+      async () =>
+        (await rowsWithImages()).includes("Broken preview") &&
+        (await worldRows()).find((row) => row.name === "Broken preview")?.image === null,
+      { timeout: 10_000, timeoutMsg: "the image that doesn't decode never arrived and left" },
+    );
+    await still();
+    const rows = await worldRows();
+    expect(rows.map((row) => row.name)).toEqual(["Broken preview", "Jpeg preview", "No preview", "Png preview"]);
+    for (const name of ["Broken preview", "No preview"]) {
+      expect(rows.find((row) => row.name === name)).toEqual({ name, tile: true, image: null });
+    }
+    expect(await rowsWithImages()).not.toContain("No preview");
+    mkdirSync(path.join(import.meta.dirname, "../screenshots"), { recursive: true });
+    await browser.saveScreenshot(path.join(import.meta.dirname, "../screenshots/T-107-e2e-worlds-tab.png"));
+  });
+
+  it("library: once the seeded worlds are gone, Survival lists none", async () => {
+    removeSeeded?.();
+    await selectProfile("Default");
+    await selectProfile("Survival");
+    await expect($("main")).toHaveText(expect.stringContaining("No worlds"), { wait: 10_000 });
+    expect(await worldRows()).toEqual([]);
+    await selectProfile("Default");
+    await waitForAction("Play", 30_000);
+    await still();
+  });
+
+  after(() => removeSeeded?.());
 
   it("library: the account menu offers Sign out", async () => {
     const menu = await open('button[aria-label="Account"]', '[role="menu"]');

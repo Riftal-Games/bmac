@@ -4,6 +4,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import type { World } from "../ipc/content";
 import { AddOnIcon, ResourcePackIcon, WorldIcon } from "./icons";
 import { ease, focusRing } from "./motion";
+import { useWorldIcons } from "./useWorldIcons";
 import { useWorlds } from "./useWorlds";
 import { lastPlayedText, WORLDS_FAILED } from "./worldText";
 
@@ -41,6 +42,10 @@ function Empty({ icon, children }: { icon: ReactNode; children: string }) {
   );
 }
 
+// 16:9 at the height of mockup A1's tile. The tile and the preview share it, so names line up down the column and
+// nothing moves when a preview comes.
+const thumbnail = "aspect-video h-9 shrink-0 rounded-sm";
+
 /** The table's outline while the worlds load: its header and three rows fading out, in the table's two columns. */
 function WorldsOutline() {
   const reduced = useReducedMotion() ?? false;
@@ -64,7 +69,7 @@ function WorldsOutline() {
             style={{ opacity: 1 - row * 0.25 }}
           >
             <span className="flex flex-1 items-center gap-3 px-3">
-              <span className="size-9 shrink-0 animate-pulse rounded-sm bg-surface" style={delay} />
+              <span className={`${thumbnail} animate-pulse bg-surface`} style={delay} />
               <span className="h-3 w-36 animate-pulse rounded-full bg-surface" style={delay} />
             </span>
             <span className="w-[28%] px-3">
@@ -102,8 +107,44 @@ function WorldsFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/** A world's preview, faded in once it has loaded. Draws nothing for one that fails to decode. */
+function WorldPreview({ src }: { src: string }) {
+  const [drawn, setDrawn] = useState(false);
+  const [broken, setBroken] = useState<string | null>(null);
+  if (broken === src) return null;
+  return (
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      onLoad={() => setDrawn(true)}
+      onError={() => {
+        setBroken(src);
+        setDrawn(false);
+      }}
+      className={`absolute inset-0 size-full bg-tile-deep object-cover transition-[opacity,scale] duration-(--duration-base) ease-(--ease-out) group-hover:scale-105 ${
+        drawn ? "opacity-100" : "opacity-0"
+      }`}
+    />
+  );
+}
+
+/** The world tile, under the world's preview when it has one. */
+function WorldTile({ preview }: { preview: string | undefined }) {
+  return (
+    <span
+      aria-hidden
+      data-testid="world-tile"
+      className={`${thumbnail} relative flex items-center justify-center overflow-hidden bg-tile-deep text-accent/80 transition-colors duration-(--duration-base) ease-(--ease-out) group-hover:bg-tile group-hover:text-accent`}
+    >
+      <WorldIcon size={18} />
+      {preview !== undefined && <WorldPreview src={preview} />}
+    </span>
+  );
+}
+
 /** Mockup A1's table, with the two columns there is data for: the world and when it was last played. */
-function WorldsTable({ worlds }: { worlds: World[] }) {
+function WorldsTable({ worlds, icons }: { worlds: World[]; icons: ReadonlyMap<string, string> }) {
   const now = new Date();
   return (
     <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
@@ -128,13 +169,7 @@ function WorldsTable({ worlds }: { worlds: World[] }) {
           >
             <th scope="row" className="h-16 border-b border-border/60 px-3 text-left font-normal">
               <span className="flex min-w-0 items-center gap-3">
-                <span
-                  aria-hidden
-                  data-testid="world-tile"
-                  className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-tile-deep text-accent/80 transition-colors duration-(--duration-base) ease-(--ease-out) group-hover:bg-tile group-hover:text-accent"
-                >
-                  <WorldIcon size={18} />
-                </span>
+                <WorldTile preview={world.hasIcon ? icons.get(world.id) : undefined} />
                 <span title={world.name} className="min-w-0 truncate font-semibold text-text">
                   {world.name}
                 </span>
@@ -159,6 +194,7 @@ export function ContentTabs({ profileId, playing }: { profileId: string; playing
   const [tab, setTab] = useState<ContentTab>("worlds");
   const indicator = useId();
   const worlds = useWorlds(profileId, playing);
+  const icons = useWorldIcons(profileId, worlds.state.status === "ready" ? worlds.state.value : null);
   const worldsPanel = useRef<HTMLDivElement>(null);
   const retryWorlds = () => {
     // Retry goes with the line, so focus waits on the panel for the list.
@@ -172,7 +208,7 @@ export function ContentTabs({ profileId, playing }: { profileId: string; playing
     ) : worlds.state.status === "error" ? (
       <WorldsFailed onRetry={retryWorlds} />
     ) : worlds.state.value.length > 0 ? (
-      <WorldsTable worlds={worlds.state.value} />
+      <WorldsTable worlds={worlds.state.value} icons={icons} />
     ) : null;
   // A panel that holds rows or a button is reached through them, so it is not a tab stop of its own.
   const worldsTabStop = worlds.state.status === "loading" || worldsBody === null ? 0 : -1;

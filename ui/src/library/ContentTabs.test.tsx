@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContentTabs } from "./ContentTabs";
@@ -13,15 +13,18 @@ const profiles = [
 ];
 
 type Worlds = (profileId: string) => Promise<unknown>;
+type Icon = (id: string, profileId: string) => Promise<unknown>;
 
 function backend({
   list = async () => profiles,
   worlds = async () => [],
-}: { list?: () => Promise<unknown>; worlds?: Worlds } = {}) {
+  icon = async () => null,
+}: { list?: () => Promise<unknown>; worlds?: Worlds; icon?: Icon } = {}) {
   invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
     if (command === "google_status") return { state: "signed_out" };
     if (command === "profiles_list") return list();
     if (command === "content_worlds") return worlds(String(args?.profileId));
+    if (command === "content_icon") return icon(String(args?.id), String(args?.profileId));
     if (command === "versions_installed") return [{ name: "1.21.72.01" }];
     if (command === "versions_remote") return [];
     return [];
@@ -352,5 +355,147 @@ describe("The Worlds panel", () => {
 
     expect(await within(panel()).findByText("Skyblock")).toBeVisible();
     expect(within(panel()).queryByText("Home base")).toBeNull();
+  });
+});
+
+const jpeg = (name: string) => `data:image/jpeg;base64,${btoa(name)}`;
+const withIcons = worlds.map((world, index) => ({ ...world, hasIcon: index < 3 }));
+const iconCalls = () => invoke.mock.calls.filter(([command]) => command === "content_icon").map(([, args]) => args);
+const preview = (name: string) =>
+  within(panel()).getByText(name).closest("tr")!.querySelector<HTMLImageElement>("img");
+const tile = (name: string) =>
+  within(within(panel()).getByText(name).closest("tr")!).getByTestId("world-tile").querySelector("svg");
+
+describe("The world previews", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("ask once for each world with one, and draw it beside the name with an empty alt", async () => {
+    backend({ worlds: async () => withIcons, icon: async (id) => jpeg(id) });
+    render(<ContentTabs profileId="p1" playing={false} />);
+    await within(panel()).findByRole("table");
+
+    await vi.waitFor(() => expect(preview("Skyblock")).not.toBeNull());
+    expect(iconCalls()).toEqual(["w-1", "w-2", "w-3"].map((id) => ({ profileId: "p1", kind: "world", id })));
+    const image = preview("Home base")!;
+    expect(image).toHaveAttribute("src", jpeg("w-1"));
+    expect(image).toHaveAttribute("alt", "");
+    expect(image.parentElement).toHaveClass("aspect-video");
+    expect(within(panel()).getAllByRole("rowheader")[0]).toHaveAccessibleName("Home base");
+    expect(preview("Village")).toBeNull();
+    expect(tile("Village")).toBeInTheDocument();
+
+    expect(image).toHaveClass("opacity-0");
+    fireEvent.load(image);
+    expect(image).toHaveClass("opacity-100");
+  });
+
+  it("aren't asked for again when the player leaves the Worlds tab and returns", async () => {
+    backend({ worlds: async () => withIcons, icon: async (id) => jpeg(id) });
+    render(<ContentTabs profileId="p1" playing={false} />);
+    await within(panel()).findByRole("table");
+    await vi.waitFor(() => expect(preview("Home base")).not.toBeNull());
+
+    await userEvent.click(screen.getByRole("tab", { name: "Add-ons" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Worlds" }));
+
+    expect(preview("Home base")).toHaveAttribute("src", jpeg("w-1"));
+    expect(iconCalls()).toHaveLength(3);
+  });
+
+  it("don't hold the rows back, and leave the tile for a null answer or a failure", async () => {
+    const answers = { "w-1": deferred<unknown>(), "w-2": deferred<unknown>(), "w-3": deferred<unknown>() };
+    backend({ worlds: async () => withIcons, icon: (id) => answers[id as keyof typeof answers].promise });
+    render(<ContentTabs profileId="p1" playing={false} />);
+
+    await within(panel()).findByRole("table");
+    expect(bodyRows()).toHaveLength(5);
+    expect(panel().querySelector("img")).toBeNull();
+
+    await act(async () => {
+      answers["w-1"].resolve(null);
+      answers["w-2"].reject("unknown_item");
+      answers["w-3"].resolve(jpeg("w-3"));
+    });
+
+    expect(preview("Skyblock")).not.toBeNull();
+    for (const name of ["Home base", "Nether hub"]) {
+      expect(preview(name)).toBeNull();
+      expect(tile(name)).toBeInTheDocument();
+    }
+    expect(within(panel()).queryByRole("alert")).toBeNull();
+  });
+
+  it("give way to the tile when the image fails to decode", async () => {
+    backend({ worlds: async () => withIcons, icon: async (id) => jpeg(id) });
+    render(<ContentTabs profileId="p1" playing={false} />);
+    await within(panel()).findByRole("table");
+    await vi.waitFor(() => expect(preview("Skyblock")).not.toBeNull());
+
+    fireEvent.error(preview("Home base")!);
+
+    expect(preview("Home base")).toBeNull();
+    expect(tile("Home base")).toBeInTheDocument();
+    expect(preview("Skyblock")).not.toBeNull();
+  });
+
+  it("drop what the last profile's requests return late, even for a world with the same id", async () => {
+    const late = deferred<unknown>();
+    const own = deferred<unknown>();
+    backend({
+      worlds: async () => withIcons.slice(0, 1),
+      icon: (_, profileId) => (profileId === "p1" ? late.promise : own.promise),
+    });
+    const { rerender } = render(<ContentTabs profileId="p1" playing={false} />);
+    await within(panel()).findByRole("table");
+
+    rerender(<ContentTabs profileId="p2" playing={false} />);
+    await within(panel()).findByRole("table");
+    await act(async () => late.resolve(jpeg("old")));
+    expect(preview("Home base")).toBeNull();
+
+    await act(async () => own.resolve(jpeg("new")));
+    expect(preview("Home base")).toHaveAttribute("src", jpeg("new"));
+  });
+
+  it("never show the last profile's image on another's world with the same id", async () => {
+    backend({
+      worlds: async () => withIcons.slice(0, 1),
+      icon: (_, profileId) => (profileId === "p1" ? Promise.resolve(jpeg("old")) : new Promise(() => {})),
+    });
+    const { rerender } = render(<ContentTabs profileId="p1" playing={false} />);
+    await within(panel()).findByRole("table");
+    await vi.waitFor(() => expect(preview("Home base")).not.toBeNull());
+
+    rerender(<ContentTabs profileId="p2" playing={false} />);
+    await within(panel()).findByRole("table");
+
+    expect(preview("Home base")).toBeNull();
+  });
+
+  it("are asked for again when the profile's game ends, staying until the new ones come", async () => {
+    const later = { "w-1": deferred<unknown>(), "w-2": deferred<unknown>() };
+    let lists = 0;
+    backend({
+      worlds: async () => (++lists === 1 ? withIcons : withIcons.map((w) => ({ ...w, hasIcon: w.id < "w-3" }))),
+      icon: (id) => (lists === 1 ? Promise.resolve(jpeg(id)) : later[id as keyof typeof later].promise),
+    });
+    const { rerender } = render(<ContentTabs profileId="p1" playing />);
+    await within(panel()).findByRole("table");
+    await vi.waitFor(() => expect(preview("Skyblock")).not.toBeNull());
+
+    rerender(<ContentTabs profileId="p1" playing={false} />);
+    await vi.waitFor(() => expect(iconCalls()).toHaveLength(5));
+
+    expect(preview("Home base")).toHaveAttribute("src", jpeg("w-1"));
+    expect(preview("Skyblock")).toBeNull();
+
+    await act(async () => {
+      later["w-1"].resolve(jpeg("saved again"));
+      later["w-2"].reject("disk");
+    });
+    expect(preview("Home base")).toHaveAttribute("src", jpeg("saved again"));
+    expect(preview("Nether hub")).toBeNull();
   });
 });
