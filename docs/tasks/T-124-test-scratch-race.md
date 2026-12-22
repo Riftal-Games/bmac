@@ -1,0 +1,38 @@
+---
+id: T-124
+title: Stop launch tests from removing the scratch folder another test is creating in
+milestone: M5
+area: backend
+status: in_progress
+depends_on: []
+e2e: false
+paths:
+  - crates/**/tests.rs
+  - crates/**/tests/**
+---
+
+## Goal
+The launch tests no longer fail at random because one test cleans up the folder another is starting in.
+
+## Acceptance
+- [ ] The cause is shown: a loop outside the repo, or a temporary test, gets the same `Os { code: 22, InvalidInput }`
+      from `create_dir_all` while another thread removes the empty parent folder. If that is not the cause, say what is.
+- [ ] No test's cleanup can make another test's folder creation fail. Folders are still removed when a test ends, and
+      the client's socket path stays under the 103-byte limit.
+- [ ] Every other test helper in `crates/` that removes a folder shared between tests gets the same fix, or the report
+      says there is none.
+- [ ] The launcher-core launch tests pass 50 runs in a row under load. Paste the counts.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- Product code.
+
+## Context
+- Seen once, in T-123's review, at a load average of 70 to 88:
+  `a_game_that_fails_to_start_ends_begin_after_the_log_and_releases_the_claim` failed at launch/tests.rs:34,
+  `fs::create_dir_all(&dir).unwrap()`, with `Os { code: 22, kind: InvalidInput }`.
+- `scratch` puts each test's folder in `/tmp/bmac-launch-<pid>/`, and `Scratch::drop` calls `remove_dir` on that shared
+  parent. When it is empty for a moment, that succeeds while another test is between creating the parent and its own
+  folder. This is read from the code, not proved.
+
+## Log
