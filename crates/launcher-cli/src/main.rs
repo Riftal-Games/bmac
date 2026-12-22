@@ -9,7 +9,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand, ValueEnum};
 use launcher_core::apk;
 use launcher_core::compat::{self, Selection};
-use launcher_core::content::{self, ItemKind, Pack, World};
+use launcher_core::content::{self, Added, ItemKind, Pack, World};
 use launcher_core::endpoints::{Endpoints, Google};
 use launcher_core::gamebundle;
 use launcher_core::google::auth::Client;
@@ -165,6 +165,15 @@ enum ContentCommand {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Add a .mcworld file to a profile as a new world, and print one line per added item: kind ("world"), id (the
+    /// new folder's name) and name, tab-separated. The world is added whole or not at all. Refused while the
+    /// profile's game runs.
+    Import {
+        /// The profile's id, as "bmac profiles list" prints it.
+        profile: String,
+        /// The .mcworld file. It is left as it is.
+        file: PathBuf,
+    },
 }
 
 /// The kind of item `bmac content icon` reads.
@@ -301,6 +310,9 @@ fn main() -> ExitCode {
             id,
             out,
         }) => content_icon(&profile, kind.into(), &id, &out),
+        Command::Content(ContentCommand::Import { profile, file }) => {
+            content_import(&profile, &file)
+        }
         Command::GameBundle { client } => game_bundle(&client),
         Command::Launch {
             profile,
@@ -868,6 +880,30 @@ fn content_icon(profile: &str, kind: ItemKind, id: &str, out: &Path) -> ExitCode
             ExitCode::FAILURE
         }
     }
+}
+
+fn content_import(profile: &str, file: &Path) -> ExitCode {
+    let text = || -> CliResult<String> {
+        let imported = content::import(&paths::data_dir()?, profile, file)?;
+        Ok(imported.added().iter().map(added_line).collect())
+    };
+    match text() {
+        Ok(text) => write_stdout(&text),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Names hold no tab or line break, as control characters are removed, so the columns stay apart.
+fn added_line(added: &Added) -> String {
+    format!(
+        "{}\t{}\t{}\n",
+        added.kind().as_str(),
+        added.id(),
+        added.name()
+    )
 }
 
 /// The version code of `name` in the version list, which is read before anything is sent to Google.

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, UNIX_EPOCH};
 
+use launcher_core::content::fixture;
 use launcher_core::paths;
 use launcher_core::profiles;
 
@@ -378,4 +379,96 @@ fn icon_needs_a_known_kind_and_an_out_file() {
         &["content", "icon", "p2", "skin", "w2", "--out", "x"],
     );
     fails(&data, &["content", "icon", "p2", "world", "w2"]);
+}
+
+/// Writes `bytes` to `name` in the data folder and returns the path as an argument.
+fn picked(data: &Path, name: &str, bytes: &[u8]) -> String {
+    let file = data.join(name);
+    fs::write(&file, bytes).unwrap();
+    file.into_os_string().into_string().unwrap()
+}
+
+/// The names in `p2`'s worlds folder, none when it does not exist.
+fn world_folders(data: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(worlds_dir(data)) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn import_adds_a_world_and_prints_its_kind_id_and_name() {
+    let data = data_with_profiles("import");
+    let file = picked(
+        &data,
+        "a.mcworld",
+        &fixture::world_zip("Folder/", "§aMy World\n"),
+    );
+    let stdout = ok(&data, &["content", "import", "p2", &file]);
+    let columns: Vec<&str> = stdout.strip_suffix('\n').unwrap().split('\t').collect();
+    let [kind, id, name] = columns[..] else {
+        panic!("{stdout:?}");
+    };
+    assert_eq!((kind, name), ("world", "My World"));
+    assert_eq!(world_folders(&data), [id]);
+    let listed = ok(&data, &["content", "worlds", "p2"]);
+    assert!(listed.starts_with(&format!("{id}\tMy World\t")), "{listed}");
+}
+
+#[test]
+fn a_refused_import_says_why_and_leaves_the_worlds_as_they_were() {
+    let data = three_worlds("import-refused");
+    let before = world_folders(&data);
+    let world = fixture::world_zip("", "A");
+    let not_a_world = "bmac: the file is not a Minecraft world (.mcworld)\n";
+    for (name, bytes, said) in [
+        ("text.mcworld", &b"not a zip"[..], not_a_world),
+        ("a.zip", &world, not_a_world),
+        (
+            "empty.mcworld",
+            &fixture::zip(&[("levelname.txt", b"A")]),
+            not_a_world,
+        ),
+    ] {
+        let file = picked(&data, name, bytes);
+        let args = ["content", "import", "p2", &file];
+        assert_eq!(bmac(&data, &args).status.code(), Some(1), "{name}");
+        assert_eq!(fails(&data, &args), said, "{name}");
+    }
+    let gone = data.join("gone.mcworld");
+    let stderr = fails(&data, &["content", "import", "p2", gone.to_str().unwrap()]);
+    assert!(
+        stderr.starts_with("bmac: could not open the file: "),
+        "{stderr}"
+    );
+    let file = picked(&data, "a.mcworld", &world);
+    assert_eq!(
+        fails(&data, &["content", "import", "p9", &file]),
+        "bmac: no profile has the id \"p9\"\n"
+    );
+    assert_eq!(world_folders(&data), before);
+}
+
+#[test]
+fn import_is_refused_while_the_profiles_own_game_runs() {
+    let data = three_worlds("import-playing");
+    let before = world_folders(&data);
+    let file = picked(&data, "a.mcworld", &fixture::world_zip("", "A"));
+    let game = fixture::FakeGame::start(&data, "p2");
+    let args = ["content", "import", "p2", &file];
+    assert_eq!(bmac(&data, &args).status.code(), Some(1));
+    assert_eq!(
+        fails(&data, &args),
+        "bmac: the profile's game is running; \"bmac stop\" stops it\n"
+    );
+    assert_eq!(world_folders(&data), before);
+    ok(&data, &["content", "import", "p1", &file]);
+
+    drop(game);
+    ok(&data, &args);
+    assert_eq!(world_folders(&data).len(), before.len() + 1);
 }

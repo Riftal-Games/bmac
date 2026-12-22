@@ -27,7 +27,7 @@ pub(super) fn data_with_profiles(test: &str) -> PathBuf {
     data
 }
 
-fn worlds_dir(data: &Path) -> PathBuf {
+pub(super) fn worlds_dir(data: &Path) -> PathBuf {
     paths::profile_data_dir(data, PROFILE).join("games/com.mojang/minecraftWorlds")
 }
 
@@ -756,8 +756,10 @@ fn a_data_url_names_the_format_and_holds_the_bytes_as_padded_base64() {
 #[test]
 fn an_item_kind_is_parsed_from_its_json_name_only() {
     assert_eq!(ItemKind::parse("world"), Some(ItemKind::World));
+    assert_eq!(ItemKind::World.as_str(), "world");
     for kind in [PackKind::ResourcePack, PackKind::BehaviorPack] {
         assert_eq!(ItemKind::parse(kind.as_str()), Some(kind.into()));
+        assert_eq!(ItemKind::from(kind).as_str(), kind.as_str());
     }
     for text in [
         "",

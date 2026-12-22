@@ -225,11 +225,18 @@ impl From<ProfileError> for ErrorKind {
 
 impl From<ContentError> for ErrorKind {
     /// A profiles file that is not JSON or comes from a newer bmac is `unusable`; one the system will not open or
-    /// that is a link is `disk`, as the profile commands report it.
+    /// that is a link is `disk`, as the profile commands report it. An import's own errors are `disk` too: no command
+    /// imports, so the page has no kinds for them.
     fn from(error: ContentError) -> Self {
         match error {
             ContentError::UnknownProfile { .. } => Self::UnknownProfile,
-            ContentError::LinkedFolder { .. } | ContentError::Read(_) => Self::Disk,
+            ContentError::LinkedFolder { .. }
+            | ContentError::Read(_)
+            | ContentError::NotContent
+            | ContentError::Archive(_)
+            | ContentError::Playing
+            | ContentError::GameCheck(_)
+            | ContentError::Write(_) => Self::Disk,
             ContentError::Profiles(error) => error.into(),
             ContentError::UnknownItem { .. } => Self::UnknownItem,
         }

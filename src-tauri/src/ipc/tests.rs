@@ -1,5 +1,6 @@
 use std::io;
 
+use launcher_core::content::archive::ArchiveError;
 use launcher_core::content::{ContentError, ItemKind};
 use launcher_core::google::play::PlayError;
 use launcher_core::google::signin::WINDOW_LABEL;
@@ -156,6 +157,14 @@ fn every_content_error_is_a_fixed_kind() {
             },
             "unknown_item",
         ),
+        (ContentError::NotContent, "disk"),
+        (
+            ContentError::Archive(Box::new(ArchiveError::DuplicateNames)),
+            "disk",
+        ),
+        (ContentError::Playing, "disk"),
+        (ContentError::GameCheck("ps failed".to_owned()), "disk"),
+        (ContentError::Write(disk()), "disk"),
     ];
     for (error, text) in errors {
         let shown = error.to_string();

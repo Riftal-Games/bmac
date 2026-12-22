@@ -22,12 +22,14 @@
 //! linked world or pack folder, or a linked file in one, counts as absent. Listing and icons write nothing, so a
 //! profile that has never run lists nothing rather than gaining folders.
 //!
-//! [`archive`] unpacks a world or pack file into a temp folder beside `games/`.
+//! [`archive`] unpacks a world or pack file into a temp folder beside `games/`, and [`import()`] moves a world from
+//! there into `minecraftWorlds/`.
 
 pub mod archive;
 #[cfg(any(test, feature = "fixtures"))]
 #[doc(hidden)]
 pub mod fixture;
+mod import;
 pub mod manifest;
 #[cfg(test)]
 mod tests;
@@ -45,6 +47,8 @@ use base64::engine::general_purpose::STANDARD;
 use rustix::fs::OFlags;
 use serde::Serialize;
 
+use self::archive::ArchiveError;
+pub use self::import::{Added, Imported, import};
 use crate::paths;
 use crate::profiles::{self, PROFILES_FILE, ProfileError};
 
@@ -168,6 +172,15 @@ impl ItemKind {
             "resource_pack" => Some(Self::ResourcePack),
             "behavior_pack" => Some(Self::BehaviorPack),
             _ => None,
+        }
+    }
+
+    /// The kind as [`ItemKind::parse`] reads it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::World => "world",
+            Self::ResourcePack => PackKind::ResourcePack.as_str(),
+            Self::BehaviorPack => PackKind::BehaviorPack.as_str(),
         }
     }
 
@@ -447,28 +460,55 @@ fn content_folder(
     profile_id: &str,
     last: &'static str,
 ) -> Result<Option<PathBuf>, ContentError> {
-    let profile_folder = paths::profile_data_dir(data_dir, profile_id);
-    let steps =
-        [
-            (data_dir.join(paths::PROFILE_DATA_DIR), "profile-data"),
-            (profile_folder.clone(), "profile"),
-        ]
-        .into_iter()
-        .chain(GAME_DATA_PATH.iter().chain([&last]).scan(
-            profile_folder,
-            |folder, part| {
-                folder.push(part);
-                Some((folder.clone(), *part))
-            },
-        ));
-    let mut last = None;
-    for (folder, label) in steps {
-        if !exists_unlinked(&folder, label)? {
+    let (folder, steps) = content_steps(data_dir, profile_id, last);
+    for (step, label) in steps {
+        if !exists_unlinked(&step, label)? {
             return Ok(None);
         }
-        last = Some(folder);
     }
-    Ok(last)
+    Ok(Some(folder))
+}
+
+/// The folder [`content_folder`] gives, making it and those above it that are missing. A link is refused as there.
+fn make_content_folder(
+    data_dir: &Path,
+    profile_id: &str,
+    last: &'static str,
+) -> Result<PathBuf, ContentError> {
+    let (folder, steps) = content_steps(data_dir, profile_id, last);
+    for (step, label) in steps {
+        if exists_unlinked(&step, label)? {
+            continue;
+        }
+        match fs::create_dir(&step) {
+            Ok(()) => {}
+            // Another import, or the game, made it since the check.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                exists_unlinked(&step, label)?;
+            }
+            Err(error) => return Err(ContentError::Write(error)),
+        }
+    }
+    Ok(folder)
+}
+
+/// The folder `last` in the profile's game data folder, and each folder from `profile-data` down to it with the
+/// name [`ContentError::LinkedFolder`] gives it.
+fn content_steps(
+    data_dir: &Path,
+    profile_id: &str,
+    last: &'static str,
+) -> (PathBuf, Vec<(PathBuf, &'static str)>) {
+    let mut folder = paths::profile_data_dir(data_dir, profile_id);
+    let mut steps = vec![
+        (data_dir.join(paths::PROFILE_DATA_DIR), "profile-data"),
+        (folder.clone(), "profile"),
+    ];
+    for part in GAME_DATA_PATH.into_iter().chain([last]) {
+        folder.push(part);
+        steps.push((folder.clone(), part));
+    }
+    (folder, steps)
 }
 
 /// Whether `folder` exists. A symbolic link in its place is [`ContentError::LinkedFolder`] with `label`.
@@ -639,7 +679,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
-/// Why reading a profile's content failed. Holds no path.
+/// Why reading or changing a profile's content failed. Holds no path.
 #[derive(Debug)]
 pub enum ContentError {
     UnknownProfile {
@@ -658,6 +698,17 @@ pub enum ContentError {
         kind: ItemKind,
         id: String,
     },
+    /// The file to import is not one bmac imports: another extension, not a zip, or no world in it.
+    NotContent,
+    /// The file to import could not be opened or unpacked. Never the [`ArchiveError`]s that have a variant here:
+    /// see the conversion.
+    Archive(Box<ArchiveError>),
+    /// The profile's game is running, and it reads and writes these folders.
+    Playing,
+    /// Whether the profile's game is running could not be told, for this reason.
+    GameCheck(String),
+    /// A file system error while adding to the profile's game data.
+    Write(io::Error),
 }
 
 impl fmt::Display for ContentError {
@@ -679,6 +730,17 @@ impl fmt::Display for ContentError {
             ),
             Self::Read(error) => write!(f, "could not read the profile's game data: {error}"),
             Self::UnknownItem { kind, id } => write!(f, "no {} has the id {id:?}", kind.noun()),
+            Self::NotContent => f.write_str("the file is not a Minecraft world (.mcworld)"),
+            Self::Archive(error) => write!(f, "{error}"),
+            Self::Playing => {
+                f.write_str("the profile's game is running; \"bmac stop\" stops it")
+            }
+            Self::GameCheck(reason) => {
+                write!(f, "could not check whether the profile's game is running: {reason}")
+            }
+            Self::Write(error) => {
+                write!(f, "could not write to the profile's game data: {error}")
+            }
         }
     }
 }
@@ -688,5 +750,16 @@ impl std::error::Error for ContentError {}
 impl From<ProfileError> for ContentError {
     fn from(error: ProfileError) -> Self {
         Self::Profiles(error)
+    }
+}
+
+impl From<ArchiveError> for ContentError {
+    fn from(error: ArchiveError) -> Self {
+        match error {
+            ArchiveError::Content(error) => error,
+            ArchiveError::NotAFile | ArchiveError::Zip(_) => Self::NotContent,
+            ArchiveError::Write(error) => Self::Write(error),
+            error => Self::Archive(Box::new(error)),
+        }
     }
 }
