@@ -21,6 +21,7 @@ import { ProfilePane, type ActionControl, type OptionsControl, type VersionContr
 import { deleteFailure, KEEP_ONE_PROFILE, STOP_GAME_FIRST, versionFailure } from "./profileText";
 import { SettingsPane } from "./SettingsPane";
 import { useChooseVersion } from "./useChooseVersion";
+import { useImport } from "./useImport";
 import { useInstalledVersions } from "./useInstalledVersions";
 import { useLibraryDownload } from "./useLibraryDownload";
 import { useProfiles } from "./useProfiles";
@@ -201,6 +202,9 @@ export function Library() {
 
   const running = download.state.status === "running" ? download.state : null;
   const playingId = playingProfile(game.session);
+  const playing = profile !== null && playingId === profile.id;
+  // Held by the frame, so an import stays the only one while the pane is away.
+  const imports = useImport(profile?.id ?? null, playingId);
   const control: ActionControl = {
     action: mainAction({
       account: account.state,
@@ -353,7 +357,8 @@ export function Library() {
               version={version}
               control={control}
               options={options}
-              playing={profile !== null && playingId === profile.id}
+              playing={playing}
+              imports={imports}
               reviewRef={headerReview}
             />
           </Pane>

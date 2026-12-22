@@ -28,6 +28,16 @@ export function DownloadIcon({ size }: { size?: number }) {
   );
 }
 
+export function ImportIcon() {
+  return (
+    <Icon size={16}>
+      <path d="M12 15V4" />
+      <path d="M7 8l5-5 5 5" />
+      <path d="M5 14v6h14v-6" />
+    </Icon>
+  );
+}
+
 export function SettingsIcon() {
   return (
     <Icon>

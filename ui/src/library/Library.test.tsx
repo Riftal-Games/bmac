@@ -119,7 +119,7 @@ describe("Library", () => {
     const named = within(main)
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label") ?? button.textContent);
-    expect(named).toEqual(["Profile options", "Sign in to play"]);
+    expect(named).toEqual(["Profile options", "Sign in to play", "Import"]);
 
     await userEvent.click(place("Creative builds"));
 

@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ContentTabs } from "./ContentTabs";
+import { ContentTabs as Tabbed } from "./ContentTabs";
 import { Library } from "./Library";
+import { useImport } from "./useImport";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -31,6 +32,10 @@ function backend({
     if (command === "versions_remote") return [];
     return [];
   });
+}
+
+function ContentTabs({ profileId, playing }: { profileId: string; playing: boolean }) {
+  return <Tabbed profileId={profileId} playing={playing} imports={useImport(profileId, playing ? profileId : null)} />;
 }
 
 const main = () => screen.getByRole("main");
@@ -82,7 +87,7 @@ describe("The profile's content tabs", () => {
     expect(screen.getByRole("tab", { name: "Worlds" })).toHaveAttribute("aria-selected", "false");
   });
 
-  it("say one line per panel, with no Import button and no search field", async () => {
+  it("say one line per panel, with one Import button and no search field", async () => {
     backend();
     render(<ContentTabs profileId="p1" playing={false} />);
     await screen.findByText("No worlds yet");
@@ -95,7 +100,7 @@ describe("The profile's content tabs", () => {
     }
 
     expect(lines).toEqual(["No worlds yet", "No add-ons yet", "No resource packs yet"]);
-    expect(screen.queryByRole("button", { name: /import/i })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Import" })).toHaveLength(1);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
@@ -335,6 +340,8 @@ describe("The Worlds panel", () => {
 
     screen.getByRole("tab", { name: "Worlds" }).focus();
     await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Import" })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
 
     screen.getByRole("tab", { name: "Worlds" }).focus();
@@ -414,6 +421,8 @@ describe("The world previews", () => {
     await within(panel()).findByRole("table");
     expect(bodyRows()).toHaveLength(5);
     expect(panel().querySelector("img")).toBeNull();
+    // An answer given before its request is made would be a rejection nothing handles.
+    await vi.waitFor(() => expect(iconCalls()).toHaveLength(3));
 
     await act(async () => {
       answers["w-1"].resolve(null);

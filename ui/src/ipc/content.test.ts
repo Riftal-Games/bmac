@@ -3,7 +3,7 @@ import coreContentRs from "../../../crates/launcher-core/src/content/mod.rs?raw"
 import contentRs from "../../../src-tauri/src/content.rs?raw";
 import ipcRs from "../../../src-tauri/src/ipc.rs?raw";
 import libRs from "../../../src-tauri/src/lib.rs?raw";
-import { contentIcon, contentPacks, contentWorlds, type ContentItemKind } from "./content";
+import { contentIcon, contentImport, contentPacks, contentWorlds, type ContentItemKind } from "./content";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -47,8 +47,24 @@ function itemKinds(): string[] {
   return [...body.matchAll(/"(\w+)" => Some/g)].map(([, kind]) => kind!);
 }
 
+// The fields of a struct that goes on the wire under its own field names, with no serde attribute to rename them.
+function plainStructFields(name: string): string[] {
+  const pattern = new RegExp(`#\\[derive\\([^\\]]*Serialize[^\\]]*\\)\\]\\npub struct ${name} \\{\\n([\\s\\S]*?)\\n\\}`);
+  const body = contentRs.match(pattern)?.[1];
+  if (body === undefined) throw new Error(`struct ${name} not found`);
+  return [...body.matchAll(/^ {4}(\w+):/gm)].map(([, field]) => field!);
+}
+
 const kinds: ContentItemKind[] = ["world", "resource_pack", "behavior_pack"];
-const contentKinds = ["unknown_profile", "unknown_item", "disk", "unusable", "forbidden"];
+const contentKinds = [
+  "unknown_profile",
+  "unknown_item",
+  "disk",
+  "unusable",
+  "forbidden",
+];
+// Why one file of an import can fail, beyond the kinds the listing commands share.
+const importKinds = ["not_content", "unsupported_content", "too_large", "no_space", "playing"];
 
 const home = { id: "w-1", name: "Home base", lastPlayed: 1_766_300_000, hasIcon: true };
 const fresh = { id: "w-2", name: "Fresh", lastPlayed: null, hasIcon: false };
@@ -220,5 +236,79 @@ describe("contentIcon", () => {
   it("rejects with unknown for a kind outside the content contract, without passing its text on", async () => {
     invoke.mockRejectedValue("failed to read /Users/someone/world_icon.jpeg");
     await expect(contentIcon("p-1", "world", "w-1")).rejects.toBe("unknown");
+  });
+});
+
+const added = [
+  { kind: "behavior_pack", id: "backpacks", name: "Backpacks" },
+  { kind: "resource_pack", id: "faithful", name: "Faithful" },
+  { kind: "world", id: "w-1", name: "Home base" },
+];
+
+describe("contentImport against the backend's source", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("calls the registered command with its argument name", async () => {
+    expect(libRs).toMatch(/^\s*content::content_import,$/m);
+    expect(command("content_import")).toEqual(["profileId"]);
+    expect(contentRs).toMatch(/fn content_import\([^)]*\) -> Result<Option<Import>, ErrorKind>/);
+
+    invoke.mockResolvedValue(null);
+    await contentImport("p-1");
+    expect(invoke).toHaveBeenCalledWith("content_import", { profileId: "p-1" });
+  });
+
+  it("reads the fields the backend puts on the wire, and knows its item and error kinds", () => {
+    expect(plainStructFields("Import")).toEqual(["added", "failures"]);
+    expect(plainStructFields("Added")).toEqual(Object.keys(added[0]!));
+    expect(itemKinds().sort()).toEqual(added.map(({ kind }) => kind).sort());
+    expect(errorKinds()).toEqual(expect.arrayContaining([...contentKinds, ...importKinds]));
+  });
+});
+
+describe("contentImport", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("calls content_import with the profile, and returns null for a cancel", async () => {
+    invoke.mockResolvedValue(null);
+
+    await expect(contentImport("p-1")).resolves.toBeNull();
+
+    expect(invoke.mock.calls).toEqual([["content_import", { profileId: "p-1" }]]);
+  });
+
+  it("builds the result afresh with only the contract's fields, hiding failures it doesn't know", async () => {
+    const wire = {
+      added: added.map((item) => ({ ...item, path: "/Users/someone/x.mcpack" })),
+      failures: ["not_content", "internal", "failed to read /Users/someone/x.mcworld", "too_large"],
+      files: ["/Users/someone/x.mcpack"],
+    };
+    invoke.mockResolvedValue(wire);
+
+    await expect(contentImport("p-1")).resolves.toStrictEqual({
+      added,
+      failures: ["not_content", "unknown", "unknown", "too_large"],
+    });
+  });
+
+  it.each([
+    ["nothing", undefined],
+    ["no added list", { failures: [] }],
+    ["no failures list", { added: [] }],
+    ["an item of another kind", { added: [{ ...added[0], kind: "skin_pack" }], failures: [] }],
+    ["an item without an id", { added: [{ ...added[0], id: undefined }], failures: [] }],
+    ["an item whose name is a number", { added: [{ ...added[0], name: 7 }], failures: [] }],
+  ])("rejects with unknown for %s", async (_, answer) => {
+    invoke.mockResolvedValue(answer);
+    await expect(contentImport("p-1")).rejects.toBe("unknown");
+  });
+
+  it.each([...contentKinds, ...importKinds])("rejects with the backend's %s kind", async (kind) => {
+    invoke.mockRejectedValue(kind);
+    await expect(contentImport("p-1")).rejects.toBe(kind);
   });
 });

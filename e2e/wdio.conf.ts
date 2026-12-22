@@ -20,8 +20,9 @@ import { keychainState, UNREADABLE } from "./keychain";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // The specs share one data folder and one mock, so each starts from what the ones before it left. google-download
-// installs the newest version that play and library use, and library signs out, so it runs last.
-const specOrder = ["app-version", "google-download", "play", "library"].map((name) => `${name}.e2e.ts`);
+// installs the newest version that play, content and library use. content removes what it imports, and library signs
+// out, so it runs last.
+const specOrder = ["app-version", "google-download", "play", "content", "library"].map((name) => `${name}.e2e.ts`);
 // Recursive, so a spec in a subfolder shows up as unordered instead of never running.
 const specFiles = readdirSync(path.join(root, "e2e/specs"), { recursive: true, encoding: "utf8" }).filter((file) =>
   file.endsWith(".e2e.ts"),
@@ -84,6 +85,10 @@ if (!process.env.BMAC_E2E_MOCK_URL) {
   process.env.BMAC_E2E_FAKE_GAME = fakeGame;
   process.env.BMAC_E2E_CRASHING_GAME = path.join(clients, "crashing_game");
   process.env.BMAC_E2E_GAME_CLIENT = path.join(clients, "game");
+  // Stands in for the file panel: each Import picks what this file lists, and an empty file is a cancel.
+  const pick = realpathSync(mkdtempSync(path.join(os.tmpdir(), "bmac-e2e-pick-")));
+  writeFileSync(path.join(pick, "files.txt"), "");
+  process.env.BMAC_E2E_PICK_FILES = path.join(pick, "files.txt");
   const child = spawn(mockBinary, [], { stdio: ["pipe", "pipe", "pipe"] });
   mock = child;
   mkdirSync(logs, { recursive: true });
@@ -118,10 +123,11 @@ if (!process.env.BMAC_E2E_MOCK_URL) {
 const mockUrl = process.env.BMAC_E2E_MOCK_URL;
 const dataDir = process.env.BMAC_E2E_DATA_DIR;
 const gameClient = process.env.BMAC_E2E_GAME_CLIENT;
+const pickFiles = process.env.BMAC_E2E_PICK_FILES;
 const launchSources = process.env.BMAC_E2E_LAUNCH_SOURCES;
 const launchHashes = process.env.BMAC_E2E_LAUNCH_HASHES;
-if (!mockUrl || !dataDir || !gameClient || !launchSources || !launchHashes) {
-  throw new Error("the mock's URL, the data folder, the game client or the launch files' sources is unknown");
+if (!mockUrl || !dataDir || !gameClient || !pickFiles || !launchSources || !launchHashes) {
+  throw new Error("the mock's URL, the data folder, the game client, the pick list or the launch sources is unknown");
 }
 
 export const config: WebdriverIO.Config = {
@@ -149,6 +155,8 @@ export const config: WebdriverIO.Config = {
           BMAC_GOOGLE_SIGNIN_URL: `${mockUrl}/signin`,
           // Play starts the stand-in client in place of the engine (debug builds only).
           BMAC_GAME_CLIENT: gameClient,
+          // Import reads the picked paths from this file and opens no panel (debug builds only).
+          BMAC_PICK_FILES: pickFiles,
           // The stand-in's check also refuses missing or wrong launch files, as a real launch does (debug builds
           // only). So the play spec needs the launch files the download spec fetches.
           BMAC_STAND_IN_CHECKS_FILES: "1",
@@ -172,6 +180,7 @@ export const config: WebdriverIO.Config = {
     if (mock) {
       rmSync(dataDir, { recursive: true, force: true });
       rmSync(path.dirname(gameClient), { recursive: true, force: true });
+      rmSync(path.dirname(pickFiles), { recursive: true, force: true });
       rmSync(path.dirname(launchSources), { recursive: true, force: true });
     }
   },

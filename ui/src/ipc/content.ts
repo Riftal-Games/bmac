@@ -20,13 +20,26 @@ export type ContentItemKind = "world" | PackKind;
 export type Pack = { kind: PackKind; id: string; name: string; version: string | null; hasIcon: boolean };
 
 /**
- * Why a content command failed: `unknown_profile` for an id no profile has, `unknown_item` for a world or pack that
- * is not there, `disk` for a folder bmac cannot read, `unusable` for a profiles file bmac cannot read, `forbidden`,
- * or `unknown` for anything outside that contract. The backend's own text is never passed on.
+ * Why a content command, or one file of an import, failed: `unknown_profile` for an id no profile has,
+ * `unknown_item` for a world or pack that is not there, `disk` for a folder bmac cannot read, `unusable` for a file
+ * bmac cannot use, `not_content` for a file that holds no world or pack, `unsupported_content` for a pack of a kind
+ * bmac does not import, `too_large`, `no_space`, `playing` while a game runs, `forbidden`, or `unknown` for anything
+ * outside that contract. The backend's own text is never passed on.
  */
 export type ContentErrorKind = (typeof contentKinds)[number] | "unknown";
 
-const contentKinds = ["unknown_profile", "unknown_item", "disk", "unusable", "forbidden"] as const;
+const contentKinds = [
+  "unknown_profile",
+  "unknown_item",
+  "disk",
+  "unusable",
+  "forbidden",
+  "not_content",
+  "unsupported_content",
+  "too_large",
+  "no_space",
+  "playing",
+] as const;
 
 function toKind(error: unknown): ContentErrorKind {
   return contentKinds.find((kind) => kind === error) ?? "unknown";
@@ -85,4 +98,33 @@ export async function contentIcon(profileId: string, kind: ContentItemKind, id: 
   if (wire === null) return null;
   if (typeof wire !== "string" || !imageUrl.test(wire)) throw "unknown" satisfies ContentErrorKind;
   return wire;
+}
+
+/** One world or pack an import added. It holds no path. */
+export type Added = { kind: ContentItemKind; id: string; name: string };
+
+/** What an import added, and why each file that failed did, both in the order the files were picked. */
+export type ImportResult = { added: Added[]; failures: ContentErrorKind[] };
+
+const itemKinds = ["world", ...packKinds] as const;
+
+function toAdded(wire: unknown): Added {
+  const { kind, id, name } = (wire ?? {}) as Record<string, unknown>;
+  const known = itemKinds.find((each) => each === kind);
+  if (known === undefined || typeof id !== "string" || typeof name !== "string") {
+    throw "unknown" satisfies ContentErrorKind;
+  }
+  return { kind: known, id, name };
+}
+
+/**
+ * Has the backend open the file panel and import what the player picks into profile `profileId`. `null` when they
+ * cancel. Rejects with a {@link ContentErrorKind}.
+ */
+export async function contentImport(profileId: string): Promise<ImportResult | null> {
+  const wire = await call("content_import", { profileId });
+  if (wire === null) return null;
+  const { added, failures } = (wire ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(added) || !Array.isArray(failures)) throw "unknown" satisfies ContentErrorKind;
+  return { added: added.map(toAdded), failures: failures.map(toKind) };
 }

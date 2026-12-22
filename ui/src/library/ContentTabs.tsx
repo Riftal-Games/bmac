@@ -1,13 +1,16 @@
 import { motion } from "motion/react";
 import { Tabs } from "radix-ui";
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, type ReactNode } from "react";
+import { Spinner } from "../google/Spinner";
 import { contentPacks, contentWorlds, type Pack, type PackKind } from "../ipc/content";
 import { Empty, LoadFailed } from "./contentParts";
-import { AddOnIcon, ResourcePackIcon, WorldIcon } from "./icons";
+import { AddOnIcon, ImportIcon, ResourcePackIcon, WorldIcon } from "./icons";
+import { IMPORT, importFailure } from "./importText";
 import { ease, focusRing } from "./motion";
 import { PackList, PacksOutline } from "./PackList";
 import { useContentIcons } from "./useContentIcons";
 import { useContentList } from "./useContentList";
+import type { ImportControl } from "./useImport";
 import type { Loaded } from "./useLoad";
 import { WorldsOutline, WorldsTable } from "./WorldsTable";
 import { WORLDS_FAILED } from "./worldText";
@@ -19,6 +22,43 @@ const tabs: { value: ContentTab; label: string }[] = [
   { value: "add-ons", label: "Add-ons" },
   { value: "resource-packs", label: "Resource packs" },
 ];
+
+/** The one button that imports into any tab. It stays focusable while it is off. */
+function ImportButton({
+  busy,
+  playing,
+  describedBy,
+  onPress,
+}: {
+  busy: boolean;
+  playing: boolean;
+  describedBy: string | undefined;
+  onPress: () => void;
+}) {
+  const off = busy || playing;
+  return (
+    <motion.button
+      type="button"
+      aria-disabled={off || undefined}
+      aria-busy={busy || undefined}
+      aria-describedby={describedBy}
+      onClick={onPress}
+      whileTap={off ? undefined : { scale: 0.97 }}
+      className={`flex h-(--control-height) shrink-0 items-center gap-2 rounded-md border border-border px-4 text-sm font-medium text-text transition-colors duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface aria-disabled:text-text-muted aria-disabled:hover:border-border aria-disabled:hover:bg-transparent ${
+        busy ? "cursor-progress" : "aria-disabled:cursor-not-allowed"
+      } ${focusRing}`}
+    >
+      {busy ? (
+        <span aria-hidden className="flex size-4 items-center justify-center">
+          <Spinner />
+        </span>
+      ) : (
+        <ImportIcon />
+      )}
+      {IMPORT}
+    </motion.button>
+  );
+}
 
 /** The packs of one kind, in the order given, or null while there is no list. The array changes only with `packs`. */
 function usePacksOfKind(packs: Pack[] | null, kind: PackKind): Pack[] | null {
@@ -79,20 +119,29 @@ function ContentPanel<T>({
 }
 
 /**
- * The profile's content under its header, one tab each for worlds, add-ons and resource packs. The tab chosen stays
- * when another profile is selected. The tabs list `profileId`'s worlds, behaviour packs and resource packs, loaded
- * again when its game ends (`playing` turns false).
+ * The profile's content under its header, one tab each for worlds, add-ons and resource packs, with Import at the
+ * end of the row. The tabs list `profileId`'s worlds, behaviour packs and resource packs, loaded again when its game
+ * ends (`playing` turns false) and after an import.
  */
-export function ContentTabs({ profileId, playing }: { profileId: string; playing: boolean }) {
-  const [tab, setTab] = useState<ContentTab>("worlds");
+export function ContentTabs({
+  profileId,
+  playing,
+  imports,
+}: {
+  profileId: string;
+  playing: boolean;
+  imports: ImportControl;
+}) {
+  const { tab, setTab, busy, failure, revision } = imports;
   const indicator = useId();
+  const failureId = useId();
 
-  const worlds = useContentList(contentWorlds, profileId, playing);
+  const worlds = useContentList(contentWorlds, profileId, playing, revision);
   const worldList = worlds.state.status === "ready" ? worlds.state.value : null;
   const worldIcons = useContentIcons(profileId, "world", worldList);
 
   // One list holds both kinds of pack, so the two pack tabs share its load.
-  const packs = useContentList(contentPacks, profileId, playing);
+  const packs = useContentList(contentPacks, profileId, playing, revision);
   const packList = packs.state.status === "ready" ? packs.state.value : null;
   const addOns = usePacksOfKind(packList, "behavior_pack");
   const addOnIcons = useContentIcons(profileId, "behavior_pack", addOns);
@@ -105,37 +154,66 @@ export function ContentTabs({ profileId, playing }: { profileId: string; playing
       onValueChange={(value) => setTab(value as ContentTab)}
       className="flex flex-1 flex-col gap-4"
     >
-      <Tabs.List aria-label="Profile content" className="flex items-center gap-1 border-b border-border pb-3">
-        {tabs.map(({ value, label }) => {
-          const selected = tab === value;
-          return (
-            <Tabs.Trigger key={value} value={value} asChild>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                className={`relative flex h-(--control-height) items-center rounded-sm px-3.5 text-sm transition-colors duration-(--duration-fast) ease-(--ease-out) ${
-                  selected
-                    ? "font-semibold text-text"
-                    : "font-medium text-text-muted hover:bg-surface/50 hover:text-text"
-                } ${focusRing}`}
-              >
-                {selected && (
-                  <motion.span
-                    aria-hidden
-                    layoutId={indicator}
-                    // Only a change of tab slides the pill. Without this it also trails the tab row whenever the
-                    // header above grows or shrinks, as when the download card takes the main action's place.
-                    layoutDependency={tab}
-                    transition={{ duration: 0.26, ease }}
-                    className="absolute inset-0 rounded-sm bg-surface"
-                  />
-                )}
-                <span className="relative">{label}</span>
-              </motion.button>
-            </Tabs.Trigger>
-          );
-        })}
-      </Tabs.List>
+      <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
+        <Tabs.List aria-label="Profile content" className="flex items-center gap-1">
+          {tabs.map(({ value, label }) => {
+            const selected = tab === value;
+            return (
+              <Tabs.Trigger key={value} value={value} asChild>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  className={`relative flex h-(--control-height) items-center rounded-sm px-3.5 text-sm transition-colors duration-(--duration-fast) ease-(--ease-out) ${
+                    selected
+                      ? "font-semibold text-text"
+                      : "font-medium text-text-muted hover:bg-surface/50 hover:text-text"
+                  } ${focusRing}`}
+                >
+                  {selected && (
+                    <motion.span
+                      aria-hidden
+                      layoutId={indicator}
+                      // Only a change of tab slides the pill. Without this it also trails the tab row whenever the
+                      // header above grows or shrinks, as when the download card takes the main action's place.
+                      layoutDependency={tab}
+                      transition={{ duration: 0.26, ease }}
+                      className="absolute inset-0 rounded-sm bg-surface"
+                    />
+                  )}
+                  <span className="relative">{label}</span>
+                </motion.button>
+              </Tabs.Trigger>
+            );
+          })}
+        </Tabs.List>
+        <ImportButton
+          busy={busy}
+          playing={playing}
+          describedBy={failure ? failureId : undefined}
+          onPress={imports.start}
+        />
+      </div>
+      {failure && (
+        <motion.p
+          key={failure.shown}
+          id={failureId}
+          role="alert"
+          initial={{ opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease }}
+          className={`flex items-center justify-end gap-2 text-sm ${
+            failure.kind === "playing" ? "text-warning" : "text-danger"
+          }`}
+        >
+          <span
+            aria-hidden
+            className={`size-1.5 shrink-0 rounded-full ${
+              failure.kind === "playing" ? "bg-warning" : "bg-danger shadow-[var(--glow-danger)]"
+            }`}
+          />
+          {importFailure(failure.kind)}
+        </motion.p>
+      )}
       <ContentPanel
         value="worlds"
         status={worlds.state.status}
