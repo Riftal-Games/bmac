@@ -48,3 +48,4 @@ deletes one, against the same app run the other specs use.
   easy way to drive the "Couldn't load worlds" state.
 - 2026-12-22 Main: T-116's E2E step writes the import half of content.e2e.ts and the `BMAC_PICK_FILES` set-up in
   wdio.conf.ts, by this task's Acceptance. This task then adds the delete steps and checks the rest.
+From T-117: delete an item whose id also exists in a second profile, and check on disk that the second profile's copy stays. The driver's Enter and Tab don't activate the dialog's buttons, so click them.
