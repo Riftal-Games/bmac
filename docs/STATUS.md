@@ -1,9 +1,9 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-127 (the header in the smallest window)
+Last merged: T-121 (stack arguments in the other GL calls)
 In progress: T-120 is merged and waits on Nasir's drop of a real file from Finder.
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), all merged. T-121 (other GL stack arguments, core) is in progress.
-Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), all merged.
+Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0f6d546); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
 - bmac-core: decided 2026-12-17, the agent runs the fork (upstream mcpelauncher-manifest `ng` plus small patches).
@@ -36,7 +36,7 @@ Waiting on Nasir (S-1):
 | T-075 | Stop the claim-release tests flaking | backend | done |
 | T-076 | Check the game again once a chosen version is saved | ui | done |
 | T-100 | Save real world previews instead of solid magenta | core | done |
-| T-121 | Pass stack arguments correctly in the other GL calls the game imports | core | in_progress |
+| T-121 | Pass stack arguments correctly in the other GL calls the game imports | core | done |
 | T-122 | Keep Ctrl+C from killing the check on the running game | backend | done |
 | T-123 | Keep the E2E app window drawing when it is covered or the Mac is busy | infra | done |
 | T-124 | Stop launch tests from removing the scratch folder another test is creating in | backend | done |

@@ -3,7 +3,7 @@ id: T-121
 title: Pass stack arguments correctly in the other GL calls the game imports
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [T-100]
 e2e: false
 paths:
@@ -35,3 +35,4 @@ Every GL call the game imports whose arguments spill onto the stack reaches ANGL
 ## Log
 Builder (Opus 5.6; client 3d102f0, core 0f6d546, launcher 1a9cdf6): one template makes the wrappers for the blit, 3D texture update and image copy names, T-100's included. Of the functions 1.26.71.1 reaches, 13 have more than 8 integer or pointer arguments and 6 of those read differently (docs/upstream/gl-stack-arguments.md). Pixel probe with garbage in the slots' upper halves: 18 of 32 failed before, 0 after. Smoke launch on 1.26.71.1 PASS, without a screenshot. Gate fast PASS.
 Review (Fable 5.2): PASS, with its own library survey and probes: 30 of 56 pixel cases failed before, 0 after, also with the object the pinned build shipped; all six deliberate breaks were noticed. Notes: no committed test guards the wrappers; the client's own code must not call the wrapped functions through glad, and does not. Not known: which textures the game updates through these calls. Client `bmac` and core `ng` fast-forwarded.
+a86e07c Merged. Full gate PASS; its smoke launch was skipped (`BMAC_SMOKE_PROFILE` not set), so the main session ran `scripts/smoke-launch.sh` on main afterwards with a test data folder: PASS on 1.26.71.1.
