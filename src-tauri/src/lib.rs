@@ -90,6 +90,8 @@ pub fn run() {
     builder
         .manage(ipc::Tokens::from_env())
         .manage(download::Downloads::default())
+        .manage(content::dropped::Dropped::default())
+        .on_window_event(content::dropped::on_window_event)
         .invoke_handler(tauri::generate_handler![
             app_version,
             versions_remote,
@@ -113,6 +115,7 @@ pub fn run() {
             content::content_packs,
             content::content_icon,
             content::content_import,
+            content::content_import_dropped,
             content::content_delete,
         ])
         .run(tauri::generate_context!())

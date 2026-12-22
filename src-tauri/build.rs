@@ -23,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "content_packs",
     "content_icon",
     "content_import",
+    "content_import_dropped",
     "content_delete",
 ];
 

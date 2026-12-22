@@ -3,7 +3,7 @@ use std::fs::{self, File};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use launcher_core::content;
 use launcher_core::content::fixture::{FakeGame, pack_zip, world_zip, zip};
@@ -12,12 +12,14 @@ use launcher_core::paths;
 use launcher_core::profiles::{self, PROFILES_FILE};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use tauri::{DragDropEvent, PhysicalPosition, WindowEvent};
 
+use super::dropped::Dropped;
 use super::{
-    content_delete_from, content_icon_from, content_import_from, content_packs_from,
-    content_worlds_from,
+    content_delete_from, content_icon_from, content_import_dropped_from, content_import_from,
+    content_packs_from, content_worlds_from,
 };
-use crate::ipc::ErrorKind;
+use crate::ipc::{ErrorKind, MAIN_WINDOW};
 
 fn scratch(test: &str) -> PathBuf {
     let dir = std::env::temp_dir()
@@ -582,6 +584,122 @@ fn no_import_output_holds_a_path_or_a_picked_files_name() {
         let text = shown.to_string();
         assert!(
             !text.contains('/') && !text.contains("picked") && !text.contains(".mc"),
+            "a path or a file name reached the UI: {text}"
+        );
+    }
+}
+
+/// App state after `files` were dropped on the main window at `at`.
+fn dropped(files: &[PathBuf], at: Instant) -> Dropped {
+    let dropped = Dropped::default();
+    let event = WindowEvent::DragDrop(DragDropEvent::Drop {
+        paths: files.to_vec(),
+        position: PhysicalPosition::new(1.0, 2.0),
+    });
+    dropped.record(MAIN_WINDOW, &event, at);
+    dropped
+}
+
+fn import_dropped(data: &Path, profile: &str, dropped: &Dropped, now: Instant) -> Value {
+    value(run(content_import_dropped_from(
+        data.to_owned(),
+        id(profile),
+        dropped,
+        now,
+    )))
+}
+
+#[test]
+fn a_drop_is_imported_once() {
+    let test = "dropped-once";
+    let data = data_with_profiles(test);
+    let now = Instant::now();
+    let last = dropped(
+        &[
+            picked(test, "hill.mcworld", &world_zip("", "Hill")),
+            picked(
+                test,
+                "stone.mcpack",
+                &pack_zip("", "Stone", STONE, "resources"),
+            ),
+        ],
+        now,
+    );
+    let shown = import_dropped(&data, "p2", &last, now);
+    assert_eq!(shown["added"][0]["name"], "Hill", "{shown}");
+    assert_eq!(shown["added"][0]["kind"], "world");
+    assert_eq!(shown["added"][1]["name"], "Stone");
+    assert_eq!(shown["added"].as_array().map(Vec::len), Some(2));
+    assert_eq!(shown["failures"], json!([]));
+
+    assert_eq!(import_dropped(&data, "p2", &last, now), Value::Null);
+    let worlds = value(run(content_worlds_from(data.clone(), id("p2"))));
+    assert_eq!(worlds.as_array().map(Vec::len), Some(1), "{worlds}");
+}
+
+#[test]
+fn no_drop_or_one_more_than_thirty_seconds_old_is_null_and_imports_nothing() {
+    let test = "dropped-late";
+    let data = data_with_profiles(test);
+    let at = Instant::now();
+    assert_eq!(
+        import_dropped(&data, "p2", &Dropped::default(), at),
+        Value::Null
+    );
+    let file = picked(test, "hill.mcworld", &world_zip("", "Hill"));
+    let last = dropped(&[file], at);
+    let late = at + Duration::from_millis(30_001);
+    assert_eq!(import_dropped(&data, "p2", &last, late), Value::Null);
+    assert_eq!(import_dropped(&data, "p2", &last, at), Value::Null);
+    assert!(!worlds_dir(&data, "p2").exists());
+}
+
+#[test]
+fn a_dropped_file_or_folder_that_is_not_a_world_pack_or_add_on_is_not_content() {
+    let test = "dropped-other";
+    let data = data_with_profiles(test);
+    let world = world_zip("", "Hill");
+    let folder = picked(test, "inside.txt", b"text").with_file_name("a-folder");
+    let named_folder = folder.with_file_name("folder.mcworld");
+    for folder in [&folder, &named_folder] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    let files = [
+        picked(test, "hill.zip", &world),
+        picked(test, "hill", &world),
+        folder,
+        named_folder,
+        picked(test, "good.MCWORLD", &world),
+    ];
+    let now = Instant::now();
+    let shown = import_dropped(&data, "p2", &dropped(&files, now), now);
+    assert_eq!(
+        shown["failures"],
+        json!(["not_content", "not_content", "not_content", "not_content"])
+    );
+    assert_eq!(shown["added"].as_array().map(Vec::len), Some(1), "{shown}");
+}
+
+#[test]
+fn no_dropped_import_output_holds_a_path_or_a_dropped_files_name() {
+    let test = "dropped-no-path";
+    let data = data_with_profiles(test);
+    let files = [
+        picked(test, "dropped-one.mcworld", &world_zip("", "Hill")),
+        picked(test, "dropped-two.mcworld", b"not a zip"),
+        picked(test, "dropped-three.txt", b"text"),
+        picked(test, "dropped-four.mcworld", b"").with_file_name("dropped-none.mcworld"),
+        // The names inside are empty, so the item is named after its new folder and not after the file.
+        picked(test, "dropped-five.mcworld", &world_zip("", "")),
+    ];
+    let now = Instant::now();
+    for (profile, added, failed) in [("p2", 2, 3), ("p9", 0, 5)] {
+        let shown = import_dropped(&data, profile, &dropped(&files, now), now);
+        assert_eq!(shown["added"].as_array().map(Vec::len), Some(added));
+        assert_eq!(shown["failures"].as_array().map(Vec::len), Some(failed));
+        let text = shown.to_string();
+        assert!(
+            !text.contains('/') && !text.contains("dropped") && !text.contains(".mc"),
             "a path or a file name reached the UI: {text}"
         );
     }

@@ -2,14 +2,18 @@
 //! command reads the data folder and passes it to a `*_from` function, which the tests call with a temp folder.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use launcher_core::content::{self, ItemKind, PackKind};
 use launcher_core::paths;
 use serde::Serialize;
-use tauri::WebviewWindow;
+use tauri::{State, WebviewWindow};
 
 use crate::ipc::{self, ErrorKind};
 
+use self::dropped::Dropped;
+
+pub mod dropped;
 mod panel;
 #[cfg(test)]
 mod tests;
@@ -63,7 +67,7 @@ impl From<&content::Pack> for Pack {
 /// What one import did. Holds no path and no file name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Import {
-    /// Every world and pack added, in the order the files were picked.
+    /// Every world and pack added, in the order the files were picked or dropped.
     added: Vec<Added>,
     /// Why each file that could not be imported failed, in the same order.
     failures: Vec<ErrorKind>,
@@ -139,6 +143,18 @@ pub async fn content_import(
     }
 }
 
+/// Imports each file last dropped on the main window, as `bmac content import` does. `null` when there is no drop, an
+/// earlier call took it, or it is more than 30 seconds old. The page gives no path and gets none from this command.
+#[tauri::command]
+pub async fn content_import_dropped(
+    window: WebviewWindow,
+    dropped: State<'_, Dropped>,
+    profile_id: String,
+) -> Result<Option<Import>, ErrorKind> {
+    ipc::main_only(window.label())?;
+    content_import_dropped_from(data_dir()?, profile_id, &dropped, Instant::now()).await
+}
+
 /// Deletes one world or pack, as `bmac content delete` does. There is no undo, and bmac does not ask first: the page
 /// does. The three names go to launcher-core as they came. `kind` is a plain string for [`content_icon`]'s reason.
 #[tauri::command]
@@ -208,6 +224,21 @@ async fn content_import_from(
         Ok(import)
     })
     .await
+}
+
+/// Takes the time as a value so tests need not wait for a drop to grow old.
+async fn content_import_dropped_from(
+    data_dir: PathBuf,
+    profile_id: String,
+    dropped: &Dropped,
+    now: Instant,
+) -> Result<Option<Import>, ErrorKind> {
+    match dropped.take(now) {
+        Some(files) => content_import_from(data_dir, profile_id, files)
+            .await
+            .map(Some),
+        None => Ok(None),
+    }
 }
 
 async fn content_delete_from(
