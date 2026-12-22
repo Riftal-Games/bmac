@@ -3,7 +3,7 @@ id: T-111
 title: Import a .mcpack into the pack folder its manifest names
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: [T-110, T-104]
 e2e: false
 paths:
@@ -19,16 +19,16 @@ paths:
 manifest's modules.
 
 ## Acceptance
-- [ ] A `.mcpack` whose `manifest.json` is at the root, or inside one top folder, is routed by `modules[].type`: any of
+- [x] A `.mcpack` whose `manifest.json` is at the root, or inside one top folder, is routed by `modules[].type`: any of
       `data`, `script`, `javascript` or `client_data` to `behavior_packs/`, else `resources` to `resource_packs/`.
       `skin_pack`, `world_template`, or no known module is `Unsupported`. Tests.
-- [ ] The pack's folder is named after `header.uuid`, which must be a UUID in text form (else `NotContent`). A pack of
+- [x] The pack's folder is named after `header.uuid`, which must be a UUID in text form (else `NotContent`). A pack of
       that kind with the same uuid, in any folder, is replaced, and a kill or an error at any point leaves the old
       pack or the new one in place, never neither. No `.import-*` folder outlives the next import. Tests.
-- [ ] Same `Playing` rule, temp-folder and all-or-nothing behaviour as T-110. Tests.
-- [ ] CLI test: importing a fixture resource pack and a fixture behaviour pack prints `resource_pack` and
+- [x] Same `Playing` rule, temp-folder and all-or-nothing behaviour as T-110. Tests.
+- [x] CLI test: importing a fixture resource pack and a fixture behaviour pack prints `resource_pack` and
       `behavior_pack` lines, and `bmac content packs` lists both.
-- [ ] `scripts/gate.sh fast` passes.
+- [x] `scripts/gate.sh fast` passes.
 
 ## Out of scope
 - `.mcaddon` (T-112). Turning a pack on for any world: the player does that in the game. Development pack folders.
@@ -50,3 +50,4 @@ Builder (82dac37; Opus 5.6): packs are swapped in one atomic rename, or the new 
 Review (Fable 5.2): FAIL, round 1. The uuid is checked and compared after cleaning, so `"§a<uuid>"` imports and an installed pack with that text is replaced by the plain uuid; and one test is flaky and turned the gate red. The swap held in 300 kill rounds. Accepted: a power cut just after an import can leave the new pack incomplete with the old one gone.
 Round 1 (76a56f2): the uuid is checked and compared as written, ignoring ASCII case. The old flaky test was seeing the deletion of the swapped-out folder, not a gap; its replacement watches the exchange alone. A re-import keeps its numbered folder.
 Review (Fable 5.2): PASS on 76a56f2. Kill probes: 450 rounds, 279 killed mid-import, always one whole pack and the other pack untouched. The pack tests passed 40 of 40 under load, and making the exchange two renames failed the new test 5 of 5. Waits for T-123 to merge.
+48a9283 Merged. Full gate PASS.

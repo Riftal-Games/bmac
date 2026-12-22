@@ -3,12 +3,15 @@ id: T-112
 title: Import every pack and world inside a .mcaddon
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-111]
 e2e: false
 paths:
   - crates/launcher-core/src/content/**
   - crates/launcher-cli/tests/content.rs
+  - crates/launcher-cli/src/main.rs
+  - src-tauri/src/ipc.rs
+  - src-tauri/src/ipc/tests.rs
 ---
 
 ## Goal
@@ -36,3 +39,4 @@ none.
 
 ## Log
 From T-111: `pack::check` reads and validates a pack without changing anything, and `add` does the moves, so every item can be checked first. Imports take turns through a lock on the pack folder.
+main.rs is for help text only; ipc.rs and its tests only if a new `ContentError` variant needs a `disk` arm (T-114 replaces those).

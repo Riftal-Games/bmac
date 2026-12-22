@@ -3,13 +3,15 @@ id: T-113
 title: Delete a world or pack from a profile with bmac content delete
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-110]
 e2e: false
 paths:
   - crates/launcher-core/src/content/**
   - crates/launcher-cli/src/**
   - crates/launcher-cli/tests/content.rs
+  - src-tauri/src/ipc.rs
+  - src-tauri/src/ipc/tests.rs
 ---
 
 ## Goal
@@ -38,3 +40,4 @@ refuses while that profile's game runs.
 
 ## Log
 From T-105 review: `item_folder` checks the item folder with symlink_metadata and returns a PathBuf, so a folder swapped for a link after the check is followed by later path lookups (O_NOFOLLOW guards only the last part). Hold a folder handle (O_DIRECTORY|O_NOFOLLOW, then openat or rename relative to it) for delete.
+From T-111: imports hold a lock on the pack folder from finding the packs to the last rename, and `.import-*` folders are locked while in use so a clean-up skips them. Delete needs the same: it must not take a pack from under an import, and `.delete-*` clean-up must not touch one in use. Built beside T-112, which changes content/import/**; ipc.rs only if a new variant needs a `disk` arm.
