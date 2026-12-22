@@ -20,10 +20,14 @@
 //!
 //! `toc` keeps sending its terms after `acceptTos`, as Google's does. `POST /__mock/change-terms`, not logged
 //! either, makes it send other terms from then on.
+//!
+//! `POST /__mock/hold/<path>`, not logged either, keeps every `GET /<path>` unanswered until
+//! `POST /__mock/release/<path>`. A held request is logged when it arrives.
 
+use std::collections::HashSet;
 use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
 use base64::Engine as _;
@@ -73,6 +77,8 @@ struct State {
     foreign: Vec<String>,
     accept_tos: u32,
     terms_changed: bool,
+    /// Paths whose `GET`s wait.
+    held: HashSet<String>,
 }
 
 /// A file `/apk/<name>` serves, with its sha256 as Play's delivery gives it.
@@ -109,6 +115,8 @@ struct Mock {
     launch_sources: String,
     launch_hashes: String,
     state: Mutex<State>,
+    /// Notified when a path leaves [`State::held`].
+    released: Condvar,
 }
 
 struct Response {
@@ -346,6 +354,7 @@ impl Mock {
             launch_hashes,
             origin,
             state: Mutex::default(),
+            released: Condvar::new(),
         }
     }
 
@@ -434,6 +443,17 @@ impl Mock {
             self.state().terms_changed = true;
             return ok("");
         }
+        if local && method == "POST" {
+            if let Some(file) = path.strip_prefix("/__mock/hold") {
+                self.state().held.insert(file.to_owned());
+                return ok("");
+            }
+            if let Some(file) = path.strip_prefix("/__mock/release") {
+                self.state().held.remove(file);
+                self.released.notify_all();
+                return ok("");
+            }
+        }
         if local && method == "GET" && path == "/__mock/launch-sources" {
             return ok(self.launch_sources.clone());
         }
@@ -455,6 +475,10 @@ impl Mock {
         eprintln!("{logged}");
         state.requests.push(logged);
         if method == "GET" {
+            state = self
+                .released
+                .wait_while(state, |state| state.held.contains(path))
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some(apk) = apk.and_then(|name| self.apk(name)) {
                 return ranged(&apk.bytes, range);
             }
@@ -836,6 +860,57 @@ mod tests {
             ]
         );
         assert!(state.foreign.is_empty());
+    }
+
+    /// Sends a `GET path` from its own thread, so one the mock never answers fails a test instead of hanging it.
+    fn get_later(mock: &Arc<Mock>, path: &str) -> std::sync::mpsc::Receiver<String> {
+        let (send, answer) = std::sync::mpsc::channel();
+        let (mock, path) = (Arc::clone(mock), path.to_owned());
+        thread::spawn(move || send.send(body(&mock, &path)));
+        answer
+    }
+
+    #[test]
+    fn a_held_file_waits_for_its_release_and_holds_up_nothing_else() {
+        use std::time::{Duration, Instant};
+
+        const LONG: Duration = Duration::from_secs(10);
+        let mock = start().unwrap();
+        let post = |path: &str| {
+            let request = format!(
+                "POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Length: 0\r\n\r\n",
+                mock.hosts[0]
+            );
+            assert!(raw(&mock, &request).starts_with("HTTP/1.1 200"), "{path}");
+        };
+        let held = format!("/launch-files/{MOD_FILE}");
+        let list = "/versiondb/versions.arm64-v8a.json.min";
+
+        post(&format!("/__mock/hold{held}"));
+        let answer = get_later(&mock, &held);
+        let asked = Instant::now();
+        while mock.state().requests.is_empty() {
+            assert!(asked.elapsed() < LONG, "the held request never arrived");
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(get_later(&mock, list).recv_timeout(LONG).is_ok());
+        assert!(answer.recv_timeout(Duration::from_millis(200)).is_err());
+
+        post(&format!("/__mock/release{held}"));
+        let fixture = "fixture compatibility mod";
+        assert!(answer.recv_timeout(LONG).unwrap().starts_with(fixture));
+        let again = get_later(&mock, &held).recv_timeout(LONG).unwrap();
+        assert!(again.starts_with(fixture));
+        // `post` fails unless the mock answers 200, also for a path that isn't held.
+        post(&format!("/__mock/release{held}"));
+        assert_eq!(
+            mock.state().requests,
+            [
+                format!("GET {held}"),
+                format!("GET {list}"),
+                format!("GET {held}")
+            ]
+        );
     }
 
     #[test]

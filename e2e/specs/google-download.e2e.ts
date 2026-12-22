@@ -11,10 +11,13 @@ const dataDir = process.env.BMAC_E2E_DATA_DIR ?? "";
 // The `BMAC_LAUNCH_HASHES` file the app checks the launch files against: `<sha256>  <path under the data folder>`.
 const launchHashes = process.env.BMAC_E2E_LAUNCH_HASHES ?? "";
 
-// The card's one label for every launch file (ui/src/versions/downloadText.ts).
+// The card's labels for the mock's files (ui/src/versions/downloadText.ts): one for base.apk and the native split, and
+// one for every launch file.
+const GAME = "Game";
 const OTHER_FILES = "Other files";
-// Every label the card may show for the mock's files: base.apk and the native split are both the game.
-const CARD_LABELS = ["Game", "Asset pack", OTHER_FILES];
+// The mock's path of a file each label stays up for while the mock holds it.
+const GAME_FILE = "/apk/base.apk";
+const PLAYFAB_ARCHIVE = "/launch-files/playfab.zip";
 const PLAYFAB = "launch-files/mods/patches/libPlayFabMultiplayer.so";
 const SUBSTITUTE_SPLIT = "GET /apk/1.26.0.2-split.apk";
 
@@ -52,8 +55,9 @@ const thisRunsProcesses = () =>
 type DownloadRecord = { bars: number; card: boolean; actionBesideCard: boolean; labels: string[] };
 
 /**
- * Records every frame of the next download in `window.downloadRecord`, as it can end before a WebDriver poll sees it:
- * how many bars the pane ever held, whether the card stood in for the main action, and every file name it showed.
+ * Records every change of the pane during the next download in `window.downloadRecord`, as a WebDriver poll sees only
+ * some of them: how many bars the pane ever held, whether the card stood in for the main action, and every file name
+ * it showed.
  */
 async function recordDownload() {
   await browser.execute(() => {
@@ -76,6 +80,36 @@ async function recordDownload() {
 
 const downloadRecord = () =>
   browser.execute(() => (window as unknown as { downloadRecord: DownloadRecord }).downloadRecord);
+
+/**
+ * Makes the mock leave requests for `file` unanswered until `release`. The mock's files arrive in milliseconds, and the
+ * page draws only the newest of the progress events that reach it together, so a page that falls behind never shows a
+ * label whose files are all done. The app gives up on a held request after 30 s.
+ */
+async function hold(file: string) {
+  await mockPost(`hold${file}`);
+}
+
+async function release(file: string) {
+  await mockPost(`release${file}`);
+}
+
+async function mockPost(command: string) {
+  const response = await fetch(`${mockUrl}/__mock/${command}`, { method: "POST" });
+  if (!response.ok) throw new Error(`the mock answered ${command} with ${response.status}`);
+}
+
+/** Releases `file`, which keeps `label` up, once the download card has shown `label`. Fails if it never does. */
+async function releaseOnceShown(label: string, file: string) {
+  try {
+    await browser.waitUntil(async () => (await downloadRecord()).labels.includes(label), { timeout: 20_000 });
+  } catch {
+    const { labels } = await downloadRecord();
+    throw new Error(`the download card never showed "${label}"; it showed ${JSON.stringify(labels)}`);
+  } finally {
+    await release(file);
+  }
+}
 
 const account = () => $('button[aria-label="Account"]');
 const versionTrigger = () => $('main [role="combobox"]');
@@ -159,6 +193,12 @@ describe("Google sign-in, terms and download against the local mock", () => {
   before(() => {
     expect(mockUrl).toMatch(/^http:\/\/localhost:\d+$/);
     expect(dataDir).not.toBe("");
+  });
+
+  // The later specs share the mock, so nothing stays held when a test that releases a file didn't run.
+  after(async () => {
+    await release(GAME_FILE);
+    await release(PLAYFAB_ARCHIVE);
   });
 
   // An empty data folder gets one profile, "Default", with no version, on the first profile list.
@@ -308,15 +348,18 @@ describe("Google sign-in, terms and download against the local mock", () => {
     const { newest } = await mockState();
     await waitForAction("Download");
     await recordDownload();
-    await mainAction().click();
-    const card = $('main [data-testid="download-card"]');
-    await card.waitForExist({ timeout: 5_000 }).catch(() => {});
-    expect((await downloadRecord()).card).toBe(true);
-    // The mock's download can end within a frame or two, so the screenshot after this test catches the card only
-    // when it is quick.
-    if (await card.isExisting()) {
+    // Held into the next test, so the screenshot after this one shows the card.
+    await hold(PLAYFAB_ARCHIVE);
+    await hold(GAME_FILE);
+    try {
+      await mainAction().click();
+      const card = $('main [data-testid="download-card"]');
       await expect(card).toHaveText(expect.stringContaining(`Downloading ${newest}`));
+      await expect(card).toHaveText(expect.stringContaining(GAME));
       await expect(mainAction()).not.toBeExisting();
+    } finally {
+      // The app doesn't retry an APK that times out, so this hold ends with the test.
+      await release(GAME_FILE);
     }
   });
 
@@ -325,13 +368,13 @@ describe("Google sign-in, terms and download against the local mock", () => {
   it("finishes the download, launch files included, and turns it into Play", async function () {
     this.timeout(120_000);
     const { newest } = await mockState();
+    await releaseOnceShown(OTHER_FILES, PLAYFAB_ARCHIVE);
     await waitForAction("Play", 90_000);
     const record = await downloadRecord();
     console.log(`download card labels: ${JSON.stringify(record.labels)}`);
     expect(record.bars).toBe(1);
     expect(record.actionBesideCard).toBe(false);
-    expect(record.labels).toContain(OTHER_FILES);
-    for (const label of record.labels) expect(CARD_LABELS).toContain(label);
+    expect(record.labels).toEqual([GAME, OTHER_FILES]);
     await expect($('main [data-testid="download-card"]')).not.toBeExisting();
     const folder = path.join(dataDir, "versions", newest);
     expect(existsSync(path.join(folder, "lib/arm64-v8a/libminecraftpe.so"))).toBe(true);
@@ -350,7 +393,7 @@ describe("Google sign-in, terms and download against the local mock", () => {
     }
     const { requests } = await mockState();
     for (const request of [
-      "GET /launch-files/playfab.zip",
+      `GET ${PLAYFAB_ARCHIVE}`,
       "GET /launch-files/mvk-angle.zip",
       "GET /launch-files/libmcpelauncher-updates.so",
     ]) {
@@ -387,12 +430,14 @@ describe("Google sign-in, terms and download against the local mock", () => {
     await waitForAction("Download");
     const before = (await mockState()).requests.length;
     await recordDownload();
+    await hold(PLAYFAB_ARCHIVE);
     await mainAction().click();
+    await releaseOnceShown(OTHER_FILES, PLAYFAB_ARCHIVE);
     await waitForAction("Play", 90_000);
     const fetched = (await mockState()).requests.slice(before);
     console.log(`requests for the missing launch file:\n${fetched.join("\n")}`);
     expect(fetched.filter((line) => /^GET \/(apk|launch-files)\//.test(line))).toEqual([
-      "GET /launch-files/playfab.zip",
+      `GET ${PLAYFAB_ARCHIVE}`,
     ]);
     const record = await downloadRecord();
     console.log(`download card labels: ${JSON.stringify(record.labels)}`);
@@ -414,7 +459,7 @@ describe("Google sign-in, terms and download against the local mock", () => {
       "POST /checkin",
       "POST /fdfe/acceptTos",
       "GET /fdfe/delivery",
-      "GET /apk/base.apk",
+      `GET ${GAME_FILE}`,
       "GET /apk/split.apk",
     ]) {
       expect(state.requests).toContain(request);
