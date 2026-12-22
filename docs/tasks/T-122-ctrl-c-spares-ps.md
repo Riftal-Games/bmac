@@ -35,3 +35,4 @@ checking on the game's process.
 ## Log
 Goal narrowed to a started game: before that, `bmac launch` does not catch SIGINT on purpose, and Ctrl+C just ends it.
 Builder (1682b03; Opus 5.6) gave `ps` its own process group; review (Fable 5.2) PASS. The full gate then failed with the original error with the fix in. Round 1 back to the builder: the test covers a `ps` that is already running, and a Ctrl+C while it starts is the first suspect.
+Round 1 (d07b35e, e196656): a new process sits in bmac's group for a moment before it joins its own, so a SIGINT then still ends it (154 of 2000 aimed runs). `ps` is asked again, five tries in all. The game has the same window, and bmac called that a crash and exited 1: a game ended by SIGINT after a stop was asked for now reads as stopped. The main session keeps that second fix here: the Goal needs it, and how bmac stops the game is unchanged. Real CLI, signal aimed at the window: 11 failures in 900 before, 0 in 2460 after.
