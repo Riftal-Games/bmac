@@ -3,7 +3,7 @@ id: T-117
 title: Delete a world or pack from its row's menu after a confirmation
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-116, T-115]
 e2e: true
 paths:
