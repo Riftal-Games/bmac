@@ -32,3 +32,4 @@ The google-download spec checks both of the download card's labels every time, h
 - The spec says itself that the mock's download can end within a frame or two.
 
 ## Log
+Builder (724e491; Opus 5.6): with the mock, the launch-files phase lasts 40 to 160 ms. When the page falls behind for that long, the progress events and `finished` arrive together and React draws only the last state. Every event arrived in order, so the main session agrees the app is not at fault. The mock can now hold a file until the test has seen the label, and the spec needs exactly "Game" then "Other files". Stalling the page on purpose failed the old spec (1 of 5 and 0 of 5 passed); the new one passed 10 of 10, also with the stall. The failure never came by itself in 31 traced runs, so what delayed the page in the real sightings is not known.
