@@ -19,9 +19,15 @@
 //!
 //! Entries whose name starts with `.`, holds a control character or is not UTF-8 are skipped, as are files.
 //! Nothing here follows a symbolic link: a linked folder on the way to the worlds or packs is an error, and a
-//! linked world or pack folder, or a linked file in one, counts as absent. Nothing here writes, so a profile that
-//! has never run lists nothing rather than gaining folders.
+//! linked world or pack folder, or a linked file in one, counts as absent. Listing and icons write nothing, so a
+//! profile that has never run lists nothing rather than gaining folders.
+//!
+//! [`archive`] unpacks a world or pack file into a temp folder beside `games/`.
 
+pub mod archive;
+#[cfg(any(test, feature = "fixtures"))]
+#[doc(hidden)]
+pub mod fixture;
 pub mod manifest;
 #[cfg(test)]
 mod tests;
@@ -457,16 +463,22 @@ fn content_folder(
         ));
     let mut last = None;
     for (folder, label) in steps {
-        match fs::symlink_metadata(&folder) {
-            Ok(meta) if meta.is_symlink() => {
-                return Err(ContentError::LinkedFolder { folder: label });
-            }
-            Ok(_) => last = Some(folder),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(ContentError::Read(error)),
+        if !exists_unlinked(&folder, label)? {
+            return Ok(None);
         }
+        last = Some(folder);
     }
     Ok(last)
+}
+
+/// Whether `folder` exists. A symbolic link in its place is [`ContentError::LinkedFolder`] with `label`.
+fn exists_unlinked(folder: &Path, label: &'static str) -> Result<bool, ContentError> {
+    match fs::symlink_metadata(folder) {
+        Ok(meta) if meta.is_symlink() => Err(ContentError::LinkedFolder { folder: label }),
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(ContentError::Read(error)),
+    }
 }
 
 fn world(folder: &Path, id: String) -> World {

@@ -12,7 +12,7 @@
 //! checked and then used, so a process of the same user could swap in a link between the two; such a process
 //! can write the user's files anyway. Files are not flushed to disk before the rename, as upstream does not.
 
-mod name;
+pub(crate) mod name;
 
 use std::collections::HashSet;
 use std::fmt;
@@ -42,10 +42,10 @@ pub const GAME_LIBRARY: &str = "lib/arm64-v8a/libminecraftpe.so";
 /// Temp folders sit next to the version folders. The leading dot keeps them out of a listing of versions.
 const TEMP_PREFIX: &str = ".extract-";
 
-const S_IFMT: u32 = 0o170_000;
-const S_IFREG: u32 = 0o100_000;
-const S_IFDIR: u32 = 0o040_000;
-const S_IFLNK: u32 = 0o120_000;
+pub(crate) const S_IFMT: u32 = 0o170_000;
+pub(crate) const S_IFREG: u32 = 0o100_000;
+pub(crate) const S_IFDIR: u32 = 0o040_000;
+pub(crate) const S_IFLNK: u32 = 0o120_000;
 
 /// Bounds on what one extraction may write.
 #[derive(Debug, Clone, PartialEq, Eq)]

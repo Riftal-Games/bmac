@@ -7,7 +7,7 @@ use super::*;
 use crate::paths;
 use crate::profiles::{self, PROFILES_FILE};
 
-const PROFILE: &str = "p2";
+pub(super) const PROFILE: &str = "p2";
 
 fn scratch(test: &str) -> PathBuf {
     let dir = std::env::temp_dir()
@@ -21,7 +21,7 @@ fn scratch(test: &str) -> PathBuf {
 }
 
 /// A data folder whose profiles file holds `p1` and `p2`, and no game data folder yet.
-fn data_with_profiles(test: &str) -> PathBuf {
+pub(super) fn data_with_profiles(test: &str) -> PathBuf {
     let data = scratch(test);
     profiles::create(&data, "Survival", None).unwrap();
     data
