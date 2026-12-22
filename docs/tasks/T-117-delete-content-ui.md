@@ -34,3 +34,4 @@ Each world and pack row has a "More actions for <name>" menu whose Delete remove
 
 ## Log
 From T-115: a failed delete can also be `folder_unwritable` or `no_space`; both are "Couldn't delete". The E2E must delete a real item and check that one with the same id in another profile stays, since nothing else tests the command's argument order.
+Builder (e2509d3; Sonnet 5.6): an open confirmation keeps the profile, kind, id and name of its row. It closes when that item is gone or its id has another name, and when another profile is shown; it stays for its own item when an import ends, the tab changes or the game starts. The profile delete's menu and confirmation moved into shared files. Gate fast PASS (674 UI tests). E2E: 4 of 5 specs passed, google-download failed on T-126's label. Not seen in the real app yet: the menu, the confirmation and a real delete.
