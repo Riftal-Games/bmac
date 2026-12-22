@@ -12,7 +12,8 @@ paths:
 ---
 
 ## Goal
-Ctrl+C in the terminal stops the game and `bmac` exits 0, whatever `bmac` was doing when it was pressed.
+Once `bmac launch` has started the game, Ctrl+C in the terminal stops it and `bmac` exits 0, even while `bmac` is
+checking on the game's process.
 
 ## Acceptance
 - [ ] A test that fails before the fix: a SIGINT sent to bmac's process group while its `ps` is running does not make
@@ -32,3 +33,4 @@ Ctrl+C in the terminal stops the game and `bmac` exits 0, whatever `bmac` was do
   std's `CommandExt::process_group(0)` needs no `unsafe`.
 
 ## Log
+Goal narrowed to a started game: before that, `bmac launch` does not catch SIGINT on purpose, and Ctrl+C just ends it.
