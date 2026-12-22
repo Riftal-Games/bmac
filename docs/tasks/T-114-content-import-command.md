@@ -3,7 +3,7 @@ id: T-114
 title: Import files the player picks in a native panel through a Tauri command
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-106, T-112]
 e2e: false
 paths:
@@ -56,3 +56,4 @@ chosen ones into the profile, so no file path ever passes through the webview.
 ## Log
 T-110 maps its new `ContentError` variants to `disk` in src-tauri/src/ipc.rs as a stopgap; this task's kinds replace those arms and their lines in ipc/tests.rs.
 From T-110: `too_large` covers `TooLarge`, `FileTooLarge`, `TooManyEntries` and `TooManyFolders` inside `ContentError::Archive`; `GameCheck` means bmac could not tell whether the game runs, and refuses.
+Started before T-112 merged: T-112 keeps `content::import`'s signature and adds `ContentError::RepeatedPack` (an add-on with two packs of one kind and uuid), which maps to `not_content`. That arm goes in when this branch is rebased onto it.
