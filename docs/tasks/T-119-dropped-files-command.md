@@ -38,3 +38,4 @@ them, so the page never sends a path back.
   event means the page cannot make bmac read a file the player did not drop.
 
 ## Log
+Builder (f872f44; Opus 5.6): paths come only from the main window's `WindowEvent::DragDrop`, and a drop is taken once under a lock within 30 s. A drop without files clears the earlier one. In the running app, fake `tauri://drag-drop` events emitted by the page stored nothing. Open: whether a link the page itself makes draggable can arrive as a file drop. Not tried: a real drag from Finder.

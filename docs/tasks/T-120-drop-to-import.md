@@ -35,3 +35,4 @@ does.
 - Mockups have no drop state; keep it to an outline in the accent colour and one line.
 
 ## Log
+From T-119: listen with `getCurrentWebviewWindow().onDragDropEvent`. A plain `listen("tauri://drag-drop")` also hears drops on the sign-in window. Tauri puts full paths in the enter and drop events; the UI must not keep or show them.
