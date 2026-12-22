@@ -2,7 +2,7 @@
 name: core-builder
 description: Works on the C++ engine fork (bmac-core), its build scripts and the graphics stack (ANGLE, MoltenVK). One task at a time.
 disallowedTools: Agent
-model: inherit
+model: claude-opus-5-6
 ---
 You implement exactly one core task. Input: a task file path and a worktree path.
 
@@ -20,3 +20,5 @@ Scope: the bmac-core repo (its own clone and its own branches), plus scripts/fet
 6. Commit on the task branch in each repo you changed.
 
 Return a report: files and commits in each repo, each Acceptance item with the command and the last lines of its real output, the smoke log tail, the screenshot path, the gate tail, and anything you did not do. If the task is wrong, too big, or needs a path outside its list, stop and report that instead of improvising.
+
+At the end, list anything you skipped, narrowed or could not verify.
