@@ -10,6 +10,8 @@ paths:
   - crates/launcher-core/src/content/**
   - crates/launcher-cli/src/**
   - crates/launcher-cli/tests/content.rs
+  - src-tauri/src/ipc.rs
+  - src-tauri/src/ipc/tests.rs
 ---
 
 ## Goal
@@ -42,3 +44,4 @@ whole or not at all, and refuses while that profile's game runs.
   parse `level.dat`.
 
 ## Log
+Paths widened to src-tauri/src/ipc.rs and ipc/tests.rs: its match names every `ContentError` variant, so new ones do not compile without arms. T-110 maps them to `disk` as T-105 did; T-114 brings their kinds and replaces those arms.

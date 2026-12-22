@@ -54,3 +54,4 @@ chosen ones into the profile, so no file path ever passes through the webview.
   would let the page make bmac read any file.
 
 ## Log
+T-110 maps its new `ContentError` variants to `disk` in src-tauri/src/ipc.rs as a stopgap; this task's kinds replace those arms and their lines in ipc/tests.rs.
