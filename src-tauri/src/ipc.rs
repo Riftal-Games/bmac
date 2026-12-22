@@ -7,6 +7,7 @@ use std::sync::Arc;
 use launcher_core::apk::extract::ExtractError;
 use launcher_core::apk::remote::RemoteZipError;
 use launcher_core::content::ContentError;
+use launcher_core::content::archive::ArchiveError;
 use launcher_core::download::DownloadError;
 use launcher_core::google::auth::{AuthError, Refusal};
 use launcher_core::google::checkin::CheckinError;
@@ -58,6 +59,13 @@ pub enum ErrorKind {
     UnknownProfile,
     /// No world or pack has the id, as when it was deleted elsewhere, or the kind asked for is not one bmac knows.
     UnknownItem,
+    /// The file to import holds no world or pack bmac knows, or is an add-on with the same pack twice.
+    NotContent,
+    /// The pack to import is of a kind bmac does not import, such as a skin pack.
+    UnsupportedContent,
+    /// The file to import unpacks to more, holds more files or folders, or has a longer list of them, than bmac
+    /// allows.
+    TooLarge,
     /// The only profile cannot be deleted, so one is always selected.
     LastProfile,
     /// A download is running; one runs at a time.
@@ -66,11 +74,11 @@ pub enum ErrorKind {
     /// A downloaded file is not the one Google Play or the launch files' source described.
     CheckFailed,
     Disk,
-    /// bmac cannot write a game version's files: a folder it writes to is a symbolic link, or a write failed for a
-    /// reason other than a full disk.
+    /// bmac cannot write a game version's files or a profile's game data: a folder it writes a version to is a
+    /// symbolic link, or a write failed for a reason other than a full disk.
     FolderUnwritable,
-    /// Google's answer, a downloaded file, or the profiles file cannot be used. A profiles file from a newer bmac
-    /// is this kind too.
+    /// Google's answer, a downloaded file, a file to import, or the profiles file cannot be used. A profiles file
+    /// from a newer bmac is this kind too.
     Unusable,
     /// The profile has no game version.
     NoVersion,
@@ -225,22 +233,40 @@ impl From<ProfileError> for ErrorKind {
 
 impl From<ContentError> for ErrorKind {
     /// A profiles file that is not JSON or comes from a newer bmac is `unusable`; one the system will not open or
-    /// that is a link is `disk`, as the profile commands report it. An import's own errors are `disk` too: no command
-    /// imports, so the page has no kinds for them.
+    /// that is a link is `disk`, as the profile commands report it. A running game that could not be checked for is
+    /// `disk` too.
     fn from(error: ContentError) -> Self {
         match error {
             ContentError::UnknownProfile { .. } => Self::UnknownProfile,
             ContentError::LinkedFolder { .. }
             | ContentError::Read(_)
-            | ContentError::NotContent
-            | ContentError::Unsupported
-            | ContentError::RepeatedPack
-            | ContentError::Archive(_)
-            | ContentError::Playing
-            | ContentError::GameCheck(_)
-            | ContentError::Write(_) => Self::Disk,
+            | ContentError::GameCheck(_) => Self::Disk,
             ContentError::Profiles(error) => error.into(),
             ContentError::UnknownItem { .. } => Self::UnknownItem,
+            ContentError::NotContent | ContentError::RepeatedPack => Self::NotContent,
+            ContentError::Unsupported => Self::UnsupportedContent,
+            ContentError::Archive(error) => (*error).into(),
+            ContentError::Playing => Self::Playing,
+            ContentError::Write(error) => write_failure(error.kind()),
+        }
+    }
+}
+
+impl From<ArchiveError> for ErrorKind {
+    fn from(error: ArchiveError) -> Self {
+        match error {
+            ArchiveError::Content(error) => error.into(),
+            ArchiveError::Open(_) => Self::Disk,
+            ArchiveError::NotAFile | ArchiveError::Zip(_) => Self::NotContent,
+            ArchiveError::DuplicateNames
+            | ArchiveError::Entry { .. }
+            | ArchiveError::Collision { .. } => Self::Unusable,
+            ArchiveError::TooManyEntries { .. }
+            | ArchiveError::TooManyFolders { .. }
+            | ArchiveError::DirectoryTooLarge { .. }
+            | ArchiveError::FileTooLarge { .. }
+            | ArchiveError::TooLarge { .. } => Self::TooLarge,
+            ArchiveError::Write(error) => write_failure(error.kind()),
         }
     }
 }

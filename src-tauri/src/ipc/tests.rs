@@ -1,5 +1,8 @@
+use std::fs;
 use std::io;
+use std::path::{Path, PathBuf};
 
+use launcher_core::apk::extract::EntryProblem;
 use launcher_core::content::archive::ArchiveError;
 use launcher_core::content::{ContentError, ItemKind};
 use launcher_core::google::play::PlayError;
@@ -77,6 +80,9 @@ fn error_kinds_are_fixed_snake_case_strings() {
         (ErrorKind::FilesMissing, "files_missing"),
         (ErrorKind::FilesWrong, "files_wrong"),
         (ErrorKind::Playing, "playing"),
+        (ErrorKind::NotContent, "not_content"),
+        (ErrorKind::UnsupportedContent, "unsupported_content"),
+        (ErrorKind::TooLarge, "too_large"),
     ];
     for (kind, text) in kinds {
         assert_eq!(serde_json::to_value(kind).unwrap(), json!(text));
@@ -120,6 +126,7 @@ fn every_profile_error_is_a_fixed_kind() {
 #[test]
 fn every_content_error_is_a_fixed_kind() {
     let disk = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let archive = |error| ContentError::Archive(Box::new(error));
     let errors = [
         (
             ContentError::UnknownProfile {
@@ -157,16 +164,59 @@ fn every_content_error_is_a_fixed_kind() {
             },
             "unknown_item",
         ),
-        (ContentError::NotContent, "disk"),
-        (ContentError::Unsupported, "disk"),
-        (ContentError::RepeatedPack, "disk"),
-        (
-            ContentError::Archive(Box::new(ArchiveError::DuplicateNames)),
-            "disk",
-        ),
-        (ContentError::Playing, "disk"),
+        (ContentError::NotContent, "not_content"),
+        (ContentError::RepeatedPack, "not_content"),
+        (ContentError::Unsupported, "unsupported_content"),
+        (ContentError::Playing, "playing"),
         (ContentError::GameCheck("ps failed".to_owned()), "disk"),
-        (ContentError::Write(disk()), "disk"),
+        (ContentError::Write(disk()), "folder_unwritable"),
+        (
+            ContentError::Write(io::Error::from(io::ErrorKind::StorageFull)),
+            "no_space",
+        ),
+        (
+            ContentError::Write(io::Error::from(io::ErrorKind::QuotaExceeded)),
+            "no_space",
+        ),
+        (archive(ArchiveError::Open(disk())), "disk"),
+        (archive(ArchiveError::DuplicateNames), "unusable"),
+        (
+            archive(ArchiveError::Entry {
+                entry: 0,
+                problem: EntryProblem::Encrypted,
+            }),
+            "unusable",
+        ),
+        (archive(ArchiveError::Collision { entry: 1 }), "unusable"),
+        (
+            archive(ArchiveError::TooManyEntries { limit: 1 }),
+            "too_large",
+        ),
+        (
+            archive(ArchiveError::TooManyFolders { limit: 1 }),
+            "too_large",
+        ),
+        (
+            archive(ArchiveError::DirectoryTooLarge { limit: 1 }),
+            "too_large",
+        ),
+        (
+            archive(ArchiveError::FileTooLarge { entry: 0, limit: 1 }),
+            "too_large",
+        ),
+        (archive(ArchiveError::TooLarge { limit: 1 }), "too_large"),
+        // launcher-core gives these their own variants, not a boxed error.
+        (
+            archive(ArchiveError::Content(ContentError::Playing)),
+            "playing",
+        ),
+        (archive(ArchiveError::NotAFile), "not_content"),
+        (
+            archive(ArchiveError::Write(io::Error::from(
+                io::ErrorKind::StorageFull,
+            ))),
+            "no_space",
+        ),
     ];
     for (error, text) in errors {
         let shown = error.to_string();
@@ -258,4 +308,49 @@ fn build_rs_permissions_and_the_handler_list_name_the_same_commands() {
     assert_eq!(handled, defined);
     assert_eq!(declared, defined);
     assert_eq!(granted, defined);
+}
+
+/// Every file under `folder` with its text, in the folders below it too.
+fn texts_under(folder: &Path) -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(texts_under(&path));
+        } else {
+            let text = fs::read_to_string(&path).unwrap();
+            found.push((path, text));
+        }
+    }
+    found
+}
+
+#[test]
+fn no_capability_grants_a_dialog_or_fs_permission() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files: Vec<(PathBuf, String)> = ["capabilities", "capabilities-e2e", "permissions"]
+        .into_iter()
+        .flat_map(|folder| texts_under(&root.join(folder)))
+        .collect();
+    let config = root.join("tauri.conf.json");
+    files.push((config.clone(), fs::read_to_string(config).unwrap()));
+    for expected in [
+        "capabilities/default.json",
+        "capabilities-e2e/wdio.json",
+        "permissions/main-window.toml",
+    ] {
+        assert!(
+            files.iter().any(|(path, _)| path.ends_with(expected)),
+            "{expected} was not checked"
+        );
+    }
+    for (path, text) in files {
+        for plugin in ["dialog:", "fs:"] {
+            assert!(
+                !text.contains(plugin),
+                "{} grants a {plugin} permission",
+                path.display()
+            );
+        }
+    }
 }

@@ -1,5 +1,5 @@
-//! Content commands over launcher-core's content listing, the same reads as `bmac content`. Each command reads the
-//! data folder and passes it to a `*_from` function, which the tests call with a temp folder.
+//! Content commands over launcher-core's content listing and import, the same work as `bmac content`. Each command
+//! reads the data folder and passes it to a `*_from` function, which the tests call with a temp folder.
 
 use std::path::PathBuf;
 
@@ -10,6 +10,7 @@ use tauri::WebviewWindow;
 
 use crate::ipc::{self, ErrorKind};
 
+mod panel;
 #[cfg(test)]
 mod tests;
 
@@ -59,6 +60,34 @@ impl From<&content::Pack> for Pack {
     }
 }
 
+/// What one import did. Holds no path and no file name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Import {
+    /// Every world and pack added, in the order the files were picked.
+    added: Vec<Added>,
+    /// Why each file that could not be imported failed, in the same order.
+    failures: Vec<ErrorKind>,
+}
+
+/// One world or pack an import added, under the id and name the listing for its kind gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Added {
+    /// `world`, `resource_pack` or `behavior_pack`.
+    kind: &'static str,
+    id: String,
+    name: String,
+}
+
+impl From<&content::Added> for Added {
+    fn from(added: &content::Added) -> Self {
+        Self {
+            kind: added.kind().as_str(),
+            id: added.id().to_owned(),
+            name: added.name().to_owned(),
+        }
+    }
+}
+
 /// The same list as `bmac content worlds --json`, newest played first.
 #[tauri::command]
 pub async fn content_worlds(
@@ -91,6 +120,23 @@ pub async fn content_icon(
 ) -> Result<Option<String>, ErrorKind> {
     ipc::main_only(window.label())?;
     content_icon_from(data_dir()?, profile_id, kind, id).await
+}
+
+/// Opens the macOS open panel on the main window and imports each file the player picks, as `bmac content import`
+/// does. `null` when they cancel. The page gives no path and gets none.
+#[tauri::command]
+pub async fn content_import(
+    window: WebviewWindow,
+    profile_id: String,
+) -> Result<Option<Import>, ErrorKind> {
+    ipc::main_only(window.label())?;
+    let data_dir = data_dir()?;
+    match ipc::blocking(move || panel::pick(&window)).await? {
+        Some(files) => content_import_from(data_dir, profile_id, files)
+            .await
+            .map(Some),
+        None => Ok(None),
+    }
 }
 
 fn data_dir() -> Result<PathBuf, ErrorKind> {
@@ -126,6 +172,27 @@ async fn content_icon_from(
     ipc::blocking(move || {
         let icon = content::icon(&data_dir, &profile_id, kind, &id)?;
         Ok(icon.map(|icon| icon.data_url()))
+    })
+    .await
+}
+
+/// Imports `files` one after another. One that fails adds its kind to the failures and the rest still go in.
+async fn content_import_from(
+    data_dir: PathBuf,
+    profile_id: String,
+    files: Vec<PathBuf>,
+) -> Result<Import, ErrorKind> {
+    ipc::blocking(move || {
+        let mut import = Import::default();
+        for file in &files {
+            match content::import(&data_dir, &profile_id, file) {
+                Ok(imported) => import
+                    .added
+                    .extend(imported.added().iter().map(Added::from)),
+                Err(error) => import.failures.push(error.into()),
+            }
+        }
+        Ok(import)
     })
     .await
 }

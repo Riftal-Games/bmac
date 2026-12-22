@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "content_worlds",
     "content_packs",
     "content_icon",
+    "content_import",
 ];
 
 fn main() {

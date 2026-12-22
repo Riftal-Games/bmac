@@ -4,12 +4,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use launcher_core::content;
+use launcher_core::content::fixture::{FakeGame, pack_zip, world_zip, zip};
 use launcher_core::paths;
 use launcher_core::profiles::{self, PROFILES_FILE};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{content_icon_from, content_packs_from, content_worlds_from};
+use super::{content_icon_from, content_import_from, content_packs_from, content_worlds_from};
 use crate::ipc::ErrorKind;
 
 fn scratch(test: &str) -> PathBuf {
@@ -398,4 +399,184 @@ fn no_pack_or_icon_output_or_error_holds_the_data_folders_path() {
         value(icon_of(&linked, "p2", "resource_pack", "rp")),
         json!({"error": "disk"})
     );
+}
+
+/// A file `name` holding `bytes`, in a folder outside `data`.
+fn picked(test: &str, name: &str, bytes: &[u8]) -> PathBuf {
+    let folder = std::env::temp_dir()
+        .join(format!("bmac-app-content-{}", std::process::id()))
+        .join(format!("{test}-picked"));
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(name);
+    fs::write(&file, bytes).unwrap();
+    file
+}
+
+fn import(data: &Path, profile: &str, files: &[PathBuf]) -> Value {
+    value(run(content_import_from(
+        data.to_owned(),
+        id(profile),
+        files.to_vec(),
+    )))
+}
+
+const STONE: &str = "11111111-2222-4333-8444-555555555555";
+const MOBS: &str = "66666666-7777-4888-9999-000000000000";
+
+#[test]
+fn each_picked_file_is_imported_and_a_failed_one_does_not_stop_the_rest() {
+    let test = "import-many";
+    let data = data_with_profiles(test);
+    let files = [
+        picked(test, "hill.mcworld", &world_zip("", "Green Hill")),
+        picked(test, "notes.mcworld", b"not a zip"),
+        picked(
+            test,
+            "skin.mcpack",
+            &pack_zip("", "Skin", STONE, "skin_pack"),
+        ),
+        picked(
+            test,
+            "stone.mcpack",
+            &pack_zip("Stone/", "Stone", STONE, "resources"),
+        ),
+        picked(test, "gone.mcworld", b"").with_file_name("none.mcworld"),
+        picked(test, "mobs.MCPACK", &pack_zip("", "Mobs", MOBS, "data")),
+    ];
+    let shown = import(&data, "p2", &files);
+    let added = shown["added"].as_array().unwrap();
+    let kinds_and_names: Vec<(&str, &str)> = added
+        .iter()
+        .map(|item| {
+            (
+                item["kind"].as_str().unwrap(),
+                item["name"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        kinds_and_names,
+        [
+            ("world", "Green Hill"),
+            ("resource_pack", "Stone"),
+            ("behavior_pack", "Mobs"),
+        ]
+    );
+    assert_eq!(
+        shown["failures"],
+        json!(["not_content", "unsupported_content", "disk"])
+    );
+    assert_eq!(shown.as_object().unwrap().len(), 2, "{shown}");
+    for item in added {
+        assert_eq!(item.as_object().unwrap().len(), 3, "{item}");
+    }
+
+    let worlds = value(run(content_worlds_from(data.clone(), id("p2"))));
+    assert_eq!(worlds.as_array().map(Vec::len), Some(1), "{worlds}");
+    assert_eq!(worlds[0]["id"], added[0]["id"]);
+    let packs = value(run(content_packs_from(data.clone(), id("p2"))));
+    let ids: Vec<&Value> = packs.as_array().unwrap().iter().map(|p| &p["id"]).collect();
+    assert_eq!(ids, [&added[2]["id"], &added[1]["id"]]);
+    assert_eq!(
+        value(run(content_worlds_from(data.clone(), id("p1")))),
+        json!([])
+    );
+}
+
+#[test]
+fn an_add_on_adds_each_pack_in_it_or_fails_as_one_file() {
+    let test = "import-add-on";
+    let data = data_with_profiles(test);
+    let stone = pack_zip("", "Stone", STONE, "resources");
+    let mobs = pack_zip("", "Mobs", MOBS, "data");
+    let both = zip(&[("a.mcpack", &stone), ("b.mcpack", &mobs)]);
+    let twice = zip(&[("a.mcpack", &stone), ("b.mcpack", &stone)]);
+    let files = [
+        picked(test, "twice.mcaddon", &twice),
+        picked(test, "both.mcaddon", &both),
+    ];
+    let shown = import(&data, "p2", &files);
+    assert_eq!(shown["failures"], json!(["not_content"]));
+    let packs = value(run(content_packs_from(data.clone(), id("p2"))));
+    let listed = |items: &Value| -> Vec<Value> {
+        let items = items.as_array().unwrap().iter();
+        items
+            .map(|item| json!([item["name"], item["kind"], item["id"]]))
+            .collect()
+    };
+    let mut added = listed(&shown["added"]);
+    added.reverse();
+    assert_eq!(added, listed(&packs), "{shown}");
+    assert_eq!(added[0][0], "Mobs");
+    assert_eq!(added[1][0], "Stone");
+    assert_eq!(added.len(), 2);
+}
+
+#[test]
+fn an_import_into_no_profile_fails_for_every_file_and_makes_no_folder() {
+    let test = "import-unknown";
+    let data = data_with_profiles(test);
+    let file = picked(test, "hill.mcworld", &world_zip("", "Hill"));
+    assert_eq!(
+        import(&data, "p9", &[file.clone(), file]),
+        json!({"added": [], "failures": ["unknown_profile", "unknown_profile"]})
+    );
+    assert!(!data.join(paths::PROFILE_DATA_DIR).exists());
+}
+
+#[test]
+fn an_import_while_the_profiles_game_runs_is_playing() {
+    let test = "import-playing";
+    let data = data_with_profiles(test);
+    let file = picked(test, "hill.mcworld", &world_zip("", "Hill"));
+    let game = FakeGame::start(&data, "p2");
+    assert_eq!(
+        import(&data, "p2", std::slice::from_ref(&file)),
+        json!({"added": [], "failures": ["playing"]})
+    );
+    drop(game);
+    assert!(!worlds_dir(&data, "p2").exists());
+}
+
+#[test]
+fn an_import_into_a_folder_bmac_cannot_write_is_folder_unwritable() {
+    let test = "import-locked";
+    let data = data_with_profiles(test);
+    let file = picked(test, "hill.mcworld", &world_zip("", "Hill"));
+    let folder = paths::profile_data_dir(&data, "p2");
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    let shown = import(&data, "p2", &[file]);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        shown,
+        json!({"added": [], "failures": ["folder_unwritable"]})
+    );
+}
+
+#[test]
+fn no_import_output_holds_a_path_or_a_picked_files_name() {
+    let test = "import-no-path";
+    let data = data_with_profiles(test);
+    let files = [
+        picked(test, "picked-one.mcworld", &world_zip("", "Hill")),
+        picked(test, "picked-two.mcworld", b"not a zip"),
+        picked(test, "picked-three.txt", b"text"),
+        picked(test, "picked-four.mcworld", b"").with_file_name("picked-none.mcworld"),
+        // The names inside are empty, so the item is named after its new folder and not after the file.
+        picked(test, "picked-five.mcworld", &world_zip("", "")),
+    ];
+    let linked = data_with_profiles("import-no-path-linked");
+    fs::create_dir_all(linked.join(paths::PROFILE_DATA_DIR)).unwrap();
+    symlink(&data, paths::profile_data_dir(&linked, "p2")).unwrap();
+    for (data, added, failed) in [(&data, 2, 3), (&linked, 0, 5)] {
+        let shown = import(data, "p2", &files);
+        assert_eq!(shown["added"].as_array().map(Vec::len), Some(added));
+        assert_eq!(shown["failures"].as_array().map(Vec::len), Some(failed));
+        let text = shown.to_string();
+        assert!(
+            !text.contains('/') && !text.contains("picked") && !text.contains(".mc"),
+            "a path or a file name reached the UI: {text}"
+        );
+    }
 }

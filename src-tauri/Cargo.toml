@@ -17,6 +17,9 @@ tauri-build = { version = "=2.7.6", features = [] }
 [dependencies]
 launcher-core.workspace = true
 tauri = { version = "=2.12.7", features = [] }
+# The open panel for imports. Not tauri-plugin-dialog, whose page script reaches every window, the Google sign-in page
+# included. The version is the one that plugin's newest release for Tauri 2.12 uses. Move it with tauri.
+rfd = { version = "=0.17.2", default-features = false }
 tauri-plugin-wdio = { version = "1.5.1", optional = true }
 tauri-plugin-wdio-webdriver = { version = "1.5.1", optional = true }
 serde.workspace = true
