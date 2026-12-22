@@ -39,3 +39,4 @@ An Import button beside the content tabs opens the file panel, and what the play
 
 ## Log
 Started before T-114 merged; its reviewed command is `content_import({profileId})`, and its E2E waits for T-114 on main. The button must stay off while an import runs, tab switches and profile changes included: a second call waits behind the first with no window to show for it.
+Builder (67649fa; Sonnet 5.6): a `useImport` hook owned by Library keeps the button off across tab, profile and Settings changes and drops a result for a profile no longer selected. Any behaviour pack among the added items opens Add-ons; otherwise the first item decides. The chosen tab now survives a visit to Settings. To add once T-114 is on main: the check of the command and its kinds against the Rust source in ipc/content.test.ts. google-download.e2e.ts failed once in four runs ("Other files" label not seen; the mock download can finish first).
