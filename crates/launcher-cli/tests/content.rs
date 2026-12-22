@@ -524,3 +524,79 @@ fn a_pack_of_a_kind_bmac_does_not_import_says_so_and_adds_nothing() {
     );
     assert_eq!(ok(&data, &["content", "packs", "p2"]), "");
 }
+
+#[test]
+fn delete_removes_the_one_world_or_pack_named_and_prints_deleted() {
+    let data = three_worlds("delete");
+    world(&data, "-w4", "Dash", None, false);
+    let resource = pack(&data, "resource_packs", "same", None);
+    let behavior = pack(&data, "behavior_packs", "same", None);
+    let delete = |kind, id| ok(&data, &["content", "delete", "p2", kind, id]);
+
+    assert_eq!(delete("world", "w2"), "deleted\n");
+    assert_eq!(world_folders(&data), ["-w4", "AbCdEfGhIjk=", "w3"]);
+    assert_eq!(delete("world", "-w4"), "deleted\n");
+    assert_eq!(delete("world", "AbCdEfGhIjk="), "deleted\n");
+    assert_eq!(world_folders(&data), ["w3"]);
+
+    assert_eq!(delete("resource-pack", "same"), "deleted\n");
+    assert!(!resource.exists());
+    assert!(behavior.exists());
+    assert_eq!(delete("behavior-pack", "same"), "deleted\n");
+    assert!(!behavior.exists());
+
+    let left: Vec<_> = fs::read_dir(paths::profile_data_dir(&data, "p2"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["games"]);
+}
+
+#[test]
+fn delete_of_an_unknown_item_exits_1_says_why_and_deletes_nothing() {
+    let data = three_worlds("delete-unknown");
+    let before = world_folders(&data);
+    let link = worlds_dir(&data).join("link");
+    symlink("w2", &link).unwrap();
+    for (profile, kind, id, said) in [
+        ("p2", "world", "w9", "no world has the id \"w9\""),
+        ("p2", "world", "../w2", "no world has the id \"../w2\""),
+        ("p2", "world", "..", "no world has the id \"..\""),
+        ("p2", "world", "", "no world has the id \"\""),
+        ("p2", "world", "link", "no world has the id \"link\""),
+        (
+            "p2",
+            "behavior-pack",
+            "w2",
+            "no behavior pack has the id \"w2\"",
+        ),
+        ("p1", "world", "w2", "no world has the id \"w2\""),
+        ("p9", "world", "w2", "no profile has the id \"p9\""),
+    ] {
+        let args = ["content", "delete", profile, kind, id];
+        assert_eq!(bmac(&data, &args).status.code(), Some(1), "{args:?}");
+        assert_eq!(fails(&data, &args), format!("bmac: {said}\n"));
+    }
+    fails(&data, &["content", "delete", "p2", "skin", "w2"]);
+    fails(&data, &["content", "delete", "p2", "world"]);
+    fs::remove_file(link).unwrap();
+    assert_eq!(world_folders(&data), before);
+}
+
+#[test]
+fn delete_is_refused_while_the_profiles_own_game_runs() {
+    let data = three_worlds("delete-playing");
+    let before = world_folders(&data);
+    let game = fixture::FakeGame::start(&data, "p2");
+    let args = ["content", "delete", "p2", "world", "w2"];
+    assert_eq!(bmac(&data, &args).status.code(), Some(1));
+    assert_eq!(
+        fails(&data, &args),
+        "bmac: the profile's game is running; \"bmac stop\" stops it\n"
+    );
+    assert_eq!(world_folders(&data), before);
+
+    drop(game);
+    assert_eq!(ok(&data, &args), "deleted\n");
+    assert_eq!(world_folders(&data), ["AbCdEfGhIjk=", "w3"]);
+}

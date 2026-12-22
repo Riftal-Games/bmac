@@ -175,9 +175,21 @@ enum ContentCommand {
         /// The .mcworld or .mcpack file. It is left as it is.
         file: PathBuf,
     },
+    /// Delete a world or pack from a profile and print "deleted". There is no undo, and bmac does not ask first. An
+    /// id that is not one "bmac content worlds" or "bmac content packs" lists for that kind exits 1. Refused while the
+    /// profile's game runs.
+    Delete {
+        /// The profile's id, as "bmac profiles list" prints it.
+        profile: String,
+        kind: ItemArg,
+        /// The world's or pack's id, as "bmac content worlds" or "bmac content packs" prints it.
+        // The game's own world ids are random and can start with "-".
+        #[arg(allow_hyphen_values = true)]
+        id: String,
+    },
 }
 
-/// The kind of item `bmac content icon` reads.
+/// The kind of item `bmac content icon` reads and `bmac content delete` deletes.
 #[derive(Clone, Copy, ValueEnum)]
 enum ItemArg {
     World,
@@ -313,6 +325,9 @@ fn main() -> ExitCode {
         }) => content_icon(&profile, kind.into(), &id, &out),
         Command::Content(ContentCommand::Import { profile, file }) => {
             content_import(&profile, &file)
+        }
+        Command::Content(ContentCommand::Delete { profile, kind, id }) => {
+            content_delete(&profile, kind.into(), &id)
         }
         Command::GameBundle { client } => game_bundle(&client),
         Command::Launch {
@@ -890,6 +905,18 @@ fn content_import(profile: &str, file: &Path) -> ExitCode {
     };
     match text() {
         Ok(text) => write_stdout(&text),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn content_delete(profile: &str, kind: ItemKind, id: &str) -> ExitCode {
+    let deleted =
+        || -> CliResult<()> { Ok(content::delete(&paths::data_dir()?, profile, kind, id)?) };
+    match deleted() {
+        Ok(()) => write_stdout("deleted\n"),
         Err(error) => {
             eprintln!("bmac: {error}");
             ExitCode::FAILURE

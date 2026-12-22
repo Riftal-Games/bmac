@@ -23,9 +23,10 @@
 //! profile that has never run lists nothing rather than gaining folders.
 //!
 //! [`archive`] unpacks a world or pack file into a temp folder beside `games/`, and [`import()`] moves the world or
-//! pack from there into the folder for its kind.
+//! pack from there into the folder for its kind. [`delete()`] moves one out beside `games/` and removes it there.
 
 pub mod archive;
+mod delete;
 #[cfg(any(test, feature = "fixtures"))]
 #[doc(hidden)]
 pub mod fixture;
@@ -48,6 +49,7 @@ use rustix::fs::OFlags;
 use serde::Serialize;
 
 use self::archive::ArchiveError;
+pub use self::delete::delete;
 pub use self::import::{Added, Imported, import};
 use self::manifest::Manifest;
 use crate::paths;
@@ -719,7 +721,7 @@ pub enum ContentError {
     Playing,
     /// Whether the profile's game is running could not be told, for this reason.
     GameCheck(String),
-    /// A file system error while adding to the profile's game data.
+    /// A file system error while changing the profile's game data.
     Write(io::Error),
 }
 

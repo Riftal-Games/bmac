@@ -9,7 +9,8 @@
 //! sees half a world, and on the same volume, so an import can rename its content into place. It is removed when the
 //! returned [`Unpacked`] is dropped, and on any error. One left behind by a bmac that was killed is removed by the
 //! next [`unpack`] for the profile. Each holds an exclusive `flock` while in use, which that cleanup respects, so
-//! two imports at once leave each other alone.
+//! two imports at once leave each other alone. The `.delete-<random>/` folders of [`super::delete()`] are made, locked
+//! and cleaned up in the same way.
 //!
 //! A linked `profile-data` or profile folder is refused. As in [`crate::apk::extract`], a process of the same user
 //! could swap in a link after the check; such a process can write the user's files anyway.
@@ -34,6 +35,9 @@ use crate::paths;
 
 /// How a temp folder's name starts.
 const TEMP_PREFIX: &str = ".import-";
+
+/// How the name of a folder that a deleted item goes to starts.
+const DELETE_PREFIX: &str = ".delete-";
 
 /// The folder macOS adds to zips for resource forks and Finder metadata.
 const MACOS_METADATA_FOLDER: &str = "__MACOSX";
@@ -109,7 +113,7 @@ pub fn unpack(
     let plan = plan(&archive, limits)?;
 
     fs::create_dir_all(&profile_folder).map_err(ArchiveError::Write)?;
-    let folder = TempFolder::create(&profile_folder).map_err(ArchiveError::Write)?;
+    let folder = TempFolder::create(&profile_folder, TEMP_PREFIX).map_err(ArchiveError::Write)?;
     let mut output = Output {
         root: &folder.path,
         limits,
@@ -398,10 +402,18 @@ fn copy_capped(mut reader: impl Read, cap: u64, writer: &mut impl Write) -> Resu
 
 /// Makes an empty temp folder in the profile's folder, which must exist, for an import to move things through.
 pub(super) fn temp_folder(data_dir: &Path, profile_id: &str) -> io::Result<TempFolder> {
-    TempFolder::create(&paths::profile_data_dir(data_dir, profile_id))
+    TempFolder::create(&paths::profile_data_dir(data_dir, profile_id), TEMP_PREFIX)
 }
 
-/// A `.import-*` folder, locked while this value lives and removed when it is dropped.
+/// Makes an empty `.delete-*` folder in the profile's folder, which must exist, for a deleted item to go to.
+pub(super) fn delete_folder(data_dir: &Path, profile_id: &str) -> io::Result<TempFolder> {
+    TempFolder::create(
+        &paths::profile_data_dir(data_dir, profile_id),
+        DELETE_PREFIX,
+    )
+}
+
+/// A `.import-*` or `.delete-*` folder, locked while this value lives and removed when it is dropped.
 #[derive(Debug)]
 pub(super) struct TempFolder {
     path: PathBuf,
@@ -414,9 +426,9 @@ impl TempFolder {
         &self.path
     }
 
-    fn create(parent: &Path) -> io::Result<Self> {
+    fn create(parent: &Path, prefix: &str) -> io::Result<Self> {
         loop {
-            let path = parent.join(format!("{TEMP_PREFIX}{:016x}", random()?));
+            let path = parent.join(format!("{prefix}{:016x}", random()?));
             match fs::create_dir(&path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -442,16 +454,17 @@ impl Drop for TempFolder {
     }
 }
 
-/// Removes the temp folders no running unpack holds. Best effort: one that cannot be removed is left.
-fn remove_leftovers(profile_folder: &Path) {
+/// Removes the `.import-*` and `.delete-*` folders no running import or delete holds. Best effort: one that cannot be
+/// removed is left.
+pub(super) fn remove_leftovers(profile_folder: &Path) {
     let Ok(entries) = fs::read_dir(profile_folder) else {
         return;
     };
     for entry in entries.flatten() {
-        if !entry
-            .file_name()
-            .as_encoded_bytes()
-            .starts_with(TEMP_PREFIX.as_bytes())
+        let name = entry.file_name();
+        if ![TEMP_PREFIX, DELETE_PREFIX]
+            .iter()
+            .any(|prefix| name.as_encoded_bytes().starts_with(prefix.as_bytes()))
         {
             continue;
         }

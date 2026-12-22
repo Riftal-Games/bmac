@@ -188,7 +188,7 @@ fn new_id() -> io::Result<String> {
 
 /// Refuses with [`ContentError::Playing`] while the profile's own game runs. Another profile's game reads none of
 /// this profile's folders.
-fn refuse_while_playing(data_dir: &Path, profile_id: &str) -> Result<(), ContentError> {
+pub(super) fn refuse_while_playing(data_dir: &Path, profile_id: &str) -> Result<(), ContentError> {
     match launch::running(data_dir) {
         Ok(Some(game)) if game.profile() == profile_id => Err(ContentError::Playing),
         Ok(_) => Ok(()),
