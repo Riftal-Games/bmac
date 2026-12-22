@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-114 (the app's import command, with the macOS file panel)
-In progress: T-116 (the Import button) is being fixed after its first review; T-115 (the app's delete command) and T-125 (add-ons with a folder around them) are in review. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+In progress: T-116 (the Import button) is being fixed after its first review; T-115 (the app's delete command) is in review; T-125 (add-ons with a folder around them) has passed review and is merging. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
 Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-117 and T-119. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):

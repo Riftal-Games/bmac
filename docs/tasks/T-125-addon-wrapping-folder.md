@@ -33,3 +33,4 @@ An add-on made by compressing its folder in Finder imports, as a pack made that 
 
 ## Log
 Builder (ed0665e; Opus 5.6): the manifests in a pack folder are read once, after the locks and before the first rename, and each installed pack can be matched only once. 210 rounds with random kills always left each uuid a whole pack. 1,000 packs into a profile with 4,000 took 1.0 s (debug). Tested with `ditto`, not Finder's own Compress.
+Review (Fable 5.2): PASS. In 270 random rounds the result was identical to main's, file for file, and a wrapped add-on gave the same as an unwrapped one. 80 kills and 40 rounds of imports and deletes at once lost no pack. Accepted: a second folder at the root, even an empty one, means no folder is looked into. Finder's own Compress is still untested; `ditto` with the options it is understood to use imports.
