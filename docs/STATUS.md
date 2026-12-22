@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-107 (world previews in the Worlds tab)
-In progress: T-108 (packs in the content tabs), T-110 (import a .mcworld), T-122 (Ctrl+C kills the running-game check), in parallel. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-111. Also todo: T-121 (other GL stack arguments, core), T-123 (E2E window stall).
+Last merged: T-110 (import a .mcworld with bmac content import)
+In progress: T-108 (packs in the content tabs), T-111 (import a .mcpack), T-122 (Ctrl+C kills the running-game check), in parallel. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-112 and T-113. Also todo: T-121 (other GL stack arguments, core), T-123 (E2E window stall).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -199,8 +199,8 @@ per world); one manual check after T-116 that an imported pack shows in the game
 | T-107 | Show each world's preview image in the Worlds list | ui | done |
 | T-108 | List the selected profile's packs in the Add-ons and Resource packs tabs | ui | in_progress |
 | T-109 | Unpack an untrusted world or pack archive into a temp folder within limits | backend | done |
-| T-110 | Import a .mcworld into a profile with bmac content import | backend | in_progress |
-| T-111 | Import a .mcpack into the pack folder its manifest names | backend | todo |
+| T-110 | Import a .mcworld into a profile with bmac content import | backend | done |
+| T-111 | Import a .mcpack into the pack folder its manifest names | backend | in_progress |
 | T-112 | Import every pack and world inside a .mcaddon | backend | todo |
 | T-113 | Delete a world or pack from a profile with bmac content delete | backend | todo |
 | T-114 | Import files the player picks in a native panel through a Tauri command | backend | todo |

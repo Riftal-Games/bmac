@@ -3,7 +3,7 @@ id: T-111
 title: Import a .mcpack into the pack folder its manifest names
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-110, T-104]
 e2e: false
 paths:

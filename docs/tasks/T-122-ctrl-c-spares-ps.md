@@ -34,3 +34,4 @@ checking on the game's process.
 
 ## Log
 Goal narrowed to a started game: before that, `bmac launch` does not catch SIGINT on purpose, and Ctrl+C just ends it.
+Builder (1682b03; Opus 5.6) gave `ps` its own process group; review (Fable 5.2) PASS. The full gate then failed with the original error with the fix in. Round 1 back to the builder: the test covers a `ps` that is already running, and a Ctrl+C while it starts is the first suspect.
