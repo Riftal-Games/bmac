@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-113 (delete a world or pack with bmac content delete)
-In progress: T-112 (import a .mcaddon) is in review; T-114 (the app's import command) has passed review and merges after it; T-116 (the Import button) is being built. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-115. Also todo: T-121 (other GL stack arguments, core).
+In progress: T-112 (import a .mcaddon) has passed review and is merging; T-114 (the app's import command) has passed review and merges after it; T-116 (the Import button) is being built. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-115. Also todo: T-125 (add-ons with a folder around them), T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -40,6 +40,7 @@ Waiting on Nasir (S-1):
 | T-122 | Keep Ctrl+C from killing the check on the running game | backend | done |
 | T-123 | Keep the E2E app window drawing when it is covered or the Mac is busy | infra | done |
 | T-124 | Stop launch tests from removing the scratch folder another test is creating in | backend | done |
+| T-125 | Import a .mcaddon zipped with one folder around its packs | backend | todo |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | done |

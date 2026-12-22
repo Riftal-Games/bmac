@@ -1,0 +1,34 @@
+---
+id: T-125
+title: Import a .mcaddon zipped with one folder around its packs
+milestone: M5
+area: backend
+status: todo
+depends_on: [T-112]
+e2e: false
+paths:
+  - crates/launcher-core/src/content/**
+  - crates/launcher-cli/tests/content.rs
+---
+
+## Goal
+An add-on made by compressing its folder in Finder imports, as a pack made that way already does.
+
+## Acceptance
+- [ ] When a `.mcaddon` has no item at its root and exactly one folder there, items are looked for in that folder, by
+      T-112's rules and no deeper. `__MACOSX` and names starting with `.` do not count as that folder. Tests, one with
+      an archive made by `ditto -c -k --keepParent`.
+- [ ] An import reads the manifests in a pack folder once, however many packs the add-on holds. T-111's and T-112's
+      rules still hold: the read happens under the folder's lock, and a pack replaced by an earlier item of the same
+      import is not looked up again. A test counts the reads.
+- [ ] A `.mcpack` inside a `.mcpack` inside an add-on stays packed. Test.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- Telling the player about things in an add-on that bmac leaves out.
+
+## Context
+- From T-112's review. Importing 1,000 packs into a profile with 4,000 took 219 s in a debug build, nearly all of it
+  re-reading manifests while the folder was locked.
+
+## Log
