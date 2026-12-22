@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-120 (dropping files on the window)
-In progress: T-127 (the header in the smallest window) is in review and gets its E2E test. T-120 is merged and waits on Nasir's drop of a real file from Finder. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+In progress: T-127 (the header in the smallest window) has passed review and its E2E test, and gets three small fixes. T-120 is merged and waits on Nasir's drop of a real file from Finder. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
 Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), all merged. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
