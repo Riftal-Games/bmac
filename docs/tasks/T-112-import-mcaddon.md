@@ -35,3 +35,4 @@ none.
   docs. Everything before the first rename is all-or-nothing.
 
 ## Log
+From T-111: `pack::check` reads and validates a pack without changing anything, and `add` does the moves, so every item can be checked first. Imports take turns through a lock on the pack folder.
