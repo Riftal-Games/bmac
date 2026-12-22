@@ -46,3 +46,5 @@ deletes one, against the same app run the other specs use.
 - 2026-12-21 Main, from T-103's E2E run: the Worlds list loads on profile select, Retry and game end only; seed
   fixture worlds before the profile is selected, or switch profiles after seeding. A linked profile-data folder is an
   easy way to drive the "Couldn't load worlds" state.
+- 2026-12-22 Main: T-116's E2E step writes the import half of content.e2e.ts and the `BMAC_PICK_FILES` set-up in
+  wdio.conf.ts, by this task's Acceptance. This task then adds the delete steps and checks the rest.
