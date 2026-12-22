@@ -1,0 +1,34 @@
+---
+id: T-122
+title: Keep Ctrl+C from killing the check on the running game
+milestone: M1
+area: backend
+status: todo
+depends_on: []
+e2e: false
+paths:
+  - crates/launcher-core/src/launch/**
+  - crates/launcher-cli/tests/launch.rs
+---
+
+## Goal
+Ctrl+C in the terminal stops the game and `bmac` exits 0, whatever `bmac` was doing when it was pressed.
+
+## Acceptance
+- [ ] A test that fails before the fix: a SIGINT sent to bmac's process group while its `ps` is running does not make
+      the process check fail. It does not depend on timing (a stand-in `ps` that waits, for example).
+- [ ] The `ps` that `launch/running.rs` starts no longer receives the terminal's Ctrl+C.
+- [ ] Any other helper process under `launch/` that shares bmac's process group is listed in the report, and fixed the
+      same way if a Ctrl+C can turn it into a false error.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- How the game itself is stopped.
+
+## Context
+- Seen once in T-109's review under heavy load: `ctrl_c_in_the_terminal_reaches_only_bmac_which_stops_the_game` failed
+  with `could not check the running game's process: ps failed for pid <pid> (signal: 2 (SIGINT))` and exit 1.
+- `probe_with` in launch/running.rs starts `ps` without its own process group, so the terminal's SIGINT reaches both.
+  std's `CommandExt::process_group(0)` needs no `unsafe`.
+
+## Log
