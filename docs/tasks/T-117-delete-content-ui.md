@@ -3,7 +3,7 @@ id: T-117
 title: Delete a world or pack from its row's menu after a confirmation
 milestone: M5
 area: ui
-status: in_progress
+status: done
 depends_on: [T-116, T-115]
 e2e: true
 paths:
@@ -16,15 +16,15 @@ paths:
 Each world and pack row has a "More actions for <name>" menu whose Delete removes it once the player confirms.
 
 ## Acceptance
-- [ ] `contentDelete(profileId, kind, id): Promise<void>`, rejections as a `ContentErrorKind`. Tests.
-- [ ] Each row has a menu button labelled "More actions for <name>" with one item, Delete. Delete opens a confirmation
+- [x] `contentDelete(profileId, kind, id): Promise<void>`, rejections as a `ContentErrorKind`. Tests.
+- [x] Each row has a menu button labelled "More actions for <name>" with one item, Delete. Delete opens a confirmation
       in the style of the profile delete (ProfileOptions.tsx): "Delete <name>?", Cancel and a danger Delete. Escape and
       Cancel leave it, focus back on the menu button. Tests.
-- [ ] Confirming deletes, the row goes, the list reloads; focus moves to the next row's menu button, or the tab when the
+- [x] Confirming deletes, the row goes, the list reloads; focus moves to the next row's menu button, or the tab when the
       list is empty. Tests.
-- [ ] While the profile's game runs, Delete is off in the menu with "Stop the game to delete"; a `playing` failure
+- [x] While the profile's game runs, Delete is off in the menu with "Stop the game to delete"; a `playing` failure
       shows that line too, `unknown_item` just reloads the list, anything else shows "Couldn't delete <name>". Tests.
-- [ ] `scripts/gate.sh fast` passes.
+- [x] `scripts/gate.sh fast` passes.
 
 ## Out of scope
 - Back up (the mockup's row button). Deleting several at once.
@@ -40,3 +40,4 @@ Builder's changes (3807492): Delete is off while an import runs in the profile a
 Second review (3807492; Opus 5.6): PASS. In the running app, with "Delete Rules?" open while an import replaced that pack, Delete was off and did nothing, the confirmation closed when the import ended, and the new pack stayed on disk. 20 of 25 single code changes were caught. Back to the builder: for about one frame after the reload, a press could still delete the replaced pack; and tests for the changes that were not caught. Known: a list or import that never answers keeps Delete off, and a screen reader hears that Delete is off but not why.
 Last fix (9479bdb, rebased on main): the confirmation closes in a layout effect, before the next press can land, and Delete itself refuses unless the list still holds that item under its kind, id and name. Gate fast PASS (693 UI tests). The main session read the diff. The E2E test covers T-118's delete half too.
 E2E (00cba11; Sonnet 5.6): PASS; the content spec passed 10 of 10 alone and 3 of 3 in the full suite. In the app, deleting one of two worlds with the same name, and then the pack, removed only those folders, and a second profile with the same ids kept everything. Cancel, Escape, the game running and an unwritable folder delete nothing. With the deleted world put back, or another item removed, the tests fail. "keeps Delete off while an import runs" failed once in 18 runs before its last fix: the test's release of the held import seems to have been lost before the app woke; not reproduced. It now retries only while the app still waits to open the list, so an import stuck later still fails it. The main session read the spec and looked at the screenshots. Not covered in the app: deleting an add-on, the dialog's buttons by keyboard, VoiceOver.
+72a51ec Merged. Full gate PASS with the delete tests in it.

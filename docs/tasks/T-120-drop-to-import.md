@@ -3,7 +3,7 @@ id: T-120
 title: Import files dropped onto the window
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-116, T-119]
 e2e: true
 paths:
