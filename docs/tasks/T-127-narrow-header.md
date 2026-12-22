@@ -32,3 +32,4 @@ In the smallest window the profile's name stays readable and no header text runs
   tabs. It measured the same without T-120's change.
 
 ## Log
+Builder (16c8285; Sonnet 5.6): below a window width of 1080 px the header wraps: the name keeps its place, the picker and main action go under it together when they don't fit beside it, and the hint takes its own line. Before, at 800x520 with no version chosen the name was 0 px wide, and 68 px in the other states with the controls shown. 19 states measured at 1100x720 are unchanged. Gate fast PASS, all five E2E specs pass. Accepted: below 1080 px the tabs move up by one line when the hint goes. Seen: the pane can be scrolled sideways by script; the reviewer looks at whether a player can do it.
