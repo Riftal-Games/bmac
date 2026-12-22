@@ -3,10 +3,23 @@ import coreContentRs from "../../../crates/launcher-core/src/content/mod.rs?raw"
 import contentRs from "../../../src-tauri/src/content.rs?raw";
 import ipcRs from "../../../src-tauri/src/ipc.rs?raw";
 import libRs from "../../../src-tauri/src/lib.rs?raw";
-import { contentDelete, contentIcon, contentImport, contentPacks, contentWorlds, type ContentItemKind } from "./content";
+import {
+  contentDelete,
+  contentIcon,
+  contentImport,
+  contentImportDropped,
+  contentPacks,
+  contentWorlds,
+  onContentDrag,
+  type ContentItemKind,
+} from "./content";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+const onDragDropEvent = vi.fn();
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+  getCurrentWebviewWindow: () => ({ onDragDropEvent: (...args: unknown[]) => onDragDropEvent(...args) }),
+}));
 
 const snake = (name: string) => name.replace(/(?<!^)[A-Z]/g, (letter) => `_${letter}`).toLowerCase();
 const camel = (name: string) => name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
@@ -22,7 +35,9 @@ function errorKinds(): string[] {
 function command(name: string): string[] {
   const params = contentRs.match(new RegExp(`#\\[tauri::command\\]\\s*pub async fn ${name}\\(([^)]*)\\)`))?.[1];
   if (params === undefined) throw new Error(`command ${name} not found`);
-  return [...params.matchAll(/(\w+):\s/g)].map(([, param]) => camel(param!)).filter((param) => param !== "window");
+  // Tauri fills in the window and the app's state itself.
+  const fromPage = params.replace(/\w+:\s*State<[^>]*>/g, "");
+  return [...fromPage.matchAll(/(\w+):\s/g)].map(([, param]) => camel(param!)).filter((param) => param !== "window");
 }
 
 // The fields of one of the backend's structs as they go on the wire.
@@ -344,4 +359,116 @@ describe("contentDelete", () => {
       await expect(contentDelete("p-1", "world", "w-1")).rejects.toBe("unknown");
     },
   );
+});
+
+describe("contentImportDropped", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("calls the registered command with its argument name, matching the backend's result", async () => {
+    expect(libRs).toMatch(/^\s*content::content_import_dropped,$/m);
+    expect(command("content_import_dropped")).toEqual(["profileId"]);
+    expect(contentRs).toMatch(/fn content_import_dropped\([^)]*\) -> Result<Option<Import>, ErrorKind>/);
+
+    invoke.mockResolvedValue(null);
+    await expect(contentImportDropped("p-1")).resolves.toBeNull();
+    expect(invoke.mock.calls).toEqual([["content_import_dropped", { profileId: "p-1" }]]);
+  });
+
+  it("builds the result afresh, as contentImport does", async () => {
+    invoke.mockResolvedValue({
+      added: added.map((item) => ({ ...item, path: "/Users/someone/x.mcpack" })),
+      failures: ["not_content", "failed to read /Users/someone/x.mcworld"],
+    });
+
+    await expect(contentImportDropped("p-1")).resolves.toStrictEqual({
+      added,
+      failures: ["not_content", "unknown"],
+    });
+  });
+
+  it.each([...contentKinds, ...importKinds])("rejects with the backend's %s kind", async (kind) => {
+    invoke.mockRejectedValue(kind);
+    await expect(contentImportDropped("p-1")).rejects.toBe(kind);
+  });
+
+  it("rejects with unknown for an answer outside the contract or free text", async () => {
+    invoke.mockResolvedValueOnce({ added: [] });
+    await expect(contentImportDropped("p-1")).rejects.toBe("unknown");
+
+    invoke.mockRejectedValueOnce("failed to read /Users/someone/x.mcworld");
+    await expect(contentImportDropped("p-1")).rejects.toBe("unknown");
+  });
+});
+
+describe("onContentDrag", () => {
+  const paths = ["/Users/someone/Downloads/Secret world.mcworld"];
+  const position = { x: 40, y: 50 };
+  const unlisten = vi.fn();
+  const listen = async () => {
+    const handler = vi.fn();
+    const stop = await onContentDrag(handler);
+    const [emit] = onDragDropEvent.mock.lastCall as [(event: unknown) => void];
+    const send = (payload: object) => emit({ event: "tauri://drag", id: 1, payload });
+    return { handler, stop, send };
+  };
+
+  beforeEach(() => {
+    onDragDropEvent.mockReset().mockResolvedValue(unlisten);
+    unlisten.mockReset();
+  });
+
+  it("passes only enter, drop and leave, never a path or a position", async () => {
+    const { handler, send } = await listen();
+
+    send({ type: "enter", paths, position });
+    send({ type: "over", position });
+    send({ type: "drop", paths, position });
+    send({ type: "enter", paths, position });
+    send({ type: "leave" });
+
+    expect(handler.mock.calls).toStrictEqual([["enter"], ["drop"], ["enter"], ["leave"]]);
+  });
+
+  it("reports no drag without a file, and a drop without one as a leave", async () => {
+    const { handler, send } = await listen();
+
+    send({ type: "enter", paths: [], position });
+    expect(handler).not.toHaveBeenCalled();
+    send({ type: "drop", paths: [], position });
+
+    expect(handler.mock.calls).toStrictEqual([["leave"]]);
+  });
+
+  it("stops listening, and reports nothing after", async () => {
+    const { handler, stop, send } = await listen();
+
+    stop();
+    send({ type: "drop", paths, position });
+
+    expect(unlisten).toHaveBeenCalledOnce();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("swallows a failing unlisten", async () => {
+    // Not a mock function: that would handle the rejected promise itself.
+    onDragDropEvent.mockResolvedValue(() => Promise.reject(new Error("gone")));
+    const { stop } = await listen();
+
+    expect(() => stop()).not.toThrow();
+    // Long enough for an unhandled rejection to be reported, which fails the run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  it("rejects with unknown without the error's text, and ignores a listener left registered", async () => {
+    onDragDropEvent.mockRejectedValue(new Error("failed for /Users/someone/x.mcworld"));
+    const handler = vi.fn();
+
+    await expect(onContentDrag(handler)).rejects.toBe("unknown");
+
+    const [emit] = onDragDropEvent.mock.lastCall as [(event: unknown) => void];
+    emit({ payload: { type: "enter", paths, position } });
+    expect(handler).not.toHaveBeenCalled();
+  });
 });

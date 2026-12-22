@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 /**
  * One world in a profile. `lastPlayed` is Unix seconds, or `null` for a world never saved; `hasIcon` says whether
@@ -117,16 +118,58 @@ function toAdded(wire: unknown): Added {
   return { kind: known, id, name };
 }
 
-/**
- * Has the backend open the file panel and import what the player picks into profile `profileId`. `null` when they
- * cancel. Rejects with a {@link ContentErrorKind}.
- */
-export async function contentImport(profileId: string): Promise<ImportResult | null> {
-  const wire = await call("content_import", { profileId });
+async function importWith(command: string, profileId: string): Promise<ImportResult | null> {
+  const wire = await call(command, { profileId });
   if (wire === null) return null;
   const { added, failures } = (wire ?? {}) as Record<string, unknown>;
   if (!Array.isArray(added) || !Array.isArray(failures)) throw "unknown" satisfies ContentErrorKind;
   return { added: added.map(toAdded), failures: failures.map(toKind) };
+}
+
+/**
+ * Has the backend open the file panel and import what the player picks into profile `profileId`. `null` when they
+ * cancel. Rejects with a {@link ContentErrorKind}.
+ */
+export function contentImport(profileId: string): Promise<ImportResult | null> {
+  return importWith("content_import", profileId);
+}
+
+/**
+ * Imports into profile `profileId` the files last dropped on the window, which the backend keeps. `null` when it has
+ * none: no drop, one already taken, or one too old. Rejects with a {@link ContentErrorKind}.
+ */
+export function contentImportDropped(profileId: string): Promise<ImportResult | null> {
+  return importWith("content_import_dropped", profileId);
+}
+
+/** A step of files being dragged over the window. */
+export type ContentDrag = "enter" | "leave" | "drop";
+
+/**
+ * Tells `handler` as files are dragged onto the window, off it, or dropped on it. A drag that carries no file is not
+ * reported. Tauri's events hold the files' full paths; none of them leaves this function. Resolves to what stops the
+ * listening, and rejects with `unknown` if it cannot listen.
+ */
+export async function onContentDrag(handler: (drag: ContentDrag) => void): Promise<() => void> {
+  let listening = true;
+  let unlisten: () => void;
+  try {
+    unlisten = await getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
+      if (!listening || payload.type === "over") return;
+      if (payload.type === "leave") handler("leave");
+      else if (payload.paths.length > 0) handler(payload.type);
+      else if (payload.type === "drop") handler("leave");
+    });
+  } catch {
+    // Tauri registers its four events one by one, so some can outlive a failure.
+    listening = false;
+    throw "unknown" satisfies ContentErrorKind;
+  }
+  return () => {
+    listening = false;
+    // Tauri's unlisten is a promise whatever its type says; nothing can be done if it fails.
+    Promise.resolve(unlisten()).catch(() => {});
+  };
 }
 
 /**

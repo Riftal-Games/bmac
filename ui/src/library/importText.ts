@@ -1,6 +1,7 @@
 import type { ContentErrorKind } from "../ipc/content";
 
 export const IMPORT = "Import";
+export const DROP_TO_IMPORT = "Drop to import";
 export const STOP_GAME_TO_IMPORT = "Stop the game to import";
 
 const lines: Partial<Record<ContentErrorKind, string>> = {

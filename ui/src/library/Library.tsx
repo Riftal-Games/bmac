@@ -11,6 +11,7 @@ import { downloadBlock } from "../versions/downloadBlock";
 import { downloadAnnouncement } from "../versions/downloadText";
 import type { DownloadState } from "../versions/useDownload";
 import { useRemoteVersions } from "../versions/useRemoteVersions";
+import { DropOutline } from "./DropOutline";
 import { mainAction } from "./headerAction";
 import { PlusIcon, SettingsIcon } from "./icons";
 import { ease, focusRing } from "./motion";
@@ -22,9 +23,11 @@ import { deleteFailure, KEEP_ONE_PROFILE, STOP_GAME_FIRST, versionFailure } from
 import { SettingsPane } from "./SettingsPane";
 import { useChooseVersion } from "./useChooseVersion";
 import { useDeleteContent } from "./useDeleteContent";
+import { useFileDrop } from "./useFileDrop";
 import { useImport } from "./useImport";
 import { useInstalledVersions } from "./useInstalledVersions";
 import { useLibraryDownload } from "./useLibraryDownload";
+import { modalOpen, useModalOpen } from "./useModalOpen";
 import { useProfiles } from "./useProfiles";
 import { versionChoices } from "./versionChoices";
 
@@ -210,6 +213,14 @@ export function Library() {
     profile?.id ?? null,
     game.session.status === "idle" ? null : game.session.profileId,
   );
+  // A drop imports where the Import button is on screen and can be used: never behind a modal, though an open menu
+  // is no bar. While this profile's game runs it only says to stop the game, so no outline offers an import.
+  const takesDrop = selectedProfileId !== null && !imports.busy && !deletions.running;
+  const underModal = useModalOpen();
+  const filesOver = useFileDrop(() => {
+    // Asked of the page itself, which can be ahead of the last render.
+    if (takesDrop && !modalOpen()) imports.startDropped();
+  });
   const control: ActionControl = {
     action: mainAction({
       account: account.state,
@@ -353,33 +364,37 @@ export function Library() {
           <AccountCorner account={account} terms={terms.state} />
         </div>
       </nav>
-      <main ref={main} className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
-        {place === "profile" && (
-          <Pane>
-            <ProfilePane
-              view={view}
-              profile={profile}
-              version={version}
-              control={control}
-              options={options}
-              playing={playing}
-              imports={imports}
-              deletions={deletions}
-              reviewRef={headerReview}
-            />
-          </Pane>
-        )}
-        {place === "settings" && (
-          <Pane>
-            <SettingsPane />
-          </Pane>
-        )}
-        {/* The frame's one live region for downloads, wherever they started. Not a status role: the account corner's
-            region is the frame's status. */}
-        <p aria-live="polite" aria-atomic="true" data-testid="download-announcer" className="sr-only">
-          {announcement}
-        </p>
-      </main>
+      {/* Holds the outline still over the part of the pane on screen, however far the pane is scrolled. */}
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <main ref={main} className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+          {place === "profile" && (
+            <Pane>
+              <ProfilePane
+                view={view}
+                profile={profile}
+                version={version}
+                control={control}
+                options={options}
+                playing={playing}
+                imports={imports}
+                deletions={deletions}
+                reviewRef={headerReview}
+              />
+            </Pane>
+          )}
+          {place === "settings" && (
+            <Pane>
+              <SettingsPane />
+            </Pane>
+          )}
+          {/* The frame's one live region for downloads, wherever they started. Not a status role: the account corner's
+              region is the frame's status. */}
+          <p aria-live="polite" aria-atomic="true" data-testid="download-announcer" className="sr-only">
+            {announcement}
+          </p>
+        </main>
+        <DropOutline shown={filesOver && takesDrop && !playing && !underModal} />
+      </div>
       {/* On a profile, focus goes to the header's Review terms if it shows one, or to the main action when the terms
           were opened from there. Elsewhere it goes back to the selected sidebar item. */}
       <PlayTermsDialog terms={terms} onClosed={afterTerms} />
