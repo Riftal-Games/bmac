@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-108 (packs in the Add-ons and Resource packs tabs)
-In progress: T-124 (launch tests clean up each other's folder) has passed review and is merging; T-112 (import a .mcaddon) and T-113 (delete a world or pack) are being built side by side. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+Last merged: T-124 (launch tests no longer clean up each other's folder)
+In progress: T-112 (import a .mcaddon) and T-113 (delete a world or pack) are being built side by side. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
 Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-114. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -39,7 +39,7 @@ Waiting on Nasir (S-1):
 | T-121 | Pass stack arguments correctly in the other GL calls the game imports | core | todo |
 | T-122 | Keep Ctrl+C from killing the check on the running game | backend | done |
 | T-123 | Keep the E2E app window drawing when it is covered or the Mac is busy | infra | done |
-| T-124 | Stop launch tests from removing the scratch folder another test is creating in | backend | in_progress |
+| T-124 | Stop launch tests from removing the scratch folder another test is creating in | backend | done |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | done |
