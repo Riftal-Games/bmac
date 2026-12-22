@@ -37,3 +37,4 @@ does.
 ## Log
 From T-119: listen with `getCurrentWebviewWindow().onDragDropEvent`. A plain `listen("tauri://drag-drop")` also hears drops on the sign-in window. Tauri puts full paths in the enter and drop events; the UI must not keep or show them.
 Nasir's check by hand must include one real drop from Finder: nothing else shows that a drop reaches the backend.
+From T-117: a drop can start an import while a delete confirmation is open, which the Import button cannot. Delete must then stay off until the lists have loaded again; test it.
