@@ -27,6 +27,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -38,7 +39,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde::{Deserialize, Serialize};
 
-use super::{Game, GameLog, Launch, LaunchError, Outcome, STOP_GRACE, write_error};
+use super::{Crash, Game, GameLog, Launch, LaunchError, Outcome, STOP_GRACE, write_error};
 use crate::gamebundle;
 
 /// The running game's record, in the data folder.
@@ -64,6 +65,10 @@ const STOPPER_POLL: Duration = Duration::from_millis(50);
 /// bmac process, whatever their environment.
 const PS: &str = "/bin/ps";
 const PS_ENV: [(&str, &str); 2] = [("LC_ALL", "C"), ("TZ", "UTC0")];
+
+/// How often one check asks `ps` while a SIGINT keeps ending it. A Ctrl+C ends at most one `ps`, so running out takes
+/// this many of them, each landing as a `ps` starts.
+const PS_TRIES: usize = 5;
 
 /// The tokens of `ps -o lstart`, as in `Sat Dec 19 10:49:42 2026`.
 const LSTART_TOKENS: usize = 5;
@@ -241,7 +246,8 @@ impl Playing {
     }
 
     /// Runs `wait` with a flag that turns true once `stop` does or a stop request names this game, then removes
-    /// the record and the request once the game has ended.
+    /// the record and the request once the game has ended. A game a SIGINT ended counts as stopped once `stop` is
+    /// true.
     fn watching(
         &self,
         stop: &AtomicBool,
@@ -266,7 +272,16 @@ impl Playing {
         if outcome.is_ok() {
             self.clear();
         }
-        outcome
+        // The game starts in bmac's process group and moves to its own a moment later, so the Ctrl+C that set `stop`
+        // can have ended it before any stop was sent.
+        let interrupted = Outcome::Crashed(Crash::Signal(Signal::INT.as_raw()));
+        outcome.map(|outcome| {
+            if outcome == interrupted && stop.load(Ordering::SeqCst) {
+                Outcome::Stopped
+            } else {
+                outcome
+            }
+        })
     }
 
     fn asked_to_stop(&self) -> bool {
@@ -550,16 +565,28 @@ fn probe(pid: u32) -> io::Result<Option<Process>> {
 
 /// [`probe`] through the `ps` at `ps`. `ps` exits 1 with no output for a pid that names no process; any other
 /// failure, or output on stderr, is an error, never a process that is gone.
+///
+/// The terminal sends Ctrl+C to all of bmac's process group, so `ps` runs in one of its own. It starts in bmac's and
+/// moves a moment later, so a Ctrl+C in between still ends it. That says nothing about `pid`, so `ps` is asked again,
+/// [`PS_TRIES`] times in all.
 fn probe_with(ps: &Path, pid: u32) -> io::Result<Option<Process>> {
     if pid <= 1 || i32::try_from(pid).is_err() {
         return Ok(None);
     }
-    let output = Command::new(ps)
+    let mut command = Command::new(ps);
+    command
         .args(["-p", &pid.to_string(), "-o", "lstart=", "-o", "comm="])
         .env_clear()
         .envs(PS_ENV)
-        .stdin(Stdio::null())
-        .output()?;
+        .process_group(0)
+        .stdin(Stdio::null());
+    let mut output = command.output()?;
+    for _ in 1..PS_TRIES {
+        if output.status.signal() != Some(Signal::INT.as_raw()) {
+            break;
+        }
+        output = command.output()?;
+    }
     let gone = output.status.code() == Some(1) && output.stderr.is_empty();
     if output.stdout.is_empty() && gone {
         return Ok(None);

@@ -1,6 +1,7 @@
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::process::Child;
+use std::sync::Arc;
 
 use super::*;
 
@@ -533,6 +534,122 @@ fn only_a_quiet_exit_1_from_ps_reads_as_a_process_that_is_gone() {
         );
     }
     assert!(probe_fake(&s.0.join("missing")).is_err());
+}
+
+#[test]
+fn a_ps_ended_by_ctrl_c_is_asked_again_and_its_next_answer_counts() {
+    let s = scratch("ps-again");
+    let first = "[ -e \"$0.asked\" ] || { touch \"$0.asked\"; kill -INT $$; }\n";
+    let line = "echo 'Sat Dec 19 10:49:42 2026 /x'\n";
+    let found = fake_ps(&s.0, "found", &format!("{first}{line}"));
+    let gone = fake_ps(&s.0, "gone", &format!("{first}exit 1\n"));
+    let failing = fake_ps(&s.0, "failing", &format!("{first}exit 2\n"));
+    assert_eq!(probe_fake(&found).unwrap().unwrap().executable, b"/x");
+    assert_eq!(probe_fake(&gone).unwrap(), None);
+    let error = probe_fake(&failing).unwrap_err();
+    assert!(error.to_string().contains("exit status: 2"), "{error}");
+}
+
+#[test]
+fn a_ps_that_every_try_ends_by_sigint_is_an_error_after_the_last() {
+    let s = scratch("ps-never");
+    let count = "echo asked >> \"$0.asked\"\n";
+    let asked = |ps: &Path| {
+        let text = fs::read_to_string(format!("{}.asked", ps.display())).unwrap();
+        text.lines().count()
+    };
+    let interrupted = fake_ps(&s.0, "interrupted", &format!("{count}kill -INT $$\n"));
+    let error = probe_fake(&interrupted).unwrap_err();
+    assert!(error.to_string().contains("SIGINT"), "{error}");
+    assert_eq!(asked(&interrupted), PS_TRIES);
+    // Any other end is an answer about ps, not about a Ctrl+C.
+    let killed = fake_ps(&s.0, "killed", &format!("{count}kill -KILL $$\n"));
+    assert!(probe_fake(&killed).is_err());
+    assert_eq!(asked(&killed), 1);
+}
+
+/// A `ps` that makes `ready`, then answers once `release` exists. A SIGINT ends it as one ends `/bin/ps`; the trap
+/// makes that so even when it arrives between two sleeps. A second one fails, so asking again cannot hide a `ps` that
+/// got the signal. It gives up after a minute or more, so a failed test
+/// leaves nothing running.
+const WAITING_PS: &str = "cd \"$(dirname \"$0\")\" || exit 2\n\
+     trap 'trap - INT; kill -INT $$' INT\n\
+     mkdir ready || exit 2\n\
+     i=0\n\
+     while [ ! -e release ]; do\n\
+     i=$((i+1)); [ $i -gt 1200 ] && exit 3\n\
+     sleep 0.05\n\
+     done\n\
+     echo 'Sat Dec 19 10:49:42 2026 /x'\n";
+
+/// The terminal sends Ctrl+C to every process in bmac's group. This test binary, run again as the leader of a group
+/// of its own, takes bmac's place, so the SIGINT reaches neither the other tests nor cargo.
+#[test]
+fn a_ctrl_c_while_ps_runs_does_not_fail_the_check() {
+    const CHILD: &str = "BMAC_CTRL_C_TEST_CHILD";
+    if let Some(ps) = std::env::var_os(CHILD) {
+        // Caught, as `bmac launch` does. An ignored SIGINT would stay ignored in ps.
+        let caught = Arc::new(AtomicBool::new(false));
+        signal_hook::flag::register(signal_hook::consts::SIGINT, caught).unwrap();
+        let found = probe_fake(Path::new(&ps)).unwrap();
+        assert_eq!(found.expect("no process").executable, b"/x");
+        return;
+    }
+    let s = scratch("ctrl-c");
+    let ps = fake_ps(&s.0, "ps", WAITING_PS);
+    let mut checker = Other(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "launch::running::tests::a_ctrl_c_while_ps_runs_does_not_fail_the_check",
+                "--nocapture",
+            ])
+            .env(CHILD, &ps)
+            .process_group(0)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !s.0.join("ready").exists() {
+        assert!(checker.still_running(), "the check ended before ps started");
+        assert!(Instant::now() < deadline, "ps never started");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let group = Pid::from_raw(checker.pid() as i32).unwrap();
+    kill_process_group(group, Signal::INT).unwrap();
+    fs::write(s.0.join("release"), b"").unwrap();
+
+    let stdout = io::read_to_string(checker.0.stdout.take().unwrap()).unwrap();
+    let stderr = io::read_to_string(checker.0.stderr.take().unwrap()).unwrap();
+    let status = checker.0.wait().unwrap();
+    assert!(status.success(), "{status}: {stdout}{stderr}");
+    assert!(
+        stdout.contains("1 passed"),
+        "the child ran no test: {stdout}"
+    );
+}
+
+/// How a game that `signal` ends before any stop reads to a wait whose stop flag is `stop`.
+fn ended_by(data: &Path, signal: &str, stop: bool) -> Outcome {
+    let game = start(data, "/bin/sh", &["-c", &format!("kill -{signal} $$")]);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while probe(game.pid()).unwrap().unwrap().executable != b"<defunct>" {
+        assert!(Instant::now() < deadline, "the game did not end");
+        thread::sleep(Duration::from_millis(10));
+    }
+    game.wait(&AtomicBool::new(stop)).unwrap()
+}
+
+#[test]
+fn a_game_ended_by_the_ctrl_c_that_stops_it_reads_as_stopped() {
+    let s = scratch("game-ctrl-c");
+    let crashed = |signal: Signal| Outcome::Crashed(Crash::Signal(signal.as_raw()));
+    assert_eq!(ended_by(&s.0, "INT", true), Outcome::Stopped);
+    // A SIGINT nobody asked bmac to stop for, and any other signal, is still a crash.
+    assert_eq!(ended_by(&s.0, "INT", false), crashed(Signal::INT));
+    assert_eq!(ended_by(&s.0, "KILL", true), crashed(Signal::KILL));
 }
 
 #[test]
