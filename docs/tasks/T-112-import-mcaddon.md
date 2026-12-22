@@ -28,6 +28,8 @@ none.
       the whole import and leaves the game folders unchanged. Tests.
 - [ ] CLI test: a fixture `.mcaddon` with one behaviour pack and one resource pack prints two lines and both are
       listed by `bmac content packs`.
+- [ ] An archive with more entries than the limit is refused before its entry list is read into memory, whatever count
+      its end record states. Tests, with a nested archive.
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Out of scope
@@ -40,3 +42,4 @@ none.
 ## Log
 From T-111: `pack::check` reads and validates a pack without changing anything, and `add` does the moves, so every item can be checked first. Imports take turns through a lock on the pack folder.
 main.rs is for help text only; ipc.rs and its tests only if a new `ContentError` variant needs a `disk` arm (T-114 replaces those).
+The entry limit before parsing was added during the build: a small `.mcaddon` could expand to an inner archive with some 20 million entries, all held in memory before the check.
