@@ -3,7 +3,7 @@ id: T-122
 title: Keep Ctrl+C from killing the check on the running game
 milestone: M1
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -16,12 +16,12 @@ Once `bmac launch` has started the game, Ctrl+C in the terminal stops it and `bm
 checking on the game's process.
 
 ## Acceptance
-- [ ] A test that fails before the fix: a SIGINT sent to bmac's process group while its `ps` is running does not make
+- [x] A test that fails before the fix: a SIGINT sent to bmac's process group while its `ps` is running does not make
       the process check fail. It does not depend on timing (a stand-in `ps` that waits, for example).
-- [ ] The `ps` that `launch/running.rs` starts no longer receives the terminal's Ctrl+C.
-- [ ] Any other helper process under `launch/` that shares bmac's process group is listed in the report, and fixed the
+- [x] The `ps` that `launch/running.rs` starts no longer receives the terminal's Ctrl+C.
+- [x] Any other helper process under `launch/` that shares bmac's process group is listed in the report, and fixed the
       same way if a Ctrl+C can turn it into a false error.
-- [ ] `scripts/gate.sh fast` passes.
+- [x] `scripts/gate.sh fast` passes.
 
 ## Out of scope
 - How the game itself is stopped.
@@ -38,3 +38,4 @@ Builder (1682b03; Opus 5.6) gave `ps` its own process group; review (Fable 5.2) 
 Round 1 (d07b35e, e196656): a new process sits in bmac's group for a moment before it joins its own, so a SIGINT then still ends it (154 of 2000 aimed runs). `ps` is asked again, five tries in all. The game has the same window, and bmac called that a crash and exited 1: a game ended by SIGINT after a stop was asked for now reads as stopped. The main session keeps that second fix here: the Goal needs it, and how bmac stops the game is unchanged. Real CLI, signal aimed at the window: 11 failures in 900 before, 0 in 2460 after.
 Review (Fable 5.2): PASS on e196656. No crash found that now reads as a normal stop: the app, `bmac stop` and other signals are unaffected. The reviewer could not reproduce the start window through the real CLI, only at unit level and in a C program (13 of 2000), so the 0 in 2460 rests on the builder's uncommitted harness. Accepted: a hand-sent SIGINT to the game with a Ctrl+C right after it reads as stopped; SIGTERM or Ctrl+Z to the whole group in that window is not handled.
 Full gate, second run: every Rust test passed, the Ctrl+C ones included; four app tests failed on the T-123 stall. Not a round against this task; to be run again.
+e1abe68 Merged. Full gate PASS on the third run; the first failed on the original bug, the second on the T-123 stall.
