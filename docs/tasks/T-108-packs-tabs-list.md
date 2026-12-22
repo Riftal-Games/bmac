@@ -3,7 +3,7 @@ id: T-108
 title: List the selected profile's packs in the Add-ons and Resource packs tabs
 milestone: M5
 area: ui
-status: in_progress
+status: done
 depends_on: [T-107]
 e2e: true
 paths:
@@ -19,14 +19,14 @@ Add-ons lists the profile's behaviour packs and Resource packs lists its resourc
 icon, name and version.
 
 ## Acceptance
-- [ ] `contentPacks(profileId): Promise<Pack[]>`, `Pack = { kind: "resource_pack" | "behavior_pack"; id; name;
+- [x] `contentPacks(profileId): Promise<Pack[]>`, `Pack = { kind: "resource_pack" | "behavior_pack"; id; name;
       version: string | null; hasIcon }`, built fresh; malformed answers reject with `unknown`. Tests.
-- [ ] Add-ons shows `behavior_pack` rows, Resource packs shows `resource_pack` rows, in the order given; each row has
+- [x] Add-ons shows `behavior_pack` rows, Resource packs shows `resource_pack` rows, in the order given; each row has
       the pack icon (through `contentIcon`, same rules as T-107) or the tab's tile, the name, and the version when
       known. Empty states stay as they are. Tests.
-- [ ] Both tabs share one load with the Worlds tab's triggers (profile selected, its game ended) and the same loading
+- [x] Both tabs share one load with the Worlds tab's triggers (profile selected, its game ended) and the same loading
       and failure states ("Couldn't load add-ons" / "Couldn't load resource packs" with Retry). Tests.
-- [ ] `scripts/gate.sh fast` passes.
+- [x] `scripts/gate.sh fast` passes.
 
 ## Out of scope
 - The mockup's on/off switch per add-on: the game turns packs on per world, in its own world settings, so bmac has no
@@ -43,3 +43,4 @@ Review (Opus 5.6): PASS; 19 deliberate breaks each failed a test. Left: every pa
 E2E (Sonnet 5.6, 4f809b4): PASS, 3 of 3 whole-suite runs, no stall. The main session read the spec and screenshots. Loading, failure and Retry are covered by unit tests only.
 Full gate FAIL: the T-123 stall, from the library spec's first test on, before any pack was seeded. Not a round against this task; to be run again.
 903cfbc: `showTab` awaits the tab before focusing it. With the click taken out, its three pack tests failed before and passed after; whole suite PASS. Waits for T-123 to merge.
+881ccd7 Merged. Full gate PASS, with the new pack tests in the library spec.
