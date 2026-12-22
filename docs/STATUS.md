@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-119 (dropped files, backend)
-In progress: T-117 (deleting from the content tabs) is in review again after a few changes; T-126 (a download test that sometimes fails) has passed review and is merging. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+Last merged: T-126 (the download test no longer depends on how fast the page draws)
+In progress: T-117 (deleting from the content tabs) is in review again after a few changes. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
 Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), next T-118 and T-120. Also todo: T-121 (other GL stack arguments, core).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -41,7 +41,7 @@ Waiting on Nasir (S-1):
 | T-123 | Keep the E2E app window drawing when it is covered or the Mac is busy | infra | done |
 | T-124 | Stop launch tests from removing the scratch folder another test is creating in | backend | done |
 | T-125 | Import a .mcaddon zipped with one folder around its packs | backend | done |
-| T-126 | Keep the E2E download test from missing the "Other files" label | infra | in_progress |
+| T-126 | Keep the E2E download test from missing the "Other files" label | infra | done |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | done |
