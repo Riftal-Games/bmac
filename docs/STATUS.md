@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-127 (the header in the smallest window)
-In progress: T-120 is merged and waits on Nasir's drop of a real file from Finder. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), all merged. Also todo: T-121 (other GL stack arguments, core), after Nasir's preview check.
+In progress: T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), all merged. Also todo: T-121 (other GL stack arguments, core), ready to start.
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -35,7 +35,7 @@ Waiting on Nasir (S-1):
 | T-074 | One launch sequence shared by the CLI and the app | backend | done |
 | T-075 | Stop the claim-release tests flaking | backend | done |
 | T-076 | Check the game again once a chosen version is saved | ui | done |
-| T-100 | Save real world previews instead of solid magenta | core | in_progress |
+| T-100 | Save real world previews instead of solid magenta | core | done |
 | T-121 | Pass stack arguments correctly in the other GL calls the game imports | core | todo |
 | T-122 | Keep Ctrl+C from killing the check on the running game | backend | done |
 | T-123 | Keep the E2E app window drawing when it is covered or the Mac is busy | infra | done |
@@ -71,7 +71,7 @@ Waiting on Nasir (S-1):
 | T-099 | Write the left-behind test's pid file only once its exit trap is set | backend | done |
 | T-001 | Show the app version in a window footer (trial task) | ui | done |
 | S-1 | Choose the engine base for bmac-core (ADR-001) | core | done (ADR-001 accepted) |
-| S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | in_progress |
+| S-13 | Find the libmaesdk that carries 1.26.71.1 to a loaded world (ADR-013) | core | done |
 | S-12 | Load 1.26.71.1's own protected libraries and reach a loaded world (ADR-012) | core | done |
 | S-11 | Get 1.26.71.1 to the main menu on bmac-core (ADR-010 options C, then D) | core | done |
 | S-10 | Run the latest game release on bmac-core with OpenGL ES 3.1 (ADR-010) | core | done |
@@ -190,7 +190,8 @@ S-8 uses the manual steps in docs/upstream/core-build.md. docs/upstream/licenses
 ## M5 content task list (planned 2026-12-21)
 Worlds, add-ons and resource packs in the profile's content tabs: list, icons, import (.mcworld, .mcpack,
 .mcaddon), delete, drop to import. Questions for Nasir: add-ons listed without on/off switches (the game turns packs on
-per world); one manual check after T-116 that an imported pack shows in the game.
+per world). Checked 2026-12-22: an imported pack shows
+in the game.
 
 | id | title | area | status |
 |---|---|---|---|

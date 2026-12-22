@@ -74,4 +74,7 @@ checkout of the launcher whose `core.lock` pins the fix:
    ```
 
 The fix works when the file's time is from this session and both pictures show the world. If the file is new and
-still magenta, the preview does not come from this copy or its source picture is empty too, and T-100 stays open.
+still magenta, the preview does not come from this copy or its source picture is empty too.
+
+Result on 2026-12-22, engine `0d1f1fa`, a new world on 1.26.71.1 played for about two minutes: the saved file is
+800x450, 72087 bytes, and shows the world, as does the game's world list. So the preview does come from this copy.

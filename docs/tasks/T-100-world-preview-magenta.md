@@ -3,7 +3,7 @@ id: T-100
 title: Save real world previews instead of solid magenta
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -17,9 +17,9 @@ paths:
 The world list in the game shows each world's preview picture, not a magenta tile.
 
 ## Acceptance
-- [ ] The cause is found and written in docs/upstream/ (which call produces the preview, and why it comes out magenta
+- [x] The cause is found and written in docs/upstream/ (which call produces the preview, and why it comes out magenta
       on ANGLE over MoltenVK).
-- [ ] After playing a world for a minute on 1.26.71.1, its `world_icon.jpeg` shows the world, and the game's world
+- [x] After playing a world for a minute on 1.26.71.1, its `world_icon.jpeg` shows the world, and the game's world
       list shows it. Evidence: the file converted to PNG, and a screenshot of the list (taken by Nasir if the agent
       has no Screen Recording permission).
 
@@ -40,3 +40,4 @@ Fix: override `glCopyImageSubDataEXT` (and the plain and OES names) in `setupGLO
 Builder (client 8aad4b9, core 0d1f1fa, launcher 2f2ba3f): a wrapper for the three `glCopyImageSubData` names; the shipped object passes the probe for the EXT and OES names and the old one fails it. Smoke launch on 1.26.71.1 PASS. Review (Fable 5.2): PASS; both Acceptance items stay open until Nasir sees a real preview, since nothing yet proves the icon writer uses this copy. Client `bmac` and core `ng` fast-forwarded. Steps for Nasir: docs/upstream/world-preview.md.
 a1610bc Merged the launcher's pin and docs. Full gate PASS. Open: Nasir's check of a real preview.
 2026-12-22: a build of main at 74fd93a and the engine 0d1f1fa are installed on the Mac with the magenta previews. Waiting for Nasir to play one of those worlds.
+Check in the game (2026-12-22, main session; a debug build of b75bce7 with the engine 0d1f1fa, 1.26.71.1, a separate test data folder on a different Mac from the one with the magenta previews): a new Creative world, played for about two minutes, then Save & Quit. `world_icon.jpeg` is 800x450 and 72087 bytes (the magenta ones were 6430), and its PNG shows the grass and water that were on screen. The game's world list shows the same picture. Closed. The two worlds with magenta previews get a new picture the next time each is played.
