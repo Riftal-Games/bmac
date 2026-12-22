@@ -166,7 +166,13 @@ fn an_id_something_already_has_is_passed_over() {
     fs::write(folder.join("level.dat"), LEVEL_DAT).unwrap();
 
     let mut ids = ["empty", "file", "link", "free", "unused"].into_iter();
-    let id = move_to_new_id(&folder, &parent, || Ok(ids.next().unwrap().to_owned())).unwrap();
+    let id = move_to_new_id(
+        &folder,
+        &parent,
+        || Ok(ids.next().unwrap().to_owned()),
+        &mut Moves::new(&mut |_| {}),
+    )
+    .unwrap();
     assert_eq!(id, "free");
     assert_eq!(names(&parent), ["empty", "file", "free", "link"]);
     assert_eq!(names(&parent.join("empty")), [""; 0]);
@@ -216,7 +222,7 @@ fn a_file_that_is_not_a_zip_is_not_content() {
 #[test]
 fn another_extension_is_not_content() {
     let s = Setup::new("other-extension");
-    for name in ["a.zip", "a.mcaddon", "mcworld", ".mcworld", "a.mcworld.txt"] {
+    for name in ["a.zip", "mcaddon", "mcworld", ".mcworld", "a.mcworld.txt"] {
         let file = s.file(name, &world_zip("", "A"));
         let error = import(&s.data, PROFILE, &file).unwrap_err();
         assert!(
@@ -299,7 +305,7 @@ fn a_game_that_starts_while_the_file_is_unpacked_stops_the_import() {
     let s = Setup::new("playing-late");
     let file = s.file("a.mcworld", &world_zip("", "A"));
     let mut game = None;
-    let error = import_with(&s.data, PROFILE, &file, &mut |_| {
+    let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
         game = Some(FakeGame::start(&s.data, PROFILE));
     })
     .unwrap_err();

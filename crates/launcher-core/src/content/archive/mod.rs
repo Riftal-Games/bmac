@@ -2,7 +2,7 @@
 //!
 //! The zip is untrusted input, so [`unpack`] works in two passes, as [`crate::apk::extract`] does. The first checks
 //! every entry without writing: its name, type, encryption and compression, and that no two entries land on one
-//! file. The second writes, holding the bytes it writes to [`Limits`]. Sizes the zip declares are never trusted for
+//! file. How many there are is checked before they are loaded ([`directory`]). The second writes, holding the bytes it writes to [`Limits`]. Sizes the zip declares are never trusted for
 //! that. No entry becomes a link, and the modes and times the zip gives are ignored.
 //!
 //! The temp folder is `<data dir>/profile-data/<profile id>/.import-<random>/`: outside `games/`, so the game never
@@ -15,6 +15,7 @@
 //! A linked `profile-data` or profile folder is refused. As in [`crate::apk::extract`], a process of the same user
 //! could swap in a link after the check; such a process can write the user's files anyway.
 
+mod directory;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +27,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::OFlags;
+use zip::read::{ArchiveOffset, Config};
 use zip::result::ZipError;
 use zip::{CompressionMethod, ZipArchive, ZipReadOptions};
 
@@ -47,7 +49,7 @@ const FINDER_FILE: &str = ".DS_Store";
 
 const COPY_BUFFER: usize = 64 * 1024;
 
-/// Bounds on what one archive may write.
+/// Bounds on what one archive may write, those it holds that are unpacked too included.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limits {
     /// Entries in the zip, skipped ones included. The folders made for them are held to the same number on their
@@ -73,6 +75,14 @@ impl Default for Limits {
 #[derive(Debug)]
 pub struct Unpacked {
     folder: TempFolder,
+    used: Used,
+}
+
+/// What unpacking has taken of its [`Limits`] so far.
+#[derive(Debug, Default)]
+struct Used {
+    entries: u64,
+    folders: u64,
     files: u64,
     bytes: u64,
 }
@@ -85,12 +95,25 @@ impl Unpacked {
 
     /// Files written.
     pub fn files(&self) -> u64 {
-        self.files
+        self.used.files
     }
 
     /// Bytes written to those files.
     pub fn bytes(&self) -> u64 {
-        self.bytes
+        self.used.bytes
+    }
+
+    /// Unpacks the zip `file`, one of the files this archive held, into the empty folder `root` as [`unpack`] does.
+    /// What it takes of `limits`, the ones this archive was unpacked with, adds to what is taken already.
+    pub(super) fn unpack_inner(
+        &mut self,
+        file: &Path,
+        root: &Path,
+        limits: &Limits,
+    ) -> Result<(), ArchiveError> {
+        let (mut archive, plan) = open_and_plan(file, limits, &mut self.used)?;
+        let used = &mut self.used;
+        Output { root, limits, used }.write_all(&mut archive, &plan)
     }
 }
 
@@ -109,32 +132,34 @@ pub fn unpack(
         remove_leftovers(&profile_folder);
     }
 
-    let mut archive = open(file, limits)?;
-    let plan = plan(&archive, limits)?;
+    let mut used = Used::default();
+    let (mut archive, plan) = open_and_plan(file, limits, &mut used)?;
 
     fs::create_dir_all(&profile_folder).map_err(ArchiveError::Write)?;
     let folder = TempFolder::create(&profile_folder, TEMP_PREFIX).map_err(ArchiveError::Write)?;
     let mut output = Output {
         root: &folder.path,
         limits,
-        folders: 0,
-        files: 0,
-        bytes: 0,
+        used: &mut used,
     };
-    for planned in &plan {
-        output.write(&mut archive, planned)?;
-    }
-    let Output { files, bytes, .. } = output;
-    Ok(Unpacked {
-        folder,
-        files,
-        bytes,
-    })
+    output.write_all(&mut archive, &plan)?;
+    Ok(Unpacked { folder, used })
 }
 
 type Archive = ZipArchive<BufReader<File>>;
 
-fn open(path: &Path, limits: &Limits) -> Result<Archive, ArchiveError> {
+/// The first pass. Writes nothing.
+fn open_and_plan(
+    file: &Path,
+    limits: &Limits,
+    used: &mut Used,
+) -> Result<(Archive, Vec<Planned>), ArchiveError> {
+    let archive = open(file, limits, used)?;
+    let plan = plan(&archive, limits, used)?;
+    Ok((archive, plan))
+}
+
+fn open(path: &Path, limits: &Limits, used: &mut Used) -> Result<Archive, ArchiveError> {
     // O_NONBLOCK keeps a FIFO from blocking the open. The player chose this file, so a link to it is followed.
     let file = OpenOptions::new()
         .read(true)
@@ -144,8 +169,17 @@ fn open(path: &Path, limits: &Limits) -> Result<Archive, ArchiveError> {
     if !file.metadata().map_err(ArchiveError::Open)?.is_file() {
         return Err(ArchiveError::NotAFile);
     }
-    let archive = ZipArchive::new(BufReader::new(file)).map_err(ArchiveError::Zip)?;
-    if archive.len() as u64 > limits.max_entries {
+    let mut file = BufReader::new(file);
+    let directory = directory::check(&mut file, limits, used)?;
+    let config = Config {
+        archive_offset: ArchiveOffset::Known(directory.archive_start),
+    };
+    let archive = ZipArchive::with_config(config, file).map_err(ArchiveError::Zip)?;
+    if archive.central_directory_start() != directory.start {
+        return Err(directory::invalid("the zip reader found another directory"));
+    }
+    used.entries += archive.len() as u64;
+    if used.entries > limits.max_entries {
         return Err(ArchiveError::TooManyEntries {
             limit: limits.max_entries,
         });
@@ -166,7 +200,7 @@ struct Planned {
 }
 
 /// Checks every entry and lists what to make. Writes nothing.
-fn plan(archive: &Archive, limits: &Limits) -> Result<Vec<Planned>, ArchiveError> {
+fn plan(archive: &Archive, limits: &Limits, used: &Used) -> Result<Vec<Planned>, ArchiveError> {
     let mut planned = Vec::new();
     let mut taken = Taken::default();
     for index in 0..archive.len() {
@@ -208,7 +242,7 @@ fn plan(archive: &Archive, limits: &Limits) -> Result<Vec<Planned>, ArchiveError
         if !taken.claim(&path, is_dir) {
             return Err(ArchiveError::Collision { entry: index });
         }
-        if taken.folders.len() as u64 > limits.max_entries {
+        if used.folders + taken.folders.len() as u64 > limits.max_entries {
             return Err(ArchiveError::TooManyFolders {
                 limit: limits.max_entries,
             });
@@ -273,12 +307,15 @@ fn parent(path: &str) -> Option<&str> {
 struct Output<'a> {
     root: &'a Path,
     limits: &'a Limits,
-    folders: u64,
-    files: u64,
-    bytes: u64,
+    used: &'a mut Used,
 }
 
 impl Output<'_> {
+    fn write_all(&mut self, archive: &mut Archive, plan: &[Planned]) -> Result<(), ArchiveError> {
+        plan.iter()
+            .try_for_each(|planned| self.write(archive, planned))
+    }
+
     fn write(&mut self, archive: &mut Archive, planned: &Planned) -> Result<(), ArchiveError> {
         if planned.is_dir {
             return self.make_folder(&planned.path, planned.entry);
@@ -302,9 +339,9 @@ impl Output<'_> {
         }
         match made {
             Ok(()) => {
-                self.folders += 1;
+                self.used.folders += 1;
                 // The first pass counts folders that differ only in case as one; a case-sensitive volume does not.
-                if self.folders > self.limits.max_entries {
+                if self.used.folders > self.limits.max_entries {
                     return Err(ArchiveError::TooManyFolders {
                         limit: self.limits.max_entries,
                     });
@@ -348,7 +385,7 @@ impl Output<'_> {
                 io::ErrorKind::AlreadyExists => ArchiveError::Collision { entry: index },
                 _ => ArchiveError::Write(error),
             })?;
-        let left = self.limits.max_total_bytes - self.bytes;
+        let left = self.limits.max_total_bytes - self.used.bytes;
         let written = copy_capped(entry, self.limits.max_file_bytes.min(left), &mut file).map_err(
             |error| match error {
                 CopyError::Read(error) => refuse(EntryProblem::Read(ZipError::Io(error))),
@@ -365,8 +402,8 @@ impl Output<'_> {
         if written != declared {
             return Err(refuse(EntryProblem::SizeMismatch));
         }
-        self.files += 1;
-        self.bytes += written;
+        self.used.files += 1;
+        self.used.bytes += written;
         Ok(())
     }
 }
@@ -528,6 +565,10 @@ pub enum ArchiveError {
     TooManyFolders {
         limit: u64,
     },
+    /// The list of entries takes more bytes than this.
+    DirectoryTooLarge {
+        limit: u64,
+    },
     Entry {
         entry: usize,
         problem: EntryProblem,
@@ -561,6 +602,9 @@ impl fmt::Display for ArchiveError {
             }
             Self::TooManyFolders { limit } => {
                 write!(f, "the archive has more than {limit} folders")
+            }
+            Self::DirectoryTooLarge { limit } => {
+                write!(f, "the archive's list of entries is over {limit} bytes")
             }
             Self::Entry { entry, problem } => {
                 write!(f, "entry {} of the archive: {problem}", entry + 1)

@@ -234,6 +234,7 @@ impl From<ContentError> for ErrorKind {
             | ContentError::Read(_)
             | ContentError::NotContent
             | ContentError::Unsupported
+            | ContentError::RepeatedPack
             | ContentError::Archive(_)
             | ContentError::Playing
             | ContentError::GameCheck(_)

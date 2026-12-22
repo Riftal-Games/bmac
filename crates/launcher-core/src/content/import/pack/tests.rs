@@ -1,12 +1,14 @@
+use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::Duration;
 
 use super::*;
-use crate::content::archive::Limits;
+use crate::content::archive::{self, Limits};
 use crate::content::fixture::{FakeGame, pack_zip, world_zip, zip};
 use crate::content::import::tests::{Setup, names};
-use crate::content::import::{Imported, import, import_with};
+use crate::content::import::{Added, Imported, Step, import, import_with};
 use crate::content::tests::PROFILE;
 use crate::content::{ItemKind, packs};
 
@@ -296,7 +298,10 @@ fn something_else_with_the_uuids_name_is_left_alone() {
 fn seen_at_each_move(s: &Setup) -> Vec<Vec<String>> {
     let file = s.file("new.mcpack", &resource_pack("New"));
     let mut seen = Vec::new();
-    import_with(&s.data, PROFILE, &file, &mut |_| seen.push(whole_packs(s))).unwrap();
+    import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
+        seen.push(whole_packs(s))
+    })
+    .unwrap();
     seen
 }
 
@@ -360,7 +365,9 @@ fn the_packs_folder_never_goes_missing_while_two_packs_trade_places() {
                 fs::create_dir(&waiting)?;
                 let replaced = vec![(UUID.to_owned(), folder.clone())];
                 let packs = resource_packs(&s);
-                swap(&waiting, &packs, UUID, replaced, &temp, &mut |_| {})
+                let mut reached = |_| {};
+                let mut moves = Moves::new(&mut reached);
+                swap(&waiting, &packs, UUID, replaced, &temp, &mut moves)
             })
             .collect();
         done.store(true, Ordering::Relaxed);
@@ -386,10 +393,10 @@ fn a_pack_that_cannot_be_moved_out_puts_everything_back() {
         let before = whole_packs(&s);
         let file = s.file("new.mcpack", &resource_pack("New"));
         let mut moves = 0;
-        let error = import_with(&s.data, PROFILE, &file, &mut |step| {
+        let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
             // A kill while everything is moved back leaves a whole pack too.
             assert!(!whole_packs(&s).is_empty(), "{case}");
-            if step != Step::PackMoved {
+            if step != Step::Moved {
                 return;
             }
             moves += 1;
@@ -441,8 +448,8 @@ fn the_new_pack_stays_when_the_old_one_cannot_be_put_back() {
     existing(&s, UUID, "Old", UUID);
     existing(&s, "a", "Older", UUID);
     let file = s.file("new.mcpack", &resource_pack("New"));
-    let error = import_with(&s.data, PROFILE, &file, &mut |step| {
-        if step == Step::PackMoved {
+    let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if step == Step::Moved {
             set_mode(&resource_packs(&s), 0o555);
         }
     })
@@ -477,6 +484,31 @@ fn imports_of_one_pack_at_the_same_time_leave_one_whole_pack() {
     s.assert_no_temp_folder();
 }
 
+/// Two imports that take the same locks in different orders would wait for each other for ever.
+#[test]
+fn an_import_waiting_for_one_pack_folder_does_not_hold_a_later_one() {
+    let s = Setup::new("pack-lock-order");
+    let [first, second] = ["a", "b"].map(|name| {
+        let folder = s.data.join(name);
+        fs::create_dir(&folder).unwrap();
+        folder
+    });
+    let held = File::open(&first).unwrap();
+    held.lock().unwrap();
+    thread::scope(|scope| {
+        let waiting = scope.spawn(|| lock([&*second, &*first, &*second].into_iter()).unwrap());
+        // Long enough for the other thread to take `b`, were it to start there.
+        thread::sleep(Duration::from_millis(200));
+        let waited = !waiting.is_finished();
+        let second_free = File::open(&second).unwrap().try_lock();
+        // Before any check, as the thread would never end after a failed one.
+        held.unlock().unwrap();
+        assert_eq!(waiting.join().unwrap().len(), 2);
+        assert!(waited);
+        second_free.unwrap();
+    });
+}
+
 #[test]
 fn a_running_game_keeps_the_pack_it_has() {
     let s = Setup::new("pack-playing");
@@ -484,7 +516,7 @@ fn a_running_game_keeps_the_pack_it_has() {
     let before = whole_packs(&s);
     let file = s.file("new.mcpack", &resource_pack("New"));
     let mut game = None;
-    let late = import_with(&s.data, PROFILE, &file, &mut |_| {
+    let late = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
         game = Some(FakeGame::start(&s.data, PROFILE));
     })
     .unwrap_err();

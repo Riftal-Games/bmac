@@ -1,27 +1,40 @@
-//! Adds a world or pack file to a profile's game data.
+//! Adds what a world, pack or add-on file holds to a profile's game data.
 //!
-//! The file is unpacked beside `games/` ([`archive`]), and what it holds is moved into place with one rename, so
-//! the game folders gain a whole world or pack, or nothing. Every world import makes a new folder. A pack takes the
-//! place of the profile's packs of its kind with its uuid ([`pack`]).
+//! The file is unpacked beside `games/` ([`archive`]), and each world or pack in it is moved into place with one
+//! rename, so the game folders gain a whole one or nothing. Every world import makes a new folder. A pack takes the
+//! place of the profile's packs of its kind with its uuid ([`pack`]). An add-on can hold several worlds and packs
+//! ([`addon`]).
 //!
-//! An import is refused while the profile's game runs, checked before unpacking and again right before the rename.
-//! Nothing keeps a game from starting between that second check and the rename: one that does sees the world or pack
-//! whole or not at all.
+//! All of a file's items are added or none. Everything is unpacked and checked before the first rename. An error
+//! after it, a full disk say, moves back what was moved, the last item first. Two things can still leave the profile
+//! with some of the items:
 //!
-//! Missing folders down to the one for the item's kind are made. As in [`archive`], a link in the place of one is
+//! - bmac is killed between two renames. The items up to there stay added.
+//! - Moving an item back fails as well. That item stays added; the others are still moved back.
+//!
+//! Either way each world and pack is whole, no world the profile had is touched, and of each pack the profile has the
+//! old one or the new one, as [`pack`] says. Importing the file again adds the rest, and its worlds once more.
+//!
+//! An import is refused while the profile's game runs, checked before unpacking and again right before the first
+//! rename. Nothing keeps a game from starting between that second check and the renames: one that does sees each world
+//! or pack whole or not at all.
+//!
+//! Missing folders down to the one for each item's kind are made. As in [`archive`], a link in the place of one is
 //! refused, and a process of the same user that swaps one in after the check is not guarded against.
 
+mod addon;
 mod pack;
 #[cfg(test)]
 mod tests;
 
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{CWD, RenameFlags, renameat_with};
-use rustix::io::Errno;
 
+use self::pack::NewPack;
 use super::archive::{self, Limits};
 use super::{ContentError, ItemKind, LEVEL_DAT_FILE};
 use crate::launch::{self, LaunchError, RUNNING_FILE};
@@ -31,6 +44,9 @@ const WORLD_EXTENSION: &str = "mcworld";
 
 /// The extension of a pack file, in any case.
 const PACK_EXTENSION: &str = "mcpack";
+
+/// The extension of an add-on file, in any case.
+const ADDON_EXTENSION: &str = "mcaddon";
 
 const NEW_ID_CHARS: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -72,62 +88,250 @@ impl Added {
     }
 }
 
-/// Adds the `.mcworld` or `.mcpack` file `file` to the profile `profile_id`: a world as a new world, a pack in place
-/// of any the profile has with its uuid. The file's `level.dat` or `manifest.json` is at its root, or in the only
-/// folder there; files beside that folder are left out.
+/// Adds the `.mcworld`, `.mcpack` or `.mcaddon` file `file` to the profile `profile_id`: a world as a new world, a
+/// pack in place of any the profile has with its uuid, and each world and pack in an add-on, in the order of their
+/// names there. A world's `level.dat` or a pack's `manifest.json` is at its file's root, or in the only folder there;
+/// files beside that folder are left out.
 pub fn import(data_dir: &Path, profile_id: &str, file: &Path) -> Result<Imported, ContentError> {
-    import_with(data_dir, profile_id, file, &mut |_| {})
+    import_with(data_dir, profile_id, file, &Limits::default(), &mut |_| {})
 }
 
 /// A point an import has reached, where a test can look at what a kill would leave, or get in the way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
-    /// The file is unpacked, and the second look for a running game is still to come.
+    /// Everything is unpacked and checked, and the second look for a running game is still to come.
     Unpacked,
-    /// A rename into or out of the profile's pack folder is done.
-    PackMoved,
+    /// A rename into or out of one of the profile's game folders is done.
+    Moved,
 }
 
-/// [`import`], calling `reached` at each [`Step`].
+/// [`import`] within `limits`, calling `reached` at each [`Step`].
 fn import_with(
     data_dir: &Path,
     profile_id: &str,
     file: &Path,
+    limits: &Limits,
     reached: &mut dyn FnMut(Step),
 ) -> Result<Imported, ContentError> {
     super::known_profile(data_dir, profile_id)?;
-    let is_pack = has_extension(file, PACK_EXTENSION);
-    if !is_pack && !has_extension(file, WORLD_EXTENSION) {
-        return Err(ContentError::NotContent);
+    let kind = FileKind::of(file).ok_or(ContentError::NotContent)?;
+    refuse_while_playing(data_dir, profile_id)?;
+    let mut unpacked = archive::unpack(data_dir, profile_id, file, limits)?;
+    let temp = archive::temp_folder(data_dir, profile_id).map_err(ContentError::Write)?;
+    let items = match kind {
+        FileKind::World => vec![Item::world(unpacked.path())?],
+        FileKind::Pack => vec![Item::Pack(pack::check(unpacked.path())?)],
+        FileKind::AddOn => addon::items(&mut unpacked, temp.path(), limits)?,
+    };
+    reached(Step::Unpacked);
+    let added = add(data_dir, profile_id, items, temp.path(), reached)?;
+    Ok(Imported { added })
+}
+
+/// What a file to import is, by its extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileKind {
+    World,
+    Pack,
+    AddOn,
+}
+
+impl FileKind {
+    fn of(file: &Path) -> Option<Self> {
+        let extension = file.extension()?;
+        [
+            (WORLD_EXTENSION, Self::World),
+            (PACK_EXTENSION, Self::Pack),
+            (ADDON_EXTENSION, Self::AddOn),
+        ]
+        .into_iter()
+        .find_map(|(wanted, kind)| extension.eq_ignore_ascii_case(wanted).then_some(kind))
+    }
+}
+
+/// A world or pack that can be added, still where it was unpacked.
+#[derive(Debug)]
+enum Item {
+    /// The world in this folder.
+    World(PathBuf),
+    Pack(NewPack),
+}
+
+impl Item {
+    /// Finds the world in the unpacked archive at `unpacked`. Changes nothing.
+    fn world(unpacked: &Path) -> Result<Self, ContentError> {
+        root_with(unpacked, LEVEL_DAT_FILE).map(Self::World)
+    }
+
+    fn kind(&self) -> ItemKind {
+        match self {
+            Self::World(_) => ItemKind::World,
+            Self::Pack(pack) => pack.kind().into(),
+        }
+    }
+
+    fn folder(&self) -> &Path {
+        match self {
+            Self::World(folder) => folder,
+            Self::Pack(pack) => pack.folder(),
+        }
+    }
+}
+
+/// An item about to be moved into place.
+struct Ready {
+    item: Item,
+    /// The game folder for its kind.
+    parent: PathBuf,
+    /// A temp folder of its own, which holds the item as `new`.
+    temp: PathBuf,
+}
+
+impl Ready {
+    fn waiting(&self) -> PathBuf {
+        self.temp.join("new")
+    }
+}
+
+/// Moves `items` into the profile's folders for their kinds, and the packs they replace into the temp folder `temp`.
+/// On an error, moves everything back as far as that works.
+fn add(
+    data_dir: &Path,
+    profile_id: &str,
+    items: Vec<Item>,
+    temp: &Path,
+    reached: &mut dyn FnMut(Step),
+) -> Result<Vec<Added>, ContentError> {
+    let mut ready = Vec::with_capacity(items.len());
+    for (n, item) in items.into_iter().enumerate() {
+        let parent = super::make_content_folder(data_dir, profile_id, item.kind().folder())?;
+        let temp = temp.join(format!("item-{n}"));
+        fs::create_dir(&temp).map_err(ContentError::Write)?;
+        let ready_item = Ready { item, parent, temp };
+        // The item can be the unpacked archive's own temp folder. A pack trading places from there would leave the
+        // old pack in that folder's place without its lock, which stays with the folder it was taken on.
+        fs::rename(ready_item.item.folder(), ready_item.waiting()).map_err(ContentError::Write)?;
+        ready.push(ready_item);
+    }
+
+    let pack_folders = ready
+        .iter()
+        .filter(|ready| matches!(ready.item, Item::Pack(_)))
+        .map(|ready| &*ready.parent);
+    let _locks = pack::lock(pack_folders)?;
+    let mut replaced = Vec::with_capacity(ready.len());
+    for Ready { item, parent, .. } in &ready {
+        replaced.push(match item {
+            Item::World(_) => Vec::new(),
+            Item::Pack(pack) => pack.replaces(parent)?,
+        });
     }
     refuse_while_playing(data_dir, profile_id)?;
-    let archive = archive::unpack(data_dir, profile_id, file, &Limits::default())?;
-    reached(Step::Unpacked);
-    let added = if is_pack {
-        pack::check(archive.path())?.add(data_dir, profile_id, reached)?
-    } else {
-        add_world(data_dir, profile_id, archive.path())?
-    };
-    Ok(Imported { added: vec![added] })
+
+    let mut moves = Moves::new(reached);
+    let ids: io::Result<Vec<String>> = ready
+        .iter()
+        .zip(replaced)
+        .enumerate()
+        .map(|(n, (ready, replaced))| {
+            moves.item = n;
+            let (waiting, parent) = (ready.waiting(), &ready.parent);
+            match &ready.item {
+                Item::World(_) => move_to_new_id(&waiting, parent, new_id, &mut moves),
+                Item::Pack(pack) => pack::swap(
+                    &waiting,
+                    parent,
+                    pack.uuid(),
+                    replaced,
+                    &ready.temp,
+                    &mut moves,
+                ),
+            }
+        })
+        .collect();
+    let ids = ids.map_err(|error| {
+        moves.undo();
+        ContentError::Write(error)
+    })?;
+    let added = ready.iter().zip(ids).map(|(ready, id)| {
+        let folder = ready.parent.join(&id);
+        let (id, name) = match &ready.item {
+            Item::World(_) => {
+                let world = super::world(&folder, id);
+                (world.id, world.name)
+            }
+            Item::Pack(new) => {
+                let pack = super::pack(&folder, new.kind(), id);
+                (pack.id, pack.name)
+            }
+        };
+        Added {
+            kind: ready.item.kind(),
+            id,
+            name,
+        }
+    });
+    Ok(added.collect())
 }
 
-fn has_extension(file: &Path, wanted: &str) -> bool {
-    file.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(wanted))
+/// The renames an import has done in the game folders, kept so that they can be taken back.
+struct Moves<'a> {
+    /// The number of the item being moved.
+    item: usize,
+    done: Vec<Move>,
+    /// Called after every rename, those that take one back included.
+    reached: &'a mut dyn FnMut(Step),
 }
 
-/// Moves the world in the unpacked archive at `unpacked` into the profile's worlds folder.
-fn add_world(data_dir: &Path, profile_id: &str, unpacked: &Path) -> Result<Added, ContentError> {
-    let world = root_with(unpacked, LEVEL_DAT_FILE)?;
-    let worlds = super::make_content_folder(data_dir, profile_id, ItemKind::World.folder())?;
-    refuse_while_playing(data_dir, profile_id)?;
-    let id = move_to_new_id(&world, &worlds, new_id).map_err(ContentError::Write)?;
-    let world = super::world(&worlds.join(&id), id);
-    Ok(Added {
-        kind: ItemKind::World,
-        id: world.id,
-        name: world.name,
-    })
+struct Move {
+    item: usize,
+    from: PathBuf,
+    to: PathBuf,
+    how: RenameFlags,
+}
+
+impl<'a> Moves<'a> {
+    fn new(reached: &'a mut dyn FnMut(Step)) -> Self {
+        Self {
+            item: 0,
+            done: Vec::new(),
+            reached,
+        }
+    }
+
+    /// Renames `from` to `to`. `how` is `NOREPLACE` or `EXCHANGE`, so nothing is ever lost to a rename.
+    fn rename(&mut self, from: &Path, to: &Path, how: RenameFlags) -> io::Result<()> {
+        renameat_with(CWD, from, CWD, to, how)?;
+        self.done.push(Move {
+            item: self.item,
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            how,
+        });
+        (self.reached)(Step::Moved);
+        Ok(())
+    }
+
+    /// Takes the renames back, last first. Where one cannot be, the item's earlier ones stand: a new pack leaves only
+    /// once every pack it replaced is back.
+    fn undo(&mut self) {
+        let mut stuck = None;
+        for Move {
+            item,
+            from,
+            to,
+            how,
+        } in mem::take(&mut self.done).into_iter().rev()
+        {
+            if stuck == Some(item) {
+                continue;
+            }
+            match renameat_with(CWD, &to, CWD, &from, how) {
+                Ok(()) => (self.reached)(Step::Moved),
+                Err(_) => stuck = Some(item),
+            }
+        }
+    }
 }
 
 /// The folder holding the regular file `marker`: `unpacked` itself, or the only folder in it.
@@ -154,14 +358,15 @@ fn move_to_new_id(
     folder: &Path,
     parent: &Path,
     mut ids: impl FnMut() -> io::Result<String>,
+    moves: &mut Moves,
 ) -> io::Result<String> {
     loop {
         let id = ids()?;
         // A plain rename would replace an empty folder.
-        match renameat_with(CWD, folder, CWD, parent.join(&id), RenameFlags::NOREPLACE) {
+        match moves.rename(folder, &parent.join(&id), RenameFlags::NOREPLACE) {
             Ok(()) => return Ok(id),
-            Err(Errno::EXIST) => {}
-            Err(errno) => return Err(errno.into()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
         }
     }
 }

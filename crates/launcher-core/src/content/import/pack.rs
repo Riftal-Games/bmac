@@ -11,24 +11,26 @@
 //! 2. Any other pack it replaces is then moved out. A kill in between leaves such a pack beside the new one, and the
 //!    next import of the pack removes it.
 //!
-//! What is replaced goes to a temp folder of [`archive`], whose lock keeps other imports from deleting it, and is
-//! deleted once everything has been moved. An error before that moves it all back. Should moving back fail as well,
-//! the new pack stays and what could not be moved back is deleted: only ever packs the new one replaces.
+//! What is replaced goes to a temp folder of [`archive`](crate::content::archive), whose lock keeps other imports from
+//! deleting it, and is deleted once everything has been moved, the other items of an add-on included. An error before
+//! that moves it all back. Should moving back fail as well, the new pack stays and what could not be moved back is
+//! deleted: only ever packs the new one replaces.
 //!
 //! One import at a time changes a pack folder: each holds an exclusive `flock` on it from looking for the packs to
-//! replace until its last rename.
+//! replace until its last rename ([`lock`]).
 
 #[cfg(test)]
 mod tests;
 
-use std::fs::{self, File};
+use std::collections::BTreeSet;
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::fs::RenameFlags;
 
-use super::{Added, Step, refuse_while_playing, root_with};
-use crate::content::{self, ContentError, MANIFEST_FILE, PackKind, archive};
+use super::{Moves, root_with};
+use crate::content::{self, ContentError, MANIFEST_FILE, PackKind};
 
 /// The module types that make a pack a behaviour pack, whatever its other modules are.
 const BEHAVIOR_MODULES: [&str; 4] = ["data", "script", "javascript", "client_data"];
@@ -79,34 +81,44 @@ fn is_uuid(text: &str) -> bool {
 }
 
 impl NewPack {
-    /// Moves the pack into the profile's folder for its kind, and the packs it replaces out.
-    pub(super) fn add(
-        self,
-        data_dir: &Path,
-        profile_id: &str,
-        reached: &mut dyn FnMut(Step),
-    ) -> Result<Added, ContentError> {
-        let packs = content::make_content_folder(data_dir, profile_id, self.kind.folder())?;
-        // Locals drop in reverse, so the replaced packs in here are deleted after `lock` is released.
-        let temp = archive::temp_folder(data_dir, profile_id).map_err(ContentError::Write)?;
-        // The pack can be the unpacked archive's own temp folder. Trading places from there would leave the old pack
-        // in that folder's place without its lock, which stays with the folder it was taken on.
-        let waiting = temp.path().join("new");
-        fs::rename(&self.folder, &waiting).map_err(ContentError::Write)?;
-
-        let lock = File::open(&packs).map_err(ContentError::Read)?;
-        lock.lock().map_err(ContentError::Write)?;
-        refuse_while_playing(data_dir, profile_id)?;
-        let replaced = with_uuid(&packs, &self.uuid)?;
-        let id = swap(&waiting, &packs, &self.uuid, replaced, temp.path(), reached)
-            .map_err(ContentError::Write)?;
-        let pack = content::pack(&packs.join(&id), self.kind, id);
-        Ok(Added {
-            kind: self.kind.into(),
-            id: pack.id,
-            name: pack.name,
-        })
+    pub(super) fn folder(&self) -> &Path {
+        &self.folder
     }
+
+    pub(super) fn kind(&self) -> PackKind {
+        self.kind
+    }
+
+    pub(super) fn uuid(&self) -> &str {
+        &self.uuid
+    }
+
+    /// Whether a profile can have only one of the two.
+    pub(super) fn same_as(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.uuid == other.uuid
+    }
+
+    /// The packs in the folder `packs` that this one is to replace, each as its id and folder.
+    pub(super) fn replaces(&self, packs: &Path) -> Result<Vec<(String, PathBuf)>, ContentError> {
+        with_uuid(packs, &self.uuid)
+    }
+}
+
+/// Waits for the lock of each of `pack_folders`, which may name a folder more than once, and holds them until the
+/// result is dropped. Every import takes them in the order of their paths, so two never wait for each other.
+pub(super) fn lock<'a>(
+    pack_folders: impl Iterator<Item = &'a Path>,
+) -> Result<Vec<File>, ContentError> {
+    // A second lock on one folder would wait for the first for ever.
+    let folders: BTreeSet<&Path> = pack_folders.collect();
+    folders
+        .into_iter()
+        .map(|folder| {
+            let folder = File::open(folder).map_err(ContentError::Read)?;
+            folder.lock().map_err(ContentError::Write)?;
+            Ok(folder)
+        })
+        .collect()
 }
 
 /// The packs in the folder `packs` whose manifest gives `uuid`, in any case but otherwise exactly, each as its id and
@@ -124,24 +136,17 @@ fn with_uuid(packs: &Path, uuid: &str) -> Result<Vec<(String, PathBuf)>, Content
 }
 
 /// Moves the pack at `waiting` into the folder `packs` and those in `replaced` to `temp`, and returns the new pack's
-/// id. On an error, moves everything back as far as that works. Calls `reached` after every rename, moving back
-/// included.
-fn swap(
+/// id. On an error, the renames done so far are left for the caller to undo.
+pub(super) fn swap(
     waiting: &Path,
     packs: &Path,
     uuid: &str,
     mut replaced: Vec<(String, PathBuf)>,
     temp: &Path,
-    reached: &mut dyn FnMut(Step),
+    moves: &mut Moves,
 ) -> io::Result<String> {
-    let mut rename = |from: &Path, to: &Path, how: RenameFlags| -> io::Result<()> {
-        renameat_with(CWD, from, CWD, to, how)?;
-        reached(Step::PackMoved);
-        Ok(())
-    };
-
     let mut number = 1;
-    let (id, how) = loop {
+    let id = loop {
         let name = match number {
             1 => uuid.to_owned(),
             _ => format!("{uuid}-{number}"),
@@ -151,28 +156,17 @@ fn swap(
             .position(|(id, _)| id.eq_ignore_ascii_case(&name));
         if let Some(at) = same_name {
             let (id, folder) = replaced.swap_remove(at);
-            rename(waiting, &folder, RenameFlags::EXCHANGE)?;
-            break (id, RenameFlags::EXCHANGE);
+            moves.rename(waiting, &folder, RenameFlags::EXCHANGE)?;
+            break id;
         }
-        match rename(waiting, &packs.join(&name), RenameFlags::NOREPLACE) {
-            Ok(()) => break (name, RenameFlags::NOREPLACE),
+        match moves.rename(waiting, &packs.join(&name), RenameFlags::NOREPLACE) {
+            Ok(()) => break name,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
             Err(error) => return Err(error),
         }
     };
-
-    let mut undo = vec![(packs.join(&id), waiting.to_path_buf(), how)];
     for (n, (_, folder)) in replaced.into_iter().enumerate() {
-        let out = temp.join(n.to_string());
-        if let Err(error) = rename(&folder, &out, RenameFlags::NOREPLACE) {
-            // Last move first, so the new pack leaves only once every pack it replaced is back.
-            let _ = undo
-                .iter()
-                .rev()
-                .try_for_each(|(from, to, how)| rename(from, to, *how));
-            return Err(error);
-        }
-        undo.push((out, folder, RenameFlags::NOREPLACE));
+        moves.rename(&folder, &temp.join(n.to_string()), RenameFlags::NOREPLACE)?;
     }
     Ok(id)
 }

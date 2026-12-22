@@ -499,9 +499,7 @@ fn folders_are_counted_as_they_are_made() {
     let mut output = Output {
         root: &setup.data,
         limits: &limits,
-        folders: 0,
-        files: 0,
-        bytes: 0,
+        used: &mut Used::default(),
     };
     output.make_folder("a/b", 0).unwrap();
     output.make_folder("a", 0).unwrap();

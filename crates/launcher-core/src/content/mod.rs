@@ -710,10 +710,13 @@ pub enum ContentError {
         kind: ItemKind,
         id: String,
     },
-    /// The file to import is not one bmac imports: another extension, not a zip, or no world or pack in it.
+    /// The file to import is not one bmac imports: another extension, not a zip, or no world or pack in it. For an
+    /// add-on, that can be so of a file in it.
     NotContent,
     /// The pack to import is neither a resource pack nor a behaviour pack: a skin pack or a world template, say.
     Unsupported,
+    /// The add-on to import holds two packs of one kind with the same uuid, of which a profile can have only one.
+    RepeatedPack,
     /// The file to import could not be opened or unpacked. Never the [`ArchiveError`]s that have a variant here:
     /// see the conversion.
     Archive(Box<ArchiveError>),
@@ -744,9 +747,14 @@ impl fmt::Display for ContentError {
             ),
             Self::Read(error) => write!(f, "could not read the profile's game data: {error}"),
             Self::UnknownItem { kind, id } => write!(f, "no {} has the id {id:?}", kind.noun()),
-            Self::NotContent => f.write_str("the file is not a Minecraft world (.mcworld) or pack (.mcpack)"),
+            Self::NotContent => f.write_str(
+                "the file is not a complete Minecraft world (.mcworld), pack (.mcpack) or add-on (.mcaddon)",
+            ),
             Self::Unsupported => f.write_str(
                 "the pack is neither a resource pack nor a behavior pack, the only kinds bmac imports",
+            ),
+            Self::RepeatedPack => f.write_str(
+                "the add-on holds two packs of the same kind with the same uuid; a profile can have only one of them",
             ),
             Self::Archive(error) => write!(f, "{error}"),
             Self::Playing => {

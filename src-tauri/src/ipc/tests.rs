@@ -159,6 +159,7 @@ fn every_content_error_is_a_fixed_kind() {
         ),
         (ContentError::NotContent, "disk"),
         (ContentError::Unsupported, "disk"),
+        (ContentError::RepeatedPack, "disk"),
         (
             ContentError::Archive(Box::new(ArchiveError::DuplicateNames)),
             "disk",

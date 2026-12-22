@@ -47,6 +47,48 @@ pub fn pack_zip(prefix: &str, name: &str, uuid: &str, module_type: &str) -> Vec<
     ])
 }
 
+/// `zip`, one made here without a comment, with `count` as the number of entries its end record states.
+pub fn stating(mut zip: Vec<u8>, count: u16) -> Vec<u8> {
+    let end = zip.len() - 22;
+    zip[end + 8..end + 10].copy_from_slice(&count.to_le_bytes());
+    zip[end + 10..end + 12].copy_from_slice(&count.to_le_bytes());
+    zip
+}
+
+/// `zip`, one made here without a comment, with a zip64 end record that states `count` entries, or the number it has.
+pub fn zip64(mut zip: Vec<u8>, count: Option<u64>) -> Vec<u8> {
+    let mut end = zip.split_off(zip.len() - 22);
+    let at = zip.len() as u64;
+    let field = |from: usize, len: usize| {
+        let mut bytes = [0; 8];
+        bytes[..len].copy_from_slice(&end[from..from + len]);
+        u64::from_le_bytes(bytes)
+    };
+    let count = count.unwrap_or(field(10, 2));
+    zip.extend(b"PK\x06\x06");
+    zip.extend(44u64.to_le_bytes());
+    zip.extend([45, 0, 45, 0]);
+    zip.extend([0; 8]);
+    for value in [count, count, field(12, 4), field(16, 4)] {
+        zip.extend(value.to_le_bytes());
+    }
+    zip.extend(b"PK\x06\x07");
+    zip.extend([0; 4]);
+    zip.extend(at.to_le_bytes());
+    zip.extend(1u32.to_le_bytes());
+    end[8..20].fill(0xFF);
+    zip.extend(end);
+    zip
+}
+
+/// `zip`, one made here without a comment, with `comment`.
+pub fn with_comment(mut zip: Vec<u8>, comment: &[u8]) -> Vec<u8> {
+    zip.truncate(zip.len() - 2);
+    zip.extend((comment.len() as u16).to_le_bytes());
+    zip.extend(comment);
+    zip
+}
+
 /// A stand-in for a profile's running game: `/bin/sleep` under the game's executable path, which is how bmac knows
 /// its game, and the record a launch writes. Killed when dropped; the record stays, stale.
 pub struct FakeGame(Child);

@@ -424,7 +424,7 @@ fn a_refused_import_says_why_and_leaves_the_worlds_as_they_were() {
     let data = three_worlds("import-refused");
     let before = world_folders(&data);
     let world = fixture::world_zip("", "A");
-    let not_content = "bmac: the file is not a Minecraft world (.mcworld) or pack (.mcpack)\n";
+    let not_content = "bmac: the file is not a complete Minecraft world (.mcworld), pack (.mcpack) or add-on (.mcaddon)\n";
     for (name, bytes, said) in [
         ("text.mcworld", &b"not a zip"[..], not_content),
         ("a.zip", &world, not_content),
@@ -506,6 +506,42 @@ fn import_adds_a_resource_pack_and_a_behavior_pack() {
             format!("{behavior_line}\t1.0.0\n{resource_line}\t1.0.0\n")
         );
     }
+}
+
+#[test]
+fn import_adds_every_pack_in_an_addon_or_none() {
+    let data = data_with_profiles("import-addon");
+    let behavior = fixture::pack_zip("", "Mobs", BEHAVIOR_UUID, "data");
+    let resource = fixture::pack_zip("", "Leaves", RESOURCE_UUID, "resources");
+    let skins = fixture::pack_zip("", "Skins", RESOURCE_UUID, "skin_pack");
+    let bad = picked(
+        &data,
+        "bad.mcaddon",
+        &fixture::zip(&[("b.mcpack", &behavior), ("s.mcpack", &skins)]),
+    );
+    let args = ["content", "import", "p2", &bad];
+    assert_eq!(bmac(&data, &args).status.code(), Some(1));
+    assert_eq!(
+        fails(&data, &args),
+        "bmac: the pack is neither a resource pack nor a behavior pack, the only kinds bmac imports\n"
+    );
+    assert_eq!(ok(&data, &["content", "packs", "p2"]), "");
+
+    let good = picked(
+        &data,
+        "good.mcaddon",
+        &fixture::zip(&[("mobs.mcpack", &behavior), ("leaves.mcpack", &resource)]),
+    );
+    let resource_line = format!("resource_pack\t{RESOURCE_UUID}\tLeaves");
+    let behavior_line = format!("behavior_pack\t{BEHAVIOR_UUID}\tMobs");
+    assert_eq!(
+        ok(&data, &["content", "import", "p2", &good]),
+        format!("{resource_line}\n{behavior_line}\n")
+    );
+    assert_eq!(
+        ok(&data, &["content", "packs", "p2"]),
+        format!("{resource_line}\t1.0.0\n{behavior_line}\t1.0.0\n")
+    );
 }
 
 #[test]
