@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-120 (dropping files on the window)
-In progress: T-127 (the header in the smallest window) has passed review and its E2E test, and is merging. T-120 is merged and waits on Nasir's drop of a real file from Finder. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
-Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), all merged. Also todo: T-121 (other GL stack arguments, core).
+Last merged: T-127 (the header in the smallest window)
+In progress: T-120 is merged and waits on Nasir's drop of a real file from Finder. T-100 is merged and waits on Nasir's check of a real world preview (docs/upstream/world-preview.md).
+Next: M5 content slice T-101 to T-120 (worlds and packs in the content tabs), all merged. Also todo: T-121 (other GL stack arguments, core), after Nasir's preview check.
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0d1f1fa); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -42,7 +42,7 @@ Waiting on Nasir (S-1):
 | T-124 | Stop launch tests from removing the scratch folder another test is creating in | backend | done |
 | T-125 | Import a .mcaddon zipped with one folder around its packs | backend | done |
 | T-126 | Keep the E2E download test from missing the "Other files" label | infra | done |
-| T-127 | Keep the profile header readable in the smallest window | ui | in_progress |
+| T-127 | Keep the profile header readable in the smallest window | ui | done |
 | T-068 | Play, log and Stop end to end with the stand-in client | infra | done |
 | S-16 | Record what the graphics and PlayFab archives hold and which hosts serve them (ADR-016) | docs | done |
 | T-070 | Drop the "can't be used" stopgap and give unwritable folders their own line | ui | done |
