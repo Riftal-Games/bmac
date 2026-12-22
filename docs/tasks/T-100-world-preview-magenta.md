@@ -39,3 +39,4 @@ Cause (investigation, 2026-12-22): the game calls `glCopyImageSubDataEXT` with 1
 Fix: override `glCopyImageSubDataEXT` (and the plain and OES names) in `setupGLOverrides()` for Apple arm64. The sibling calls with the same mismatch are T-121.
 Builder (client 8aad4b9, core 0d1f1fa, launcher 2f2ba3f): a wrapper for the three `glCopyImageSubData` names; the shipped object passes the probe for the EXT and OES names and the old one fails it. Smoke launch on 1.26.71.1 PASS. Review (Fable 5.2): PASS; both Acceptance items stay open until Nasir sees a real preview, since nothing yet proves the icon writer uses this copy. Client `bmac` and core `ng` fast-forwarded. Steps for Nasir: docs/upstream/world-preview.md.
 a1610bc Merged the launcher's pin and docs. Full gate PASS. Open: Nasir's check of a real preview.
+2026-12-22: a build of main at 74fd93a and the engine 0d1f1fa are installed on the Mac with the magenta previews. Waiting for Nasir to play one of those worlds.
