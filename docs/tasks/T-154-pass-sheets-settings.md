@@ -30,5 +30,8 @@ Every sheet, every confirmation and the Settings page pass T-152's design and ke
 ## Context
 - Screenshots come from the E2E WebDriver into e2e/screenshots, not from screen recording (T-152's Context).
 - The check is in T-152's Context. Sheets share Sheet.tsx and ConfirmDelete.tsx, so fix there first.
+- From T-148, in Settings: a version delete's failure line is lost if the player leaves Settings while the list is read
+  again (useDeleteVersion.ts; an import keeps its line then). An import that fails while the pane is scrolled down puts
+  its line out of view. A finished import is announced only by the button's name.
 
 ## Log
