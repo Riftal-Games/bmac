@@ -8,8 +8,11 @@ depends_on: [T-146]
 e2e: false
 paths:
   - src-tauri/src/lib.rs
+  - src-tauri/src/content.rs
   - src-tauri/src/content/panel.rs
   - src-tauri/src/content/panel/**
+  - src-tauri/src/download.rs
+  - src-tauri/src/download/**
   - src-tauri/src/version_import.rs
   - src-tauri/src/version_import/**
   - src-tauri/src/ipc.rs
@@ -41,5 +44,7 @@ The app can ask the player for a game version folder and import it through a thi
 - The function is `version_import::import_folder(data_dir, folder)`. `ImportError` holds no absolute path, but it names
   items inside the folder. `NotAVersion(..)` is the kind for a folder that is no game version; `Write` with
   `StorageFull` is `no_space`.
+- content.rs is in the paths so that both commands can share the panel code, and download.rs so that the app's one place
+  for version work has a name and a test that cover imports.
 
 ## Log
