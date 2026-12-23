@@ -19,7 +19,7 @@ The profile's options menu has Duplicate, which makes the copy and selects it.
 - [ ] `profilesDuplicate(id): Promise<Profile>`, rejections as a `ProfileErrorKind`. Tests.
 - [ ] Duplicate sits between Rename and Delete. It calls at once, with no dialog; the new profile appears in the
       sidebar and is selected, with focus on its options button. A second press while the call runs does nothing. Tests.
-- [ ] While that profile's game runs, Duplicate is off with "Stop the game first", as Delete is. Tests.
+- [ ] While any profile's game runs, Duplicate is off with "Stop the game first", as Delete is. Tests.
 - [ ] A failure shows one line in the profile header saying what to do; a profile already gone is dropped from the
       list. Tests.
 - [ ] `scripts/gate.sh fast` passes. E2E: a profile with a made-up world is duplicated and the copy lists that world.
@@ -30,5 +30,8 @@ The profile's options menu has Duplicate, which makes the copy and selects it.
 ## Context
 - After T-133 because both change ProfileOptions.tsx. The header's failure line for Delete is the pattern
   (`deleteFailure` in profileText.ts).
+- A large profile takes seconds (5 GB in 32,505 files: 6 to 8 s), so the menu item needs a busy state the player can see.
+- `changed` means try again; `uncopyable` means a world or pack in the profile is a link, which bmac cannot copy.
+- The core refuses a duplicate while any profile's game runs (T-157), unlike Delete.
 
 ## Log

@@ -3,7 +3,7 @@ id: T-135
 title: Expose duplicating a profile as a Tauri command
 milestone: M2
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-157]
 e2e: false
 paths:
@@ -23,7 +23,8 @@ The app can duplicate a profile through a thin `profiles_duplicate` command.
 - [ ] `profiles_duplicate(id) -> Profile`; main-window only, blocking pool; lib.rs, build.rs, main-window.toml and
       `ipc/tests.rs` agree.
 - [ ] Errors: `unknown_profile`, `playing`, `disk`, and for a failed copy `folder_unwritable` or `no_space`, as a
-      content import gives. A test per kind; the existing mapping test is enough for `no_space`.
+      content import gives, `changed` (the source changed during the copy) and `uncopyable` (a link or special file in
+      the source). A test per kind; the existing mapping test is enough for `no_space`.
 - [ ] `cargo test -p bmac-app` passes with temp-folder tests and a no-path test.
 - [ ] `scripts/gate.sh fast` passes.
 
@@ -32,5 +33,7 @@ The app can duplicate a profile through a thin `profiles_duplicate` command.
 
 ## Context
 - Core API from T-134 and T-157. Shape as T-115.
+- `DuplicateError` and `CopyError` (T-157) are the errors to map. The core refuses while any profile's game runs, not
+  only the source's.
 
 ## Log
