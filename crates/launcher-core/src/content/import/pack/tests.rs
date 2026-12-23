@@ -298,8 +298,10 @@ fn something_else_with_the_uuids_name_is_left_alone() {
 fn seen_at_each_move(s: &Setup) -> Vec<Vec<String>> {
     let file = s.file("new.mcpack", &resource_pack("New"));
     let mut seen = Vec::new();
-    import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
-        seen.push(whole_packs(s))
+    import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if !matches!(step, Step::Unpacking(_)) {
+            seen.push(whole_packs(s));
+        }
     })
     .unwrap();
     seen
@@ -402,7 +404,7 @@ fn a_pack_that_cannot_be_moved_out_puts_everything_back() {
             moves += 1;
             if moves == 2 {
                 // Another import cleans up what no running import holds. It must leave the packs on their way out.
-                archive::unpack(&s.data, PROFILE, &file, &Limits::default()).unwrap();
+                archive::remove_leftovers(&s.profile_folder());
                 // A folder cannot be moved to another parent without write permission on it.
                 for id in ["a", "b", "c"] {
                     let folder = resource_packs(&s).join(id);
@@ -516,8 +518,10 @@ fn a_running_game_keeps_the_pack_it_has() {
     let before = whole_packs(&s);
     let file = s.file("new.mcpack", &resource_pack("New"));
     let mut game = None;
-    let late = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
-        game = Some(FakeGame::start(&s.data, PROFILE));
+    let late = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if step == Step::Unpacked {
+            game = Some(FakeGame::start(&s.data, PROFILE));
+        }
     })
     .unwrap_err();
     // Reading this file would give `NotContent`.

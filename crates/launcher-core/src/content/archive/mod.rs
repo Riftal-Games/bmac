@@ -49,7 +49,7 @@ const COPY_PREFIX: &str = ".duplicate-";
 const MACOS_METADATA_FOLDER: &str = "__MACOSX";
 
 /// The file Finder leaves in folders it has shown.
-const FINDER_FILE: &str = ".DS_Store";
+pub(crate) const FINDER_FILE: &str = ".DS_Store";
 
 const COPY_BUFFER: usize = 64 * 1024;
 
@@ -121,6 +121,17 @@ impl Unpacked {
     }
 }
 
+/// A point an unpack has reached, where a test can get in the way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    /// Every entry is checked, and nothing is made for the profile yet.
+    Checked,
+    /// The profile is still there and its folder is about to be made, under the lock on the profiles.
+    Found,
+    /// The temp folder is made, and nothing is written to it yet.
+    Made,
+}
+
 /// Unpacks the zip `file` into a new temp folder of the profile `profile_id`, making the profile's data folder if it
 /// has none yet. `__MACOSX/` entries and `.DS_Store` files are checked like the rest, then left out.
 pub fn unpack(
@@ -128,6 +139,17 @@ pub fn unpack(
     profile_id: &str,
     file: &Path,
     limits: &Limits,
+) -> Result<Unpacked, ArchiveError> {
+    unpack_with(data_dir, profile_id, file, limits, &mut |_| {})
+}
+
+/// [`unpack`], calling `reached` at each [`Step`].
+pub(super) fn unpack_with(
+    data_dir: &Path,
+    profile_id: &str,
+    file: &Path,
+    limits: &Limits,
+    reached: &mut dyn FnMut(Step),
 ) -> Result<Unpacked, ArchiveError> {
     super::known_profile(data_dir, profile_id)?;
     super::exists_unlinked(&data_dir.join(paths::PROFILE_DATA_DIR), "profile-data")?;
@@ -138,9 +160,15 @@ pub fn unpack(
 
     let mut used = Used::default();
     let (mut archive, plan) = open_and_plan(file, limits, &mut used)?;
+    reached(Step::Checked);
 
+    // The first pass can take a while, and the profile's folder may only be made for a profile that still exists.
+    let lock = super::lock_known_profile(data_dir, profile_id)?;
+    reached(Step::Found);
     fs::create_dir_all(&profile_folder).map_err(ArchiveError::Write)?;
     let folder = TempFolder::create(&profile_folder, TEMP_PREFIX).map_err(ArchiveError::Write)?;
+    drop(lock);
+    reached(Step::Made);
     let mut output = Output {
         root: &folder.path,
         limits,

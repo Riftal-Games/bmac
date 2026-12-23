@@ -1,16 +1,22 @@
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::os::macos::fs::MetadataExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::mpsc;
+use std::sync::{Once, mpsc};
 use std::thread;
 use std::time::Duration;
+
+use rustix::process::{Pid, test_kill_process};
 
 use super::*;
 use crate::content;
 use crate::content::fixture::{FakeGame, world_zip};
 use crate::paths::{LOGS_DIR, PROFILE_DATA_DIR, profile_data_dir};
 use crate::profiles::{DuplicateError, PROFILES_FILE, create, delete, duplicate};
+
+/// How the name of a test's folder starts. The process id, a dash and the test's own name follow.
+const TEST_PREFIX: &str = "bmac-delete-data-";
 
 const WORLD: &str = "games/com.mojang/minecraftWorlds/w1/level.dat";
 
@@ -73,7 +79,7 @@ fn fill(data: &Path, id: &str) {
 /// A data folder with the filled profiles `p1`, `p2` and `p3` and all of [`NOT_A_PROFILES`], beside a folder that is
 /// not bmac's.
 fn setup(test: &str) -> Scratch {
-    let dir = std::env::temp_dir().join(format!("bmac-delete-data-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("{TEST_PREFIX}{}-{test}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let s = Scratch(fs::canonicalize(dir).unwrap());
     write(&s.outside().join("w1/level.dat"), "not bmac's");
@@ -479,6 +485,9 @@ fn only_a_folder_a_delete_made_counts_as_a_leftover() {
         ".deleted-profile-8/profile-data/a",
         ".deleted-profile-8/logs/a.log",
         ".deleted-profile-8/game-cache/a",
+        ".deleted-profile-6/profile-data/a",
+        ".deleted-profile-6/.DS_Store",
+        ".deleted-profile-5/.DS_Store",
     ] {
         write(&data.join(name), "left");
     }
@@ -496,6 +505,9 @@ fn only_a_folder_a_delete_made_counts_as_a_leftover() {
         ".deleted-profile-10/keep.txt",
         ".deleted-profile-11/worlds/level.dat",
         ".deleted-profile-12",
+        ".deleted-profile-13/.DS_Store/level.dat",
+        ".deleted-profile-14/.ds_store",
+        ".deleted-profile-15/.DS_Store.txt",
     ];
     for name in others {
         write(&data.join(name), "not a delete's");
@@ -504,7 +516,7 @@ fn only_a_folder_a_delete_made_counts_as_a_leftover() {
     write(&data.join(".deleted-profile-10/logs/a.log"), "kept");
 
     delete_with_data(&data, "p2").unwrap();
-    for number in 7..10 {
+    for number in 5..10 {
         let left = data.join(format!(".deleted-profile-{number}"));
         assert!(!left.exists(), "{number}");
     }
@@ -861,7 +873,291 @@ fn an_import_beside_a_delete_reaches_no_other_profile() {
             let _ = import.join().unwrap();
         });
         assert_eq!(listed(&data), ["p1", "p3"]);
-        assert!(!profile_data_dir(&data, "p2").join(WORLD).exists());
+        assert!(!profile_data_dir(&data, "p2").exists());
         assert_eq!(tree_without(&data, "p2"), others);
     }
+}
+
+/// Each round of permissions opens one of these folders, as it can unlock only what the folders around it let it reach.
+#[test]
+fn a_delete_gives_up_after_a_fixed_number_of_permission_rounds() {
+    let s = setup("rounds");
+    let data = s.data();
+    let mut closed = vec![profile_data_dir(&data, "p2").join("closed")];
+    for _ in 0..PERMISSION_ROUNDS {
+        closed.push(closed[closed.len() - 1].join("closed"));
+    }
+    let others = tree_without(&data, "p2");
+    write(&closed[closed.len() - 1].join("level.dat"), "world");
+    for folder in closed.iter().rev() {
+        mode(folder, 0o000);
+        chflags("uchg", folder);
+    }
+
+    let error = delete_with_data(&data, "p2").unwrap_err();
+    assert!(matches!(error, DeleteDataError::Leftover(_)), "{error:?}");
+    assert_eq!(listed(&data), ["p1", "p3"]);
+    // The next delete goes on where this one stopped.
+    delete_with_data(&data, "p2").unwrap_err();
+    assert_eq!(tree_without(&data, "p2"), others);
+    assert!(!data.join(".deleted-profile-1").exists());
+}
+
+/// A small disk image, attached until this is dropped.
+struct Volume {
+    /// Attached images are told apart by this path, as the number of a `/dev` entry goes to another image later.
+    image: PathBuf,
+}
+
+impl Volume {
+    /// Makes an image in the folder `folder` and mounts it at the folder `at`, with a locked file in a read-only folder
+    /// on it. `None` where `hdiutil` cannot attach an image, in a sandbox for example, which is then said on stderr.
+    fn mount(folder: &Path, at: &Path) -> Option<Self> {
+        static LEFT_OVER: Once = Once::new();
+        LEFT_OVER.call_once(detach_left_over);
+        if !can_attach(folder) {
+            return None;
+        }
+        // Before anything is attached, so that a failure below detaches it. Making the image attaches it for a moment.
+        let volume = Self {
+            image: folder.join("volume.dmg"),
+        };
+        let made = Command::new("/usr/bin/hdiutil")
+            .args(["create", "-quiet", "-size", "4m", "-fs", "HFS+"])
+            .args(["-layout", "NONE", "-volname", "bmac-test"])
+            .arg(&volume.image)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        fs::create_dir_all(at).unwrap();
+        let attached = Command::new("/usr/bin/hdiutil")
+            .args(["attach", "-nobrowse", "-noautoopen", "-mountpoint"])
+            .args([at, &volume.image])
+            .output()
+            .unwrap();
+        assert!(attached.status.success(), "{attached:?}");
+        let device = |path: &Path| fs::metadata(path).unwrap().st_dev();
+        assert_ne!(device(at), device(folder), "not mounted: {attached:?}");
+        write(&at.join("backup/level.dat"), "another volume's");
+        chflags("uchg", &at.join("backup/level.dat"));
+        mode(&at.join("backup"), 0o555);
+        Some(volume)
+    }
+
+    fn assert_untouched(at: &Path) {
+        let file = at.join("backup/level.dat");
+        assert_eq!(fs::read(&file).unwrap(), b"another volume's");
+        assert!(fs::metadata(&file).unwrap().st_flags() & 0x2 != 0);
+        assert_eq!(mode_of(&at.join("backup")), 0o555);
+    }
+}
+
+impl Drop for Volume {
+    fn drop(&mut self) {
+        detach(&self.image);
+    }
+}
+
+/// Attaches an empty image, which needs no file system and no place to mount it. Nothing but this may skip a test: where
+/// it works, whatever fails later is a real failure.
+fn can_attach(folder: &Path) -> bool {
+    let empty = Volume {
+        image: folder.join("empty.img"),
+    };
+    let file = fs::File::create(&empty.image).unwrap();
+    file.set_len(4 << 20).unwrap();
+    let attached = Command::new("/usr/bin/hdiutil")
+        .args(["attach", "-nomount"])
+        .args(["-imagekey", "diskimage-class=CRawDiskImage"])
+        .arg(&empty.image)
+        .output();
+    let works = matches!(&attached, Ok(output) if output.status.success());
+    if !works {
+        // Not `eprintln!`, whose output the test harness keeps to itself when a test passes.
+        let _ = writeln!(
+            io::stderr(),
+            "SKIPPED a test that needs a disk image, as hdiutil cannot attach one here: {attached:?}"
+        );
+    }
+    works
+}
+
+/// Every attached disk image with its first `/dev` entry, the image's own, or `None` when `hdiutil` does not say.
+fn attached_images() -> Option<Vec<(PathBuf, String)>> {
+    let info = Command::new("/usr/bin/hdiutil").arg("info").output().ok()?;
+    if !info.status.success() {
+        return None;
+    }
+    let mut images = Vec::new();
+    let mut image = None;
+    for line in String::from_utf8_lossy(&info.stdout).lines() {
+        if let Some(("image-path", path)) = line
+            .split_once(" : ")
+            .map(|(key, value)| (key.trim_end(), value))
+        {
+            image = Some(PathBuf::from(path));
+        } else if line.starts_with("/dev/disk")
+            && let Some(image) = image.take()
+        {
+            let device = line.split_whitespace().next().unwrap().to_owned();
+            images.push((image, device));
+        }
+    }
+    Some(images)
+}
+
+fn detach(image: &Path) {
+    for _ in 0..20 {
+        // Looked up each time: once it is detached, its `/dev` entry can be another image's.
+        let Some(images) = attached_images() else {
+            continue;
+        };
+        let Some((_, device)) = images.iter().find(|(attached, _)| attached == image) else {
+            return;
+        };
+        let detached = Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-quiet", device])
+            .status();
+        if !detached.is_ok_and(|status| status.success()) {
+            // What `hdiutil` refuses to do once a folder above the volume has another name.
+            let _ = Command::new("/sbin/umount").arg(device).status();
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let _ = writeln!(io::stderr(), "{} may still be attached", image.display());
+}
+
+/// Detaches the images of runs that were killed before they could.
+fn detach_left_over() {
+    for (image, _) in attached_images().unwrap_or_default() {
+        if is_left_over(&image) {
+            detach(&image);
+        }
+    }
+}
+
+/// Whether `image` is right in a folder that [`setup`] made in a process that is gone. A process with the number of a
+/// gone one keeps the image attached, which is the safe side.
+fn is_left_over(image: &Path) -> bool {
+    let Some(folder) = image.parent() else {
+        return false;
+    };
+    let pid = folder
+        .file_name()
+        .and_then(|name| name.to_str()?.strip_prefix(TEST_PREFIX)?.split_once('-'))
+        .filter(|(pid, _)| pid.bytes().all(|byte| byte.is_ascii_digit()))
+        .and_then(|(pid, _)| Pid::from_raw(pid.parse().ok()?));
+    folder.parent() == fs::canonicalize(std::env::temp_dir()).ok().as_deref()
+        && pid.is_some_and(|pid| test_kill_process(pid) == Err(Errno::SRCH))
+}
+
+#[test]
+fn only_the_image_of_a_run_that_is_gone_is_detached_as_left_over() {
+    let mut gone = Command::new("/usr/bin/true").spawn().unwrap();
+    gone.wait().unwrap();
+    let gone = gone.id();
+    let own = std::process::id();
+    let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
+    assert!(is_left_over(
+        &temp.join(format!("{TEST_PREFIX}{gone}-volume/volume.dmg"))
+    ));
+    for other in [
+        format!("{TEST_PREFIX}{own}-volume/volume.dmg"),
+        // Another user's process, always there.
+        format!("{TEST_PREFIX}1-volume/volume.dmg"),
+        format!("{TEST_PREFIX}{gone}/volume.dmg"),
+        format!("{TEST_PREFIX}{gone}x-volume/volume.dmg"),
+        format!("{TEST_PREFIX}-{gone}-volume/volume.dmg"),
+        format!("{TEST_PREFIX}0-volume/volume.dmg"),
+        format!("bmac-other-{gone}-volume/volume.dmg"),
+        format!("{TEST_PREFIX}{gone}-volume/data/volume.dmg"),
+        format!("{TEST_PREFIX}{gone}-volume/../volume.dmg"),
+        format!("{TEST_PREFIX}{gone}-volume.dmg"),
+        format!("/Volumes/{TEST_PREFIX}{gone}-volume/volume.dmg"),
+    ] {
+        assert!(!is_left_over(&temp.join(&other)), "{other}");
+    }
+
+    let folder = |name: String| {
+        let folder = temp.join(name);
+        fs::create_dir(&folder).unwrap();
+        Scratch(folder)
+    };
+    let left = folder(format!("{TEST_PREFIX}{gone}-volume-left"));
+    let running = folder(format!("{TEST_PREFIX}{own}-volume-running"));
+    let other = folder(format!("bmac-other-{gone}-volume"));
+    let mount = |s: &Scratch| Volume::mount(&s.0, &s.0.join("at"));
+    let Some(left_volume) = mount(&left) else {
+        return;
+    };
+    let running_volume = mount(&running).unwrap();
+    let other_volume = mount(&other).unwrap();
+
+    detach_left_over();
+    let attached: Vec<_> = attached_images()
+        .unwrap()
+        .into_iter()
+        .map(|(image, _)| image)
+        .collect();
+    assert!(!attached.contains(&left_volume.image), "{attached:?}");
+    for (s, volume) in [(&running, &running_volume), (&other, &other_volume)] {
+        assert!(attached.contains(&volume.image), "{attached:?}");
+        Volume::assert_untouched(&s.0.join("at"));
+    }
+}
+
+#[test]
+fn a_profile_with_another_volume_mounted_in_it_is_refused_until_it_is_ejected() {
+    let s = setup("volume");
+    let data = s.data();
+    let folder = format!("{PROFILE_DATA_DIR}/p2/games/com.mojang/minecraftWorlds/w2");
+    let at = data.join(&folder);
+    let Some(volume) = Volume::mount(&s.0, &at) else {
+        return;
+    };
+    let before = fs::read(data.join(PROFILES_FILE)).unwrap();
+
+    let error = delete_with_data(&data, "p2").unwrap_err();
+    assert!(matches!(error, DeleteDataError::Move(_)), "{error:?}");
+    let text = error.to_string();
+    assert!(text.contains(&folder), "{text}");
+    assert!(!text.contains(&*data.to_string_lossy()), "{text}");
+    Volume::assert_untouched(&at);
+    assert!(is_whole(&data, "p2"));
+    assert_eq!(fs::read(data.join(PROFILES_FILE)).unwrap(), before);
+    assert!(!data.join(".deleted-profile-1").exists());
+
+    // Another profile's delete has nothing to do with it.
+    delete_with_data(&data, "p3").unwrap();
+    Volume::assert_untouched(&at);
+    drop(volume);
+    delete_with_data(&data, "p2").unwrap();
+    assert_eq!(listed(&data), ["p1"]);
+    assert!(!profile_data_dir(&data, "p2").exists());
+}
+
+/// Nothing can look into the folder around the volume until the delete changes that folder's permissions.
+#[test]
+fn a_volume_behind_a_closed_folder_is_never_emptied() {
+    let s = setup("volume-hidden");
+    let data = s.data();
+    let closed = profile_data_dir(&data, "p2").join("closed");
+    let Some(volume) = Volume::mount(&s.0, &closed.join("w2")) else {
+        return;
+    };
+    mode(&closed, 0o000);
+
+    let error = delete_with_data(&data, "p2").unwrap_err();
+    assert!(matches!(error, DeleteDataError::Leftover(_)), "{error:?}");
+    let text = error.to_string();
+    assert!(!text.contains(&*data.to_string_lossy()), "{text}");
+    let left = data.join(".deleted-profile-1");
+    let at = left.join(PROFILE_DATA_DIR).join("closed/w2");
+    Volume::assert_untouched(&at);
+    delete_with_data(&data, "p3").unwrap();
+    Volume::assert_untouched(&at);
+
+    drop(volume);
+    delete_with_data(&data, "p2").unwrap_err();
+    assert!(!left.exists());
 }

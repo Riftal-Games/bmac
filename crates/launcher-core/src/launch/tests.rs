@@ -1669,17 +1669,17 @@ impl Steps for RecordedSteps {
     }
 }
 
-/// [`check_for`] with a stand-in, `program`, which gets `args` in place of the launch's arguments.
-fn stand_in_check(
+/// [`plan_for`] with a stand-in, `program`, which gets `args` in place of the launch's arguments.
+fn stand_in_plan(
     s: &Setup,
     program: PathBuf,
     args: &[&str],
-) -> impl FnOnce() -> Result<Launch, LaunchError> + Send + use<> {
+) -> impl Fn() -> Result<Launch, LaunchError> + Send + use<> {
     let (data, engine, args) = (s.data.clone(), s.engine.clone(), os(args));
     move || {
-        let mut launch = check_for(&data, &engine, ID, unchecked(COMPILED))?;
-        launch.program = Program::StandIn(program);
-        launch.args = args;
+        let mut launch = plan_for(&data, &engine, ID, unchecked(COMPILED))?;
+        launch.program = Program::StandIn(program.clone());
+        launch.args.clone_from(&args);
         Ok(launch)
     }
 }
@@ -1697,8 +1697,8 @@ fn the_one_log(data: &Path) -> PathBuf {
 fn begin_runs_the_steps_in_order_and_starts_the_game_as_the_running_one() {
     let s = setup("begin-order");
     let mut steps = RecordedSteps::default();
-    let check = stand_in_check(&s, PathBuf::from(COMPILED), &["30"]);
-    let started = begin_after(&s.data, check, &mut steps).unwrap();
+    let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
+    let started = begin_with(&s.data, plan, &mut steps).unwrap();
     let recorded = running(&s.data).unwrap();
     let stopped = started.playing.stop();
 
@@ -1719,8 +1719,8 @@ fn begin_runs_the_steps_in_order_and_starts_the_game_as_the_running_one() {
 fn begin_hands_back_a_reader_of_the_games_log_from_its_first_line() {
     let s = setup("begin-reader");
     let stand_in = recording_stand_in(&s.data, &s.data.join("record"));
-    let check = stand_in_check(&s, stand_in, &[]);
-    let started = begin_after(&s.data, check, &mut NoSteps).unwrap();
+    let plan = stand_in_plan(&s, stand_in, &[]);
+    let started = begin_with(&s.data, plan, &mut NoSteps).unwrap();
     let mut lines = Vec::new();
     let outcome = started
         .playing
@@ -1737,8 +1737,8 @@ fn begin_refuses_with_the_checks_reason_before_any_step_while_a_game_runs() {
     let s = setup("begin-playing");
     let game = sleeping_game(&s.data);
     let mut steps = RecordedSteps::default();
-    let check = stand_in_check(&s, PathBuf::from(COMPILED), &["30"]);
-    let refused = begin_after(&s.data, check, &mut steps);
+    let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
+    let refused = begin_with(&s.data, plan, &mut steps);
     game.stop().unwrap();
     match refused {
         Err(StepError::Launch(LaunchError::Playing { profile })) => assert_eq!(profile, "p1"),
@@ -1759,9 +1759,9 @@ fn a_failed_step_ends_begin_there_and_releases_the_claim() {
             fail_at: Some(failing),
             ..RecordedSteps::default()
         };
-        let check = stand_in_check(&s, PathBuf::from(COMPILED), &["30"]);
-        let launch = stand_in_check(&s, PathBuf::from(COMPILED), &["30"])().unwrap();
-        match begin_after(&s.data, check, &mut steps) {
+        let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
+        let launch = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"])().unwrap();
+        match begin_with(&s.data, plan, &mut steps) {
             Err(StepError::Failed(step)) => assert_eq!(step, failing),
             Err(other) => panic!("{other:?}"),
             Ok(_) => panic!("a game started after {failing} failed"),
@@ -1803,8 +1803,8 @@ fn claim_at_once(data: &Path) -> Claim {
 fn a_game_that_fails_to_start_ends_begin_after_the_log_and_releases_the_claim() {
     let s = setup("begin-start-fails");
     let mut steps = RecordedSteps::default();
-    let check = stand_in_check(&s, s.data.join("no-such-stand-in"), &[]);
-    match begin_after(&s.data, check, &mut steps) {
+    let plan = stand_in_plan(&s, s.data.join("no-such-stand-in"), &[]);
+    match begin_with(&s.data, plan, &mut steps) {
         Err(StepError::Launch(LaunchError::Start(_))) => {}
         Err(other) => panic!("{other:?}"),
         Ok(_) => panic!("a missing stand-in started"),
@@ -1827,10 +1827,10 @@ fn begin_says_once_that_it_waits_for_another_claim_then_starts_after_it() {
         waiting: Some(sender),
         ..RecordedSteps::default()
     };
-    let check = stand_in_check(&s, PathBuf::from(COMPILED), &["30"]);
+    let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
     let data = s.data.clone();
     let begun = std::thread::spawn(move || {
-        let started = begin_after(&data, check, &mut steps);
+        let started = begin_with(&data, plan, &mut steps);
         (started, steps.calls)
     });
     waited.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -1869,4 +1869,303 @@ fn claiming_at_once_takes_a_claim_released_a_moment_later() {
     });
     claim_at_once(&s.data);
     release.join().unwrap();
+}
+
+/// [`Steps`] that run `at_checked` once, between the check and the claim, and record their calls.
+struct AtChecked<F> {
+    at_checked: Option<F>,
+    calls: Vec<&'static str>,
+}
+
+impl<F: FnOnce()> Steps for AtChecked<F> {
+    type Error = LaunchError;
+
+    fn checked(&mut self) -> Result<(), LaunchError> {
+        self.calls.push("checked");
+        if let Some(at_checked) = self.at_checked.take() {
+            at_checked();
+        }
+        Ok(())
+    }
+
+    fn waiting(&mut self) {
+        self.calls.push("waiting");
+    }
+
+    fn prepared(&mut self) -> Result<(), LaunchError> {
+        self.calls.push("prepared");
+        Ok(())
+    }
+
+    fn log_opened(&mut self, _log: &GameLog) {
+        self.calls.push("log");
+    }
+}
+
+/// Runs a launch of [`ID`] in a thread while something else holds the claim, runs `meanwhile` once the launch waits,
+/// and returns how the launch ended and its steps. `meanwhile` must let go of the claim.
+fn launch_that_waits(
+    s: &Setup,
+    plan: impl Fn() -> Result<Launch, LaunchError> + Send + 'static,
+    meanwhile: impl FnOnce(),
+) -> (Result<Started, StepError>, Vec<String>) {
+    let (sender, waits) = std::sync::mpsc::channel();
+    let mut steps = RecordedSteps {
+        waiting: Some(sender),
+        ..RecordedSteps::default()
+    };
+    let data = s.data.clone();
+    let launching = std::thread::spawn(move || {
+        let started = begin_with(&data, plan, &mut steps);
+        (started, steps.calls)
+    });
+    waits
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the launch did not wait");
+    meanwhile();
+    launching.join().unwrap()
+}
+
+/// Runs `change`, which takes the claim and then the lock on the profiles, in a thread, and returns once it holds the
+/// claim. It goes on when the returned lock on the profiles is dropped.
+fn stopped_with_the_claim(
+    data: &Path,
+    change: impl FnOnce(&Path) + Send + 'static,
+) -> (fs::File, std::thread::JoinHandle<()>) {
+    drop(claim(data).unwrap());
+    let profiles = fs::File::open(data).unwrap();
+    profiles.lock().unwrap();
+    let folder = data.to_path_buf();
+    let changing = std::thread::spawn(move || change(&folder));
+    let claimed = || {
+        let lock = fs::File::open(data.join(".game-running.lock")).unwrap();
+        matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock))
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    // Twice, as another test thread's fork can hold a lock this look took for a moment.
+    while !(claimed() && claimed()) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "nothing took the claim"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    (profiles, changing)
+}
+
+/// Checks that `ended` is the refusal of an unknown profile, and that the launch made nothing for [`ID`].
+fn assert_unknown_and_nothing_made<E: fmt::Debug + Into<StepError>>(
+    data: &Path,
+    ended: Result<Started, E>,
+) {
+    match ended.map_err(Into::into) {
+        Err(StepError::Launch(LaunchError::UnknownProfile { id })) => assert_eq!(id, ID),
+        Err(other) => panic!("{other:?}"),
+        Ok(started) => {
+            started.playing.stop().unwrap();
+            panic!("the deleted profile's game started");
+        }
+    }
+    for folder in paths::PROFILE_FOLDERS {
+        assert!(!data.join(folder).join(ID).exists(), "{folder}");
+    }
+    assert!(!data.join(RUN_DIR).exists());
+    assert!(running(data).unwrap().is_none());
+    claim_at_once(data);
+}
+
+#[test]
+fn a_launch_that_waited_for_a_delete_with_data_of_its_profile_starts_nothing() {
+    let s = setup("waited-delete-data");
+    let world = paths::profile_data_dir(&s.data, ID).join("games/world");
+    fs::create_dir_all(&world).unwrap();
+    let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
+    let (profiles, deleting) = stopped_with_the_claim(&s.data, |data| {
+        profiles::delete_with_data(data, ID).unwrap();
+    });
+    let (ended, calls) = launch_that_waits(&s, plan, || drop(profiles));
+    deleting.join().unwrap();
+    assert_unknown_and_nothing_made(&s.data, ended);
+    assert_eq!(calls, ["checked", "waiting"]);
+}
+
+#[test]
+fn a_launch_that_waited_while_its_profile_was_deleted_without_its_data_starts_nothing() {
+    let s = setup("waited-delete");
+    let held = claim(&s.data).unwrap();
+    let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
+    let (ended, calls) = launch_that_waits(&s, plan, || {
+        profiles::delete(&s.data, ID).unwrap();
+        drop(held);
+    });
+    assert_unknown_and_nothing_made(&s.data, ended);
+    assert_eq!(calls, ["checked", "waiting"]);
+}
+
+/// The delete is over before the launch asks for the claim, so the launch never waits.
+#[test]
+fn a_delete_between_the_check_and_the_claim_starts_nothing() {
+    type Delete = fn(&Path);
+    let deletes: [Delete; 2] = [
+        |data| profiles::delete_with_data(data, ID).unwrap(),
+        |data| profiles::delete(data, ID).unwrap(),
+    ];
+    for (n, delete) in deletes.into_iter().enumerate() {
+        let s = setup(&format!("gap-delete-{n}"));
+        let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
+        let mut steps = AtChecked {
+            at_checked: Some(|| delete(&s.data)),
+            calls: Vec::new(),
+        };
+        let ended = begin_with(&s.data, plan, &mut steps);
+        assert_unknown_and_nothing_made(&s.data, ended);
+        assert!(!steps.calls.contains(&"prepared"), "{:?}", steps.calls);
+    }
+}
+
+#[test]
+fn a_version_deleted_between_the_check_and_the_claim_starts_nothing() {
+    let s = setup("gap-version");
+    let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
+    let mut steps = AtChecked {
+        at_checked: Some(|| installed::delete(&s.data, VERSION).unwrap()),
+        calls: Vec::new(),
+    };
+    match begin_with(&s.data, plan, &mut steps) {
+        Err(LaunchError::NotInstalled { version }) => assert_eq!(version, VERSION),
+        Err(other) => panic!("{other:?}"),
+        Ok(_) => panic!("a game started on a deleted version"),
+    }
+    assert!(!s.data.join(RUN_DIR).exists());
+    assert!(!paths::profile_data_dir(&s.data, ID).exists());
+}
+
+/// Gives [`ID`] another name, version and window size, all three with calls that do not take the claim.
+fn change_the_profile(data: &Path) {
+    profiles::rename(data, ID, "Renamed").unwrap();
+    profiles::set_version(data, ID, "1.26.0.2").unwrap();
+    let size = profiles::WindowSize::new(1600, 900).unwrap();
+    profiles::set_window(data, ID, Some(size)).unwrap();
+}
+
+/// A launch's plan with a stand-in that writes down what it was started with, and the file it writes to.
+fn recorded_plan(
+    s: &Setup,
+) -> (
+    impl Fn() -> Result<Launch, LaunchError> + Send + use<>,
+    PathBuf,
+) {
+    let record = s.data.join("record");
+    let stand_in = recording_stand_in(&s.data, &record);
+    let (data, engine) = (s.data.clone(), s.engine.clone());
+    let plan = move || {
+        let mut launch = plan_for(&data, &engine, ID, unchecked(COMPILED))?;
+        launch.program = Program::StandIn(stand_in.clone());
+        Ok(launch)
+    };
+    (plan, record)
+}
+
+/// Checks that the game started with what [`change_the_profile`] set and with nothing of the profile before it.
+fn assert_started_as_changed(s: &Setup, started: Started, record: &Path) {
+    let ended = started.playing.wait(&AtomicBool::new(false)).unwrap();
+    assert_eq!(ended, Outcome::Quit);
+    let recorded = fs::read_to_string(record).unwrap();
+    let run = s.data.join(RUN_DIR);
+    let expected = [
+        format!("arg -dg\narg {}\n", run.join("1.26.0.2").display()),
+        "arg -wt\narg Renamed\n".to_owned(),
+        "arg -ww\narg 1600\narg -wh\narg 900\n".to_owned(),
+    ];
+    for text in expected {
+        assert!(recorded.contains(&text), "{text:?} is not in {recorded}");
+    }
+    assert!(run.join("1.26.0.2").join(ABI_DIR).is_dir());
+    assert!(!run.join(VERSION).exists());
+}
+
+#[test]
+fn a_launch_that_waited_starts_the_profile_as_it_is_after_the_wait() {
+    let s = setup("waited-changed");
+    install(&s.data, "1.26.0.2", &[]);
+    let (plan, record) = recorded_plan(&s);
+    let held = claim(&s.data).unwrap();
+    let (started, calls) = launch_that_waits(&s, plan, || {
+        change_the_profile(&s.data);
+        drop(held);
+    });
+    assert_started_as_changed(&s, started.unwrap(), &record);
+    assert_eq!(calls[..3], ["checked", "waiting", "prepared"]);
+    assert_eq!(calls.len(), 4);
+}
+
+#[test]
+fn a_profile_changed_between_the_check_and_the_claim_starts_as_changed() {
+    let s = setup("gap-changed");
+    install(&s.data, "1.26.0.2", &[]);
+    let (plan, record) = recorded_plan(&s);
+    let mut steps = AtChecked {
+        at_checked: Some(|| change_the_profile(&s.data)),
+        calls: Vec::new(),
+    };
+    let started = begin_with(&s.data, plan, &mut steps).unwrap();
+    assert_started_as_changed(&s, started, &record);
+}
+
+#[test]
+fn a_launch_that_waited_for_a_duplicate_starts_its_own_profile() {
+    let s = setup("waited-duplicate");
+    let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
+    let (profiles, duplicating) = stopped_with_the_claim(&s.data, |data| {
+        assert_eq!(profiles::duplicate(data, ID).unwrap().id(), "p3");
+    });
+    let (started, calls) = launch_that_waits(&s, plan, || drop(profiles));
+    duplicating.join().unwrap();
+    let recorded = running(&s.data).unwrap();
+    assert_eq!(started.unwrap().playing.stop().unwrap(), Outcome::Stopped);
+    assert_eq!(recorded.expect("no game is recorded").profile(), ID);
+    assert_eq!(calls[..3], ["checked", "waiting", "prepared"]);
+    assert!(!paths::profile_data_dir(&s.data, "p3").exists());
+}
+
+#[test]
+fn a_launch_that_waited_checks_the_launch_files_again() {
+    let s = setup("waited-files");
+    let held = claim(&s.data).unwrap();
+    let (data, engine) = (s.data.clone(), s.engine.clone());
+    let recipes = s.recipes.clone();
+    let plan = move || plan_with(&data, &engine, ID, &recipes);
+    let (ended, calls) = launch_that_waits(&s, plan, || {
+        fs::write(s.data.join(PLAYFAB), "another build").unwrap();
+        drop(held);
+    });
+    match ended {
+        Err(StepError::Launch(LaunchError::WrongBuild { role, .. })) => {
+            assert_eq!(role, Role::PlayFab)
+        }
+        Err(other) => panic!("{other:?}"),
+        Ok(_) => panic!("a game started with a launch file of another build"),
+    }
+    assert_eq!(calls, ["checked", "waiting"]);
+    assert!(!paths::profile_data_dir(&s.data, ID).exists());
+}
+
+/// The launch files take a while to check, so a launch that nothing overlaps checks them once.
+#[test]
+fn a_launch_that_does_not_wait_is_planned_once() {
+    let s = setup("planned-once");
+    let plans = std::cell::Cell::new(0);
+    let plan = stand_in_plan(&s, PathBuf::from(COMPILED), &["30"]);
+    let counted = || {
+        plans.set(plans.get() + 1);
+        plan()
+    };
+    let mut steps = AtChecked {
+        at_checked: Some(|| {}),
+        calls: Vec::new(),
+    };
+    let started = begin_with(&s.data, counted, &mut steps).unwrap();
+    assert_eq!(started.playing.stop().unwrap(), Outcome::Stopped);
+    assert_eq!(steps.calls, ["checked", "prepared", "log"]);
+    assert_eq!(plans.get(), 1);
 }

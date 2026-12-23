@@ -19,6 +19,11 @@
 //! rename. Nothing keeps a game from starting between that second check and the renames: one that does sees each world
 //! or pack whole or not at all.
 //!
+//! An import that overlaps a delete of its profile is over before the delete, or is refused as one for an unknown
+//! profile. It holds the lock on the profiles, which a delete needs, in two short steps, and looks for the profile first
+//! in each: making its temp folder, and moving the items into place. It holds none while it unpacks, so a delete can
+//! take the profile's folder away then. The unpacking then fails, as it makes no folder anew.
+//!
 //! Missing folders down to the one for each item's kind are made. As in [`archive`], a link in the place of one is
 //! refused, and a process of the same user that swaps one in after the check is not guarded against.
 
@@ -39,7 +44,8 @@ use rustix::fs::{CWD, RenameFlags, renameat_with};
 use self::pack::{Installed, NewPack};
 use super::archive::{self, Limits};
 use super::{ContentError, ItemKind, LEVEL_DAT_FILE};
-use crate::launch::{self, LaunchError, RUNNING_FILE};
+use crate::launch::{self, LaunchError, RUNNING_FILE, RunningGame};
+use crate::paths;
 
 /// The extension of a world file, in any case.
 const WORLD_EXTENSION: &str = "mcworld";
@@ -101,6 +107,8 @@ pub fn import(data_dir: &Path, profile_id: &str, file: &Path) -> Result<Imported
 /// A point an import has reached, where a test can look at what a kill would leave, or get in the way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
+    /// The file itself is being unpacked.
+    Unpacking(archive::Step),
     /// Everything is unpacked and checked, and the second look for a running game is still to come.
     Unpacked,
     /// A rename into or out of one of the profile's game folders is done.
@@ -116,9 +124,31 @@ fn import_with(
     reached: &mut dyn FnMut(Step),
 ) -> Result<Imported, ContentError> {
     super::known_profile(data_dir, profile_id)?;
+    unpack_and_add(data_dir, profile_id, file, limits, reached).map_err(|error| {
+        match super::known_profile(data_dir, profile_id) {
+            Err(unknown @ ContentError::UnknownProfile { .. }) => {
+                // A delete that keeps the data leaves the folder this import made. An empty one goes even when it was there
+                // before the import, as it holds nothing to keep. One with anything in it stays.
+                let _ = fs::remove_dir(paths::profile_data_dir(data_dir, profile_id));
+                unknown
+            }
+            _ => error,
+        }
+    })
+}
+
+fn unpack_and_add(
+    data_dir: &Path,
+    profile_id: &str,
+    file: &Path,
+    limits: &Limits,
+    reached: &mut dyn FnMut(Step),
+) -> Result<Imported, ContentError> {
     let kind = FileKind::of(file).ok_or(ContentError::NotContent)?;
     refuse_while_playing(data_dir, profile_id)?;
-    let mut unpacked = archive::unpack(data_dir, profile_id, file, limits)?;
+    let mut unpacked = archive::unpack_with(data_dir, profile_id, file, limits, &mut |step| {
+        reached(Step::Unpacking(step));
+    })?;
     let temp = archive::temp_folder(data_dir, profile_id).map_err(ContentError::Write)?;
     let items = match kind {
         FileKind::World => vec![Item::world(unpacked.path())?],
@@ -196,7 +226,7 @@ impl Ready {
 }
 
 /// Moves `items` into the profile's folders for their kinds, and the packs they replace into the temp folder `temp`.
-/// On an error, moves everything back as far as that works.
+/// On an error, moves everything back as far as that works. The profile is not deleted meanwhile.
 fn add(
     data_dir: &Path,
     profile_id: &str,
@@ -204,6 +234,7 @@ fn add(
     temp: &Path,
     reached: &mut dyn FnMut(Step),
 ) -> Result<Vec<Added>, ContentError> {
+    let _profiles = super::lock_known_profile(data_dir, profile_id)?;
     let mut ready = Vec::with_capacity(items.len());
     for (n, item) in items.into_iter().enumerate() {
         let parent = super::make_content_folder(data_dir, profile_id, item.kind().folder())?;
@@ -235,7 +266,7 @@ fn add(
             }
         });
     }
-    refuse_while_playing(data_dir, profile_id)?;
+    refuse_while_playing_now(data_dir, profile_id)?;
 
     let mut moves = Moves::new(reached);
     let ids: io::Result<Vec<String>> = ready
@@ -402,8 +433,24 @@ fn new_id() -> io::Result<String> {
 
 /// Refuses with [`ContentError::Playing`] while the profile's own game runs. Another profile's game reads none of
 /// this profile's folders.
-pub(super) fn refuse_while_playing(data_dir: &Path, profile_id: &str) -> Result<(), ContentError> {
-    match launch::running(data_dir) {
+fn refuse_while_playing(data_dir: &Path, profile_id: &str) -> Result<(), ContentError> {
+    refuse_if_playing(launch::running(data_dir), profile_id)
+}
+
+/// [`refuse_while_playing`] that never waits for a [`launch::Claim`]. A profile's delete holds the claim while it waits
+/// for the lock on the profiles, so a caller that has that lock, or a pack folder's, may not wait for the claim.
+pub(super) fn refuse_while_playing_now(
+    data_dir: &Path,
+    profile_id: &str,
+) -> Result<(), ContentError> {
+    refuse_if_playing(launch::running_now(data_dir), profile_id)
+}
+
+fn refuse_if_playing(
+    running: Result<Option<RunningGame>, LaunchError>,
+    profile_id: &str,
+) -> Result<(), ContentError> {
+    match running {
         Ok(Some(game)) if game.profile() == profile_id => Err(ContentError::Playing),
         Ok(_) => Ok(()),
         Err(error) => Err(ContentError::GameCheck(check_failure(error))),

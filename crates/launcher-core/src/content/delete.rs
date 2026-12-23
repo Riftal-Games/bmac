@@ -30,7 +30,7 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 
-use super::import::refuse_while_playing;
+use super::import::refuse_while_playing_now;
 use super::{ContentError, ItemKind, archive, content_steps, item_folder};
 use crate::paths;
 
@@ -100,7 +100,7 @@ fn delete_with(
     };
     reached(Step::Opened);
 
-    refuse_while_playing(data_dir, profile_id)?;
+    refuse_while_playing_now(data_dir, profile_id)?;
     match renameat_with(&parent, id, &out, ITEM, RenameFlags::NOREPLACE) {
         Ok(()) => {}
         Err(Errno::NOENT) => return Err(unknown()),

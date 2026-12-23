@@ -607,8 +607,10 @@ fn a_kill_at_any_point_leaves_every_world_and_of_each_pack_the_old_or_the_new_on
     with_old_content(&s);
     let file = replacing_addon(&s);
     let mut seen = Vec::new();
-    import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
-        seen.push(listed(&s));
+    import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if !matches!(step, Step::Unpacking(_)) {
+            seen.push(listed(&s));
+        }
     })
     .unwrap();
 
@@ -728,8 +730,10 @@ fn packs_in_each_others_folders_are_each_replaced_and_never_missing() {
         ],
     );
     let mut seen = Vec::new();
-    import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
-        seen.push(listed(&s));
+    import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if !matches!(step, Step::Unpacking(_)) {
+            seen.push(listed(&s));
+        }
     })
     .unwrap();
     let old_1 = format!("resource_packs/{BEHAVIOR} Old 1");
@@ -880,8 +884,10 @@ fn a_game_that_starts_while_an_addon_is_unpacked_stops_the_import() {
     let before = game_files(&s);
     let file = replacing_addon(&s);
     let mut game = None;
-    let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
-        game = Some(FakeGame::start(&s.data, PROFILE));
+    let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if step == Step::Unpacked {
+            game = Some(FakeGame::start(&s.data, PROFILE));
+        }
     })
     .unwrap_err();
     assert!(game.is_some());

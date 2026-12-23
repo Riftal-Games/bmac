@@ -311,14 +311,17 @@ fn change<T>(
 }
 
 /// The right to change the profiles file: an exclusive `flock` on the data folder, released when dropped or when the
-/// process ends. Another take waits until then, on the thread that holds it too.
-struct Lock {
+/// process ends. Another take waits until then, on the thread that holds it too. While it is held no profile is deleted
+/// or gets its folders taken out.
+///
+/// Whoever holds it may not wait for a [`launch::Claim`](crate::launch::Claim), whose holder can wait for it.
+pub(crate) struct Lock {
     _folder: File,
 }
 
 impl Lock {
     /// Waits for the lock for up to [`LOCK_WAIT`], making the data folder if it is missing.
-    fn take(data_dir: &Path) -> Result<Self, ProfileError> {
+    pub(crate) fn take(data_dir: &Path) -> Result<Self, ProfileError> {
         refuse_linked(data_dir)?;
         fs::create_dir_all(data_dir).map_err(ProfileError::Write)?;
         let folder = OpenOptions::new()

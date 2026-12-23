@@ -610,3 +610,21 @@ fn a_running_game_that_cannot_be_told_stops_the_delete_without_a_path() {
     assert!(!shown.contains(&*s.data.to_string_lossy()), "{shown}");
     s.assert_all_but(&[]);
 }
+
+/// It holds the pack folder's lock while it looks for a running game. An import waits for that lock with the lock on the
+/// profiles held, and a profile's delete waits for that one with the claim held.
+#[test]
+fn a_delete_does_not_wait_for_the_claim_even_with_a_stale_record() {
+    let s = Setup::new("claim-held");
+    let _claim = crate::launch::claim(&s.data).unwrap();
+    // No process has this start time, so the game it names is gone.
+    let record = r#"{"schema":1,"pid":99999,"started":"never","profile":"p2","log":"/nowhere.log",
+        "owner":99999,"owner_started":"never"}"#;
+    fs::write(s.data.join(crate::launch::RUNNING_FILE), record).unwrap();
+    let (sender, deleted) = mpsc::channel();
+    let data = s.data.clone();
+    thread::spawn(move || sender.send(delete(&data, PROFILE, ItemKind::ResourcePack, "one")));
+    let result = deleted.recv_timeout(Duration::from_secs(20));
+    result.expect("the delete waits for the claim").unwrap();
+    s.assert_all_but(&[(ItemKind::ResourcePack, "one")]);
+}

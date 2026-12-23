@@ -1,12 +1,15 @@
 use std::collections::HashSet;
 use std::os::unix::fs::symlink;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use super::*;
 use crate::content::archive::ArchiveError;
 use crate::content::fixture::{FakeGame, LEVEL_DAT, pack_zip, world_zip, zip};
 use crate::content::tests::{PROFILE, data_with_profiles, worlds_dir};
 use crate::content::worlds;
-use crate::paths;
+use crate::{paths, profiles};
 
 /// A data folder with the profiles `p1` and `p2`, and files to import into `p2`.
 pub(super) struct Setup {
@@ -305,8 +308,10 @@ fn a_game_that_starts_while_the_file_is_unpacked_stops_the_import() {
     let s = Setup::new("playing-late");
     let file = s.file("a.mcworld", &world_zip("", "A"));
     let mut game = None;
-    let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |_| {
-        game = Some(FakeGame::start(&s.data, PROFILE));
+    let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if step == Step::Unpacked {
+            game = Some(FakeGame::start(&s.data, PROFILE));
+        }
     })
     .unwrap_err();
     assert!(game.is_some());
@@ -340,4 +345,204 @@ fn a_record_that_cannot_be_read_refuses_the_import_without_a_path() {
         assert!(!shown.contains(&*s.data.to_string_lossy()), "{shown}");
     }
     s.assert_nothing_added();
+}
+
+fn addon_with_two_worlds() -> Vec<u8> {
+    zip(&[
+        ("a.mcworld", &world_zip("", "A")),
+        ("b.mcworld", &world_zip("", "B")),
+    ])
+}
+
+/// Everything in the data folder that is the profile's: its folder with all it holds, and what a delete took out.
+fn left_of_the_profile(s: &Setup) -> Vec<String> {
+    let mut left: Vec<String> = names(&s.data)
+        .into_iter()
+        .filter(|name| name.starts_with(".deleted-profile-"))
+        .collect();
+    let mut waiting = vec![s.profile_folder()];
+    while let Some(folder) = waiting.pop() {
+        if folder.exists() {
+            left.push(folder.display().to_string());
+            waiting.extend(names(&folder).iter().map(|name| folder.join(name)));
+        }
+    }
+    left
+}
+
+/// Each delete runs on the import's own thread, so it also shows that the import holds no lock at these steps.
+#[test]
+fn an_import_whose_profile_is_deleted_meanwhile_is_refused_and_leaves_no_folder() {
+    type Delete = fn(&Path);
+    let deletes: [(&str, Delete); 2] = [
+        ("with-data", |data| {
+            profiles::delete_with_data(data, PROFILE).unwrap()
+        }),
+        ("plain", |data| profiles::delete(data, PROFILE).unwrap()),
+    ];
+    for (how, delete) in deletes {
+        for (n, at) in [
+            Step::Unpacking(archive::Step::Checked),
+            Step::Unpacking(archive::Step::Made),
+            Step::Unpacked,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (name, bytes) in [
+                ("a.mcworld", world_zip("", "A")),
+                ("a.mcaddon", addon_with_two_worlds()),
+            ] {
+                let case = format!("{how} {at:?} {name}");
+                let s = Setup::new(&format!("deleted-{how}-{n}-{name}"));
+                let file = s.file(name, &bytes);
+                let mut made = 0;
+                let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+                    made += usize::from(step == Step::Unpacking(archive::Step::Made));
+                    if step == at {
+                        delete(&s.data);
+                    }
+                })
+                .unwrap_err();
+                assert!(
+                    matches!(&error, ContentError::UnknownProfile { id } if id == PROFILE),
+                    "{case}: {error:?}"
+                );
+                // Not even for a moment: a kill would leave it.
+                let deleted_first = at == Step::Unpacking(archive::Step::Checked);
+                assert_eq!(made, usize::from(!deleted_first), "{case}: folders made");
+                assert_eq!(left_of_the_profile(&s), [""; 0], "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_import_refused_after_a_plain_delete_leaves_the_worlds_that_delete_kept() {
+    let s = Setup::new("deleted-keeps-worlds");
+    let kept = s.world(&world_zip("", "Kept"));
+    let file = s.file("b.mcworld", &world_zip("", "B"));
+    let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if step == Step::Unpacked {
+            profiles::delete(&s.data, PROFILE).unwrap();
+        }
+    })
+    .unwrap_err();
+    assert!(
+        matches!(error, ContentError::UnknownProfile { .. }),
+        "{error:?}"
+    );
+    assert_eq!(names(&worlds_dir(&s.data)), [kept.id()]);
+    s.assert_no_temp_folder();
+}
+
+/// A delete that came between the look for the profile and the making of its folder would leave that folder behind.
+#[test]
+fn a_delete_that_comes_once_the_profile_is_found_waits_until_its_folder_is_made() {
+    let s = Setup::new("delete-waits-for-folder");
+    let file = s.file("a.mcworld", &world_zip("", "A"));
+    let (sender, deleted) = mpsc::channel();
+    let mut found = false;
+    let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if step == Step::Unpacking(archive::Step::Found) {
+            found = true;
+            let (data, sender) = (s.data.clone(), sender.clone());
+            thread::spawn(move || sender.send(profiles::delete_with_data(&data, PROFILE)));
+            let early = deleted.recv_timeout(Duration::from_millis(200));
+            assert!(early.is_err(), "the delete did not wait: {early:?}");
+        } else if step == Step::Unpacking(archive::Step::Made) {
+            let done = deleted.recv_timeout(Duration::from_secs(20));
+            done.expect("the import still holds the lock").unwrap();
+        }
+    })
+    .unwrap_err();
+    assert!(found);
+    assert!(
+        matches!(error, ContentError::UnknownProfile { .. }),
+        "{error:?}"
+    );
+    assert_eq!(left_of_the_profile(&s), [""; 0]);
+}
+
+/// A look before the import has the lock would still find the profile.
+#[test]
+fn an_import_that_waits_for_the_lock_looks_for_the_profile_after_the_wait() {
+    let s = Setup::new("looks-after-wait");
+    let file = s.file("a.mcworld", &world_zip("", "A"));
+    let mut reached = Vec::new();
+    let error = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        reached.push(step);
+        if step == Step::Unpacking(archive::Step::Checked) {
+            let lock = profiles::Lock::take(&s.data).unwrap();
+            let data = s.data.clone();
+            // What a delete does while it holds the lock.
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(200));
+                let list = data.join(profiles::PROFILES_FILE);
+                let mut store: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&list).unwrap()).unwrap();
+                let listed = store["profiles"].as_array_mut().unwrap();
+                listed.retain(|profile| profile["id"] != PROFILE);
+                fs::write(&list, store.to_string()).unwrap();
+                drop(lock);
+            });
+        }
+    })
+    .unwrap_err();
+    assert!(
+        matches!(error, ContentError::UnknownProfile { .. }),
+        "{error:?}"
+    );
+    assert_eq!(reached, [Step::Unpacking(archive::Step::Checked)]);
+    assert_eq!(left_of_the_profile(&s), [""; 0]);
+}
+
+#[test]
+fn a_delete_that_comes_while_the_items_are_moved_waits_for_all_of_them() {
+    let s = Setup::new("delete-waits");
+    let file = s.file("a.mcaddon", &addon_with_two_worlds());
+    let (sender, deleted) = mpsc::channel();
+    let mut moves = 0;
+    let imported = import_with(&s.data, PROFILE, &file, &Limits::default(), &mut |step| {
+        if step != Step::Moved {
+            return;
+        }
+        moves += 1;
+        if moves == 1 {
+            let (data, sender) = (s.data.clone(), sender.clone());
+            thread::spawn(move || sender.send(profiles::delete_with_data(&data, PROFILE)));
+            let early = deleted.recv_timeout(Duration::from_millis(200));
+            assert!(early.is_err(), "the delete did not wait: {early:?}");
+        }
+    })
+    .unwrap();
+    assert_eq!((moves, imported.added().len()), (2, 2));
+    deleted
+        .recv_timeout(Duration::from_secs(20))
+        .unwrap()
+        .unwrap();
+    assert_eq!(left_of_the_profile(&s), [""; 0]);
+}
+
+/// A duplicate holds the claim for as long as it copies, and a launch while it prepares.
+#[test]
+fn an_import_does_not_wait_for_the_claim_even_with_a_stale_record() {
+    let s = Setup::new("claim-held");
+    let file = s.file("a.mcworld", &world_zip("", "A"));
+    let _claim = launch::claim(&s.data).unwrap();
+    let (sender, imported) = mpsc::channel();
+    let data = s.data.clone();
+    thread::spawn(move || {
+        let result = import_with(&data, PROFILE, &file, &Limits::default(), &mut |step| {
+            if step == Step::Unpacked {
+                // No process has this start time, so the game it names is gone.
+                let record = r#"{"schema":1,"pid":99999,"started":"never","profile":"p2","log":"/nowhere.log",
+                    "owner":99999,"owner_started":"never"}"#;
+                fs::write(data.join(RUNNING_FILE), record).unwrap();
+            }
+        });
+        sender.send(result).unwrap();
+    });
+    let result = imported.recv_timeout(Duration::from_secs(20));
+    result.expect("the import waits for the claim").unwrap();
 }

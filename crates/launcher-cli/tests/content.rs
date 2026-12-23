@@ -6,8 +6,9 @@
 use std::fs::{self, File};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::time::{Duration, UNIX_EPOCH};
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use launcher_core::content::fixture;
 use launcher_core::paths;
@@ -475,6 +476,48 @@ fn import_is_refused_while_the_profiles_own_game_runs() {
 
 const RESOURCE_UUID: &str = "0c9a6e2c-3f5b-4c8e-9d1a-2b3c4d5e6f70";
 const BEHAVIOR_UUID: &str = "1d0b7f3d-406c-4d9f-8e2b-3c4d5e6f7081";
+
+/// The test holds the lock on the profiles, where an import stops before it makes a folder, and takes the profile off the
+/// list as a delete does.
+#[test]
+fn an_import_whose_profile_was_deleted_meanwhile_exits_non_zero_and_leaves_no_folder() {
+    let data = data_with_profiles("import-deleted");
+    let file = picked(&data, "a.mcworld", &fixture::world_zip("", "A"));
+    let profile = paths::profile_data_dir(&data, "p2");
+    let leftover = profile.join(".import-0");
+    fs::create_dir_all(&leftover).unwrap();
+    let lock = File::open(&data).unwrap();
+    lock.lock().unwrap();
+    let importing = Command::new(env!("CARGO_BIN_EXE_bmac"))
+        .args(["content", "import", "p2", &file])
+        .env(paths::DATA_DIR_ENV, &data)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run bmac");
+    // The import removes it once it has found the profile.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while leftover.exists() {
+        assert!(Instant::now() < deadline, "the import did not begin");
+        thread::sleep(Duration::from_millis(5));
+    }
+    let list = data.join(profiles::PROFILES_FILE);
+    let mut store: serde_json::Value = serde_json::from_slice(&fs::read(&list).unwrap()).unwrap();
+    store["profiles"].as_array_mut().unwrap().pop();
+    let temp = data.join("new-profiles");
+    fs::write(&temp, store.to_string()).unwrap();
+    fs::rename(&temp, &list).unwrap();
+    drop(lock);
+
+    let output = importing.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "bmac: no profile has the id \"p2\"\n"
+    );
+    assert!(!profile.exists());
+}
 
 #[test]
 fn import_adds_a_resource_pack_and_a_behavior_pack() {

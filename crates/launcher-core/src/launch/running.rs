@@ -120,6 +120,15 @@ pub fn running(data_dir: &Path) -> Result<Option<RunningGame>, LaunchError> {
     live_or_cleared(data_dir)
 }
 
+/// [`running`], leaving a stale record in place, so that it never waits for the lock a [`Claim`] holds. For a caller
+/// that itself holds a lock the claim's holder can wait for.
+pub(crate) fn running_now(data_dir: &Path) -> Result<Option<RunningGame>, LaunchError> {
+    match read_record(data_dir)? {
+        Some(record) if is_live(data_dir, &record)? => Ok(Some(record)),
+        _ => Ok(None),
+    }
+}
+
 /// The right to start the one game: no live record existed when it was taken, and none can be written until it
 /// is dropped or [`Claim::start`] has written its own. It holds the record's lock, so [`running`],
 /// [`stop_running`], [`claim`] or a [`Playing`] wait on the same data folder blocks until then, on the thread that
@@ -158,7 +167,7 @@ impl Claim {
         self.start_command(
             &launch.data_dir,
             command,
-            &launch.profile_id,
+            launch.profile.id(),
             log.path(),
             STOP_GRACE,
         )

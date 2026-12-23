@@ -17,6 +17,11 @@
 //! The [`launch::Claim`] is held throughout: no game runs or starts meanwhile, and a duplicate, or another delete with
 //! data, waits. The lock on the profiles is held until the folders are renamed, not while their files are removed.
 //!
+//! Only the data folder's volume is touched. Where another one is mounted in one of the profile's folders, the delete is
+//! refused before anything changes, as that volume's files are not bmac's. A folder that this user may not look into can
+//! hide one from that check. The removal opens such a folder, so it checks again before it goes in, and stops there: the
+//! profile is gone then, and the volume is as it was.
+//!
 //! No link is followed. A link in the place of one of the folders, or of one they are in, is refused before anything
 //! changes. The renames go by the open folders that were checked, and a link among the profile's files is removed as a
 //! link.
@@ -24,26 +29,33 @@
 #[cfg(test)]
 mod tests;
 
+use std::ffi::{CString, OsStr};
 use std::fmt;
 use std::fs::{self, DirEntry};
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use rustix::fs::{
-    AtFlags, CWD, Dir, FileType, Mode, OFlags, RenameFlags, chmodat, mkdirat, openat,
+    AtFlags, CWD, Dev, Dir, FileType, Mode, OFlags, RenameFlags, chmodat, fstat, mkdirat, openat,
     renameat_with, statat,
 };
 use rustix::io::Errno;
 use rustix::path::Arg;
 
 use super::{Lock, ProfileError, list, load, save, unlist};
+use crate::content::archive::FINDER_FILE;
 use crate::launch::{self, LaunchError};
 use crate::paths::PROFILE_FOLDERS;
 
 /// How the name of the folder in the data folder that deleted profiles' folders go to starts. A number follows.
 const DELETED_PREFIX: &str = ".deleted-profile-";
+
+/// How often a removal unlocks files and opens folders before it gives up. Each round gets at least one level deeper
+/// into locked and closed folders, and the next delete goes on from there. The game makes none.
+const PERMISSION_ROUNDS: usize = 16;
 
 const NOREPLACE: RenameFlags = RenameFlags::NOREPLACE;
 
@@ -100,6 +112,14 @@ fn take_out(
 
     let data = open_folder(CWD, data_dir).map_err(move_error)?;
     let folders = folders_of(&data, id)?;
+    let volume = fstat(&data).map_err(move_error)?.st_dev;
+    for folder in &folders {
+        let below = other_volume(&folder.parent, OsStr::new(id), volume).map_err(move_error)?;
+        if let Some(below) = below {
+            let at = Path::new(folder.name).join(below);
+            return Err(DeleteDataError::Move(mounted_error(&at)));
+        }
+    }
     if folders.is_empty() {
         save(data_dir, &after)?;
         return Ok(None);
@@ -210,7 +230,8 @@ fn remove_leftovers(data_dir: &Path) {
 }
 
 /// Whether `entry` of the data folder is a folder [`new_deleted_folder`] made: its name is one that gives, and it holds
-/// nothing but what a delete puts there. Anything else is not bmac's to remove.
+/// nothing but what a delete puts there and the file Finder adds to a folder it shows. Anything else is not bmac's to
+/// remove.
 fn is_leftover(entry: &DirEntry) -> bool {
     let has_the_name = entry.file_name().to_str().is_some_and(|name| {
         name.strip_prefix(DELETED_PREFIX)
@@ -222,31 +243,105 @@ fn is_leftover(entry: &DirEntry) -> bool {
         && fs::read_dir(entry.path()).is_ok_and(|mut inside| {
             inside.all(|entry| {
                 entry.is_ok_and(|entry| {
-                    PROFILE_FOLDERS
-                        .iter()
-                        .any(|name| entry.file_name() == *name)
+                    let name = entry.file_name();
+                    PROFILE_FOLDERS.iter().any(|folder| name == *folder)
+                        || name == FINDER_FILE && entry.file_type().is_ok_and(|kind| kind.is_file())
                 })
             })
         })
 }
 
-/// Removes `folder` with all it holds, following no link. Files and folders locked in Finder are unlocked for it, and
+/// Removes `folder`, which is in the data folder, with all it holds, following no link. Fails without removing or
+/// changing a file of another volume mounted in it. Files and folders locked in Finder are unlocked for it, and
 /// folders whose permissions keep their owner from removing what is in them get those permissions.
 ///
 /// A lock is on the file, not on its name: unlocking one with a hard link outside `folder` unlocks that other name too.
 fn remove(folder: &Path) -> io::Result<()> {
+    let volume = refuse_other_volume(folder)?;
     if fs::remove_dir_all(folder).is_ok() {
         return Ok(());
     }
     // A locked folder's permissions cannot change, and what is in a closed one cannot be unlocked, so each can uncover
-    // more for the other to do.
-    loop {
+    // more for the other to do. What is uncovered can be another volume.
+    for _ in 0..PERMISSION_ROUNDS {
         unlock(folder);
-        if !open_folder(CWD, folder).is_ok_and(|folder| allow_removal(&folder)) {
+        let changed = open_folder(CWD, folder).is_ok_and(|folder| allow_removal(&folder, volume));
+        refuse_other_volume(folder)?;
+        if !changed {
             break;
         }
     }
     fs::remove_dir_all(folder)
+}
+
+/// Fails when something in `folder`, or `folder` itself, is on another volume than the folder it is in. Gives the volume
+/// of the latter.
+fn refuse_other_volume(folder: &Path) -> io::Result<Dev> {
+    let (Some(parent), Some(name)) = (folder.parent(), folder.file_name()) else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    let parent = open_folder(CWD, parent)?;
+    let volume = fstat(&parent)?.st_dev;
+    match other_volume(&parent, name, volume)? {
+        Some(at) => Err(mounted_error(&at)),
+        None => Ok(volume),
+    }
+}
+
+/// The first folder on another volume than `volume` among the folder `name` in the open folder `parent` and those in it
+/// at any depth, as its path from `parent`. Passes over a folder that this process may not look into: a removal cannot
+/// get into it either.
+fn other_volume(parent: &OwnedFd, name: &OsStr, volume: Dev) -> Result<Option<PathBuf>, Errno> {
+    let found = match statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(found) => found,
+        Err(Errno::NOENT | Errno::ACCESS | Errno::PERM) => return Ok(None),
+        Err(errno) => return Err(errno),
+    };
+    if FileType::from_raw_mode(found.st_mode) != FileType::Directory {
+        return Ok(None);
+    }
+    if found.st_dev != volume {
+        return Ok(Some(PathBuf::from(name)));
+    }
+    let folder = match open_folder(parent, name) {
+        Ok(folder) => folder,
+        // The last two: something else has its place by now, a link or a file.
+        Err(Errno::NOENT | Errno::ACCESS | Errno::PERM | Errno::LOOP | Errno::NOTDIR) => {
+            return Ok(None);
+        }
+        Err(errno) => return Err(errno),
+    };
+    for inner in folders_in(&folder)? {
+        let inner = OsStr::from_bytes(inner.to_bytes());
+        if let Some(below) = other_volume(&folder, inner, volume)? {
+            return Ok(Some(Path::new(name).join(below)));
+        }
+    }
+    Ok(None)
+}
+
+/// The names of the folders in the open folder `folder`, and of what the volume does not say the type of. Read to the
+/// end, so that going into them holds one open folder per level and not two.
+fn folders_in(folder: &OwnedFd) -> Result<Vec<CString>, Errno> {
+    let mut names = Vec::new();
+    for entry in Dir::read_from(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        // `..` leads out of the folder.
+        let inside = !matches!(name.to_bytes(), b"." | b"..");
+        if inside && matches!(entry.file_type(), FileType::Directory | FileType::Unknown) {
+            names.push(name.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+/// `at` is the path from the data folder.
+fn mounted_error(at: &Path) -> io::Error {
+    io::Error::other(format!(
+        "another volume is mounted at {:?} in the data folder; eject it first",
+        at.to_string_lossy()
+    ))
 }
 
 fn unlock(folder: &Path) {
@@ -260,27 +355,16 @@ fn unlock(folder: &Path) {
         .status();
 }
 
-/// Gives the owner all permissions on each folder inside the open folder `folder`, at any depth, and says whether that
-/// changed one. Files keep theirs, which do not matter for a removal and are shared with a hard link elsewhere.
-fn allow_removal(folder: &OwnedFd) -> bool {
-    let Ok(entries) = Dir::read_from(folder) else {
-        return false;
-    };
-    // Read to the end first, so that a deep tree holds one open folder per level and not two.
-    let names: Vec<_> = entries
-        .flatten()
-        .map(|entry| entry.file_name().to_owned())
-        .collect();
+/// Gives the owner all permissions on each folder inside the open folder `folder`, at any depth on the volume `volume`,
+/// and says whether that changed one. Files keep theirs, which do not matter for a removal and are shared with a hard
+/// link elsewhere.
+fn allow_removal(folder: &OwnedFd, volume: Dev) -> bool {
     let mut changed = false;
-    for name in names {
-        // `..` leads out of the folder.
-        if matches!(name.to_bytes(), b"." | b"..") {
-            continue;
-        }
+    for name in folders_in(folder).unwrap_or_default() {
         let Ok(found) = statat(folder, &name, AtFlags::SYMLINK_NOFOLLOW) else {
             continue;
         };
-        if FileType::from_raw_mode(found.st_mode) != FileType::Directory {
+        if FileType::from_raw_mode(found.st_mode) != FileType::Directory || found.st_dev != volume {
             continue;
         }
         let mode = Mode::from_raw_mode(found.st_mode);
@@ -289,7 +373,7 @@ fn allow_removal(folder: &OwnedFd) -> bool {
             changed |= chmodat(folder, &name, allowed, AtFlags::SYMLINK_NOFOLLOW).is_ok();
         }
         if let Ok(inner) = open_folder(folder, &name) {
-            changed |= allow_removal(&inner);
+            changed |= allow_removal(&inner, volume);
         }
     }
     changed
@@ -299,10 +383,8 @@ fn move_error(errno: Errno) -> DeleteDataError {
     DeleteDataError::Move(errno.into())
 }
 
-/// Why a profile was not deleted with its data, or not all of it. Holds no path but [`LinkedFolder`]'s, which is in the
-/// data folder; a [`LaunchError`] may name one.
-///
-/// [`LinkedFolder`]: Self::LinkedFolder
+/// Why a profile was not deleted with its data, or not all of it. The only paths in it start at the data folder, and
+/// name a link or another volume in the way; a [`LaunchError`] may name a whole one.
 #[derive(Debug)]
 pub enum DeleteDataError {
     /// Nothing was deleted.
@@ -314,7 +396,8 @@ pub enum DeleteDataError {
         /// Its path in the data folder.
         folder: String,
     },
-    /// One of the profile's folders could not be looked at or renamed. Nothing was deleted.
+    /// One of the profile's folders could not be looked at or renamed, or another volume is mounted in it. Nothing was
+    /// deleted.
     Move(io::Error),
     /// The profile is deleted, but some of its files are still on the disk. The next [`delete_with_data`] of any id
     /// removes them.

@@ -13,7 +13,9 @@
 //! any bmac process.
 //!
 //! [`begin`] runs that sequence, check to start, for `bmac launch` and the app alike; each adds its own [`Steps`]
-//! between the steps.
+//! between the steps. The check comes before the claim, and a delete or a change of the profile, or a delete of its
+//! version, can come between the two, so [`begin`] looks again once it has the claim. A delete with data and a delete
+//! of a version hold the claim themselves, so neither can come after that look.
 //!
 //! The client is started through the helper bundle ([`gamebundle`]), so macOS shows it as "bmac". It gets:
 //!
@@ -62,6 +64,7 @@ pub use log::{FOLLOW_POLL, GameLog, KEEP_LOGS, follow};
 pub(crate) use recipe::sha256_hex;
 pub use recipe::versions as recipe_versions;
 pub use recipe::{HashedFile, LAUNCH_HASHES_ENV, Role, SubstituteFile};
+pub(crate) use running::running_now;
 pub use running::{
     Claim, Playing, RUNNING_FILE, RunningGame, STOP_FILE, STOP_SLACK, claim, claim_waiting,
     running, stop_running,
@@ -70,7 +73,7 @@ pub use running::{
 use crate::gamebundle::{self, GameBundleError};
 use crate::installed::{self, InstalledError};
 use crate::paths;
-use crate::profiles::{self, PROFILES_FILE, ProfileError};
+use crate::profiles::{self, PROFILES_FILE, Profile, ProfileError};
 
 /// Debug builds only: replaces the engine cache folder, as `scripts/fetch-core.sh` honours it.
 pub const CORE_CACHE_ENV: &str = "BMAC_CORE_CACHE";
@@ -122,7 +125,6 @@ pub const SOCKET_PATH_MAX: usize = 103;
 
 /// Folders under the data folder.
 pub(crate) const RUN_DIR: &str = "game-run";
-const GAME_CACHE_DIR: &str = "game-cache";
 const XDG_DATA: &str = "game-xdg/data";
 const XDG_CACHE: &str = "game-xdg/cache";
 
@@ -238,7 +240,8 @@ enum Program {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     data_dir: PathBuf,
-    profile_id: String,
+    /// The profile as it was when the launch was planned.
+    profile: Profile,
     program: Program,
     executable: PathBuf,
     args: Vec<OsString>,
@@ -277,6 +280,13 @@ impl Launch {
 
     pub fn working_dir(&self) -> &Path {
         &self.working_dir
+    }
+
+    /// Whether the profile is still as it was when the launch was planned, with its version installed. Reads no launch
+    /// file, so it takes no time a player would notice.
+    fn is_current(&self) -> bool {
+        installed_profile(&self.data_dir, self.profile.id())
+            .is_ok_and(|(profile, _)| profile == self.profile)
     }
 
     /// The process to start once [`prepare`] has run, its stdout and stderr opened onto `log`.
@@ -404,10 +414,7 @@ fn plan_stand_in(
 }
 
 /// The profile `profile_id` and its game version, which must be installed.
-fn installed_profile(
-    data_dir: &Path,
-    profile_id: &str,
-) -> Result<(profiles::Profile, String), LaunchError> {
+fn installed_profile(data_dir: &Path, profile_id: &str) -> Result<(Profile, String), LaunchError> {
     let unknown = || LaunchError::UnknownProfile {
         id: profile_id.to_owned(),
     };
@@ -520,7 +527,7 @@ pub fn substitute_files() -> Result<Vec<SubstituteFile>, LaunchError> {
 /// The arguments, environment and folders every launch of `profile` on `version` gets, whichever program it starts.
 fn launch_for(
     data_dir: &Path,
-    profile: &profiles::Profile,
+    profile: &Profile,
     version: &str,
     program: Program,
     substitutes: Vec<(String, PathBuf)>,
@@ -529,7 +536,7 @@ fn launch_for(
     let xdg_data = data_dir.join(XDG_DATA);
     let run_folder = data_dir.join(RUN_DIR).join(version);
     let profile_data = paths::profile_data_dir(data_dir, profile.id());
-    let game_cache = data_dir.join(GAME_CACHE_DIR).join(profile.id());
+    let game_cache = data_dir.join(paths::GAME_CACHE_DIR).join(profile.id());
     let xdg_cache = data_dir.join(XDG_CACHE);
     let mods = launch_files.join("mods");
     let (width, height) = profile
@@ -553,7 +560,7 @@ fn launch_for(
     let app = gamebundle::bundle_dir(data_dir);
     Launch {
         data_dir: data_dir.to_path_buf(),
-        profile_id: profile.id().to_owned(),
+        profile: profile.clone(),
         executable: gamebundle::Part::Executable.path(&app),
         program,
         args,
@@ -624,7 +631,7 @@ pub fn prepare(launch: &Launch) -> Result<(), LaunchError> {
 pub fn open_log(launch: &Launch) -> Result<GameLog, LaunchError> {
     GameLog::create(
         &paths::logs_dir(&launch.data_dir),
-        &launch.profile_id,
+        launch.profile.id(),
         SystemTime::now(),
     )
 }
@@ -668,24 +675,37 @@ pub struct Started {
 
 /// Starts the profile `profile_id`'s game: [`check`], [`claim_waiting`], [`prepare`], [`open_log`] and
 /// [`Claim::start`], with `steps` called between them.
+///
+/// A claim that had to wait is followed by a second [`plan`], and only that one is used. So is a claim that did not,
+/// if the profile changed or its version went since the check. The second plan can refuse the launch as the first can.
+/// That covers a wait and the gap before the claim, but not a [`profiles::delete`] after the last look, which takes no
+/// claim: the game then starts for a profile that is off the list, on the data that such a delete keeps.
 pub fn begin<S: Steps>(
     data_dir: &Path,
     engine_dir: &Path,
     profile_id: &str,
     steps: &mut S,
 ) -> Result<Started, S::Error> {
-    begin_after(data_dir, || check(data_dir, engine_dir, profile_id), steps)
+    begin_with(data_dir, || plan(data_dir, engine_dir, profile_id), steps)
 }
 
-/// [`begin`] with the check passed in, so tests can check with a stand-in of their own.
-fn begin_after<S: Steps>(
+/// [`begin`] with the [`plan`] passed in, so tests can plan with a stand-in of their own.
+fn begin_with<S: Steps>(
     data_dir: &Path,
-    check: impl FnOnce() -> Result<Launch, LaunchError>,
+    plan: impl Fn() -> Result<Launch, LaunchError>,
     steps: &mut S,
 ) -> Result<Started, S::Error> {
-    let planned = check()?;
+    refuse_while_playing(data_dir)?;
+    let mut planned = plan()?;
     steps.checked()?;
-    let claim = claim_waiting(data_dir, || steps.waiting())?;
+    let mut waited = false;
+    let claim = claim_waiting(data_dir, || {
+        waited = true;
+        steps.waiting();
+    })?;
+    if waited || !planned.is_current() {
+        planned = plan()?;
+    }
     prepare(&planned)?;
     steps.prepared()?;
     let log = open_log(&planned)?;

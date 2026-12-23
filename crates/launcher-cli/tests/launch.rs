@@ -988,23 +988,108 @@ fn a_version_is_not_deleted_while_a_game_runs() {
 fn a_launch_that_waited_for_a_delete_of_its_version_starts_nothing() {
     let s = setup_with("delete-waited", "touch started\n");
     let claim = launch::claim(&s.data).unwrap();
-    let stderr = s.data.with_file_name("bmac-stderr");
-    let mut launched = bmac_command(&s, &["launch", "p2"])
-        .stdout(Stdio::null())
+    let (mut launched, _, stderr) = launch_that_waits(&s);
+    fs::remove_dir_all(paths::versions_dir(&s.data).join("1.26.71.1")).unwrap();
+    drop(claim);
+    assert_eq!(launched.wait().unwrap().code(), Some(1));
+    let stderr = fs::read_to_string(stderr).unwrap();
+    assert!(stderr.contains("1.26.71.1 is not installed"), "{stderr}");
+    assert!(!client_dir(&s).join("started").exists());
+    assert!(!record_path(&s).exists());
+    assert!(!s.data.join("game-run/1.26.71.1").exists());
+}
+
+/// Starts `bmac launch p2` while something else holds the claim, and returns once it says that it waits. Its stdout and
+/// stderr go to the files.
+fn launch_that_waits(setup: &Setup) -> (Child, PathBuf, PathBuf) {
+    let stdout = setup.data.with_file_name("bmac-stdout");
+    let stderr = setup.data.with_file_name("bmac-stderr");
+    let launched = bmac_command(setup, &["launch", "p2"])
+        .stdout(fs::File::create(&stdout).unwrap())
         .stderr(fs::File::create(&stderr).unwrap())
         .spawn()
         .expect("run bmac");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !fs::read_to_string(&stderr).unwrap().contains("waiting") {
-        assert!(Instant::now() < deadline, "the launch did not wait");
+    let mut said = String::new();
+    while !said.contains("waiting") {
+        assert!(Instant::now() < deadline, "the launch did not wait: {said}");
+        thread::sleep(Duration::from_millis(10));
+        said = fs::read_to_string(&stderr).unwrap();
+    }
+    (launched, stdout, stderr)
+}
+
+fn assert_refused_as_unknown(setup: &Setup, launched: (Child, PathBuf, PathBuf)) {
+    let (mut launched, stdout, stderr) = launched;
+    assert_eq!(launched.wait().unwrap().code(), Some(1));
+    assert_eq!(fs::read_to_string(stdout).unwrap(), "");
+    assert_eq!(
+        fs::read_to_string(stderr).unwrap(),
+        "bmac: waiting for another bmac\n\
+         bmac: no profile has the id \"p2\"; \"bmac profiles list\" lists them\n"
+    );
+    assert_eq!(entries_of_p2(setup), Vec::<PathBuf>::new());
+    assert!(!record_path(setup).exists());
+    assert!(!setup.data.join("game-run").exists());
+}
+
+/// The test holds the lock on the profiles, so that the delete stops with the claim until the launch waits for it.
+#[test]
+fn a_launch_queued_behind_a_delete_of_its_profile_with_data_starts_nothing() {
+    let s = setup("delete-queued");
+    fs::create_dir_all(client_dir(&s).join("games")).unwrap();
+    drop(launch::claim(&s.data).unwrap());
+    let profiles = fs::File::open(&s.data).unwrap();
+    profiles.lock().unwrap();
+    let mut deleting = bmac_command(&s, &["profiles", "delete", "p2", "--with-data"])
+        .spawn()
+        .expect("run bmac");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let claim = s.data.join(".game-running.lock");
+    while fs::File::open(&claim).unwrap().try_lock().is_ok() {
+        assert!(Instant::now() < deadline, "the delete took no claim");
         thread::sleep(Duration::from_millis(10));
     }
-    fs::remove_dir_all(paths::versions_dir(&s.data).join("1.26.71.1")).unwrap();
+    let launched = launch_that_waits(&s);
+    drop(profiles);
+    assert!(deleting.wait().unwrap().success());
+    assert_refused_as_unknown(&s, launched);
+}
+
+#[test]
+fn a_launch_that_waited_while_its_profile_was_deleted_starts_nothing() {
+    let s = setup("delete-meanwhile");
+    let claim = launch::claim(&s.data).unwrap();
+    let launched = launch_that_waits(&s);
+    let output = bmac(&s, &["profiles", "delete", "p2"]);
+    assert!(output.status.success(), "{output:?}");
     drop(claim);
-    assert_eq!(launched.wait().unwrap().code(), Some(1));
-    assert!(!client_dir(&s).join("started").exists());
-    assert!(!record_path(&s).exists());
-    assert!(!s.data.join("game-run/1.26.71.1").exists());
+    assert_refused_as_unknown(&s, launched);
+}
+
+#[test]
+fn a_launch_that_waited_starts_the_profile_as_it_was_changed_meanwhile() {
+    let s = setup("changed-meanwhile");
+    let claim = launch::claim(&s.data).unwrap();
+    let (mut launched, stdout, stderr) = launch_that_waits(&s);
+    for args in [
+        &["profiles", "rename", "p2", "Renamed"][..],
+        &["profiles", "set-window", "p2", "1600", "900"],
+    ] {
+        let output = bmac(&s, args);
+        assert!(output.status.success(), "{output:?}");
+    }
+    drop(claim);
+    let status = launched.wait().unwrap();
+    assert_eq!(
+        status.code(),
+        Some(3),
+        "{}",
+        fs::read_to_string(stderr).unwrap()
+    );
+    let stdout = fs::read_to_string(stdout).unwrap();
+    let expected = "arg -wt\narg Renamed\narg -ww\narg 1600\narg -wh\narg 900\n";
+    assert!(stdout.contains(expected), "{stdout}");
 }
 
 #[test]

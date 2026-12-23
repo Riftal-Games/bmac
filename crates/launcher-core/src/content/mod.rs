@@ -460,6 +460,14 @@ fn known_profile(data_dir: &Path, profile_id: &str) -> Result<(), ContentError> 
         .ok_or_else(unknown)
 }
 
+/// Takes the lock on the profiles and refuses an id no profile has. Until the lock is dropped the profile is not deleted,
+/// so what is made in its folder meanwhile is there for a later delete to find.
+fn lock_known_profile(data_dir: &Path, profile_id: &str) -> Result<profiles::Lock, ContentError> {
+    let lock = profiles::Lock::take(data_dir)?;
+    known_profile(data_dir, profile_id)?;
+    Ok(lock)
+}
+
 /// The folder `last` in the profile's game data folder, or `None` while it or a folder above it does not exist.
 /// Checks each folder from `profile-data` down, so none is followed if it is a link.
 fn content_folder(
