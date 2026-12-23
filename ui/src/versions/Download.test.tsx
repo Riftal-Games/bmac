@@ -367,7 +367,7 @@ describe("Downloading a profile's version from its header", () => {
     ["not_signed_in", "Not signed in to Google Play"],
     ["unknown_version", "This version isn't in the list any more"],
     ["not_offered", "Google Play doesn't offer this version"],
-    ["busy", "Another download is running"],
+    ["busy", "Busy right now"],
     ["folder_unwritable", "Couldn't save the files"],
     ["internal", "The download stopped unexpectedly"],
     ["unknown", "The download didn't finish"],
@@ -396,7 +396,7 @@ describe("Downloading a profile's version from its header", () => {
     await ready();
     await userEvent.click(mainButton("Download"));
 
-    expect(await within(pane()).findByRole("alert")).toHaveTextContent("Wait for the other download to finish.");
+    expect(await within(pane()).findByRole("alert")).toHaveTextContent("Busy right now. Try again in a moment.");
     expect(mainButton("Retry")).not.toHaveAttribute("aria-disabled");
   });
 

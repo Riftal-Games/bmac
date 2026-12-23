@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { versionsDownload, versionsDownloadCancel, versionsInstalled, type DownloadEvent } from "./versions";
+import { versionsDelete, versionsDownload, versionsDownloadCancel, versionsInstalled, type DownloadEvent } from "./versions";
 
 const { invoke, channels } = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -127,5 +127,32 @@ describe("versionsInstalled", () => {
 
     invoke.mockRejectedValueOnce("permission denied: /Users/someone/Library/Application Support/bmac");
     await expect(versionsInstalled()).rejects.toBe("unknown");
+  });
+});
+
+describe("versionsDelete", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("asks the backend to delete the version by name", async () => {
+    invoke.mockResolvedValue(null);
+
+    await expect(versionsDelete("1.21.72.01")).resolves.toBeUndefined();
+
+    expect(invoke.mock.calls).toEqual([["versions_delete", { name: "1.21.72.01" }]]);
+  });
+
+  it.each(["forbidden", "bad_name", "unknown_version", "playing", "busy", "folder_unwritable", "disk", "internal"])(
+    "rejects with the kind %s",
+    async (kind) => {
+      invoke.mockRejectedValue(kind);
+      await expect(versionsDelete("1.21.72.01")).rejects.toBe(kind);
+    },
+  );
+
+  it("reads anything outside the contract as unknown, never passing its text on", async () => {
+    invoke.mockRejectedValue("could not delete /data/bmac/versions/1.21.72.01");
+    await expect(versionsDelete("1.21.72.01")).rejects.toBe("unknown");
   });
 });

@@ -93,7 +93,7 @@ const expected: Record<DownloadErrorKind, string> = {
   store: "Sign in again to download.",
   not_offered: "Use the Google account that owns the game.",
   refused: "Couldn't download. Try again later.",
-  busy: "Wait for the other download to finish.",
+  busy: "Busy right now. Try again in a moment.",
   terms_not_accepted: "Accept Google Play's terms to download.",
   terms_changed: "Accept Google Play's terms to download.",
   unknown_version: "Choose another version.",

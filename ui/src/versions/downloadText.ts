@@ -27,7 +27,7 @@ export const downloadFailures: Record<DownloadErrorKind, { title: string; body: 
   unknown_version: { title: "This version isn't in the list any more", body: "Choose another version." },
   bad_name: { title: "This version name can't be used", body: "Choose another version." },
   already_installed: { title: "This version is already downloaded", body: "Press Play to start it." },
-  busy: { title: "Another download is running", body: "Wait for it to finish, then retry." },
+  busy: { title: "Busy right now", body: "Try again in a moment." },
   disk: { title: "Couldn't check the disk", body: "Retry in a moment." },
   folder_unwritable: { title: "Couldn't save the files", body: "Restart your Mac, then retry." },
   unusable: { title: "The download can't be used", body: "Retry in a moment." },

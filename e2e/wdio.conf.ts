@@ -19,15 +19,19 @@ import { keychainState, UNREADABLE } from "./keychain";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// The specs share one data folder and one mock, so each starts from what the ones before it left. google-download
-// installs the newest version that play, content, duplicate and library use. content removes what it imports, duplicate
-// removes the profiles it adds, and library signs out. The app quits after window-size, which loses the in-memory sign-in, so it and window-size-relaunch run last.
+// The specs share one data folder and one mock, so each starts from what the ones before it left. versions-last deletes
+// every installed version, all made up by itself, so it runs before google-download. google-download installs the
+// newest version that play, content, duplicate, versions and library use. content removes what it imports, duplicate
+// removes the profiles it adds, versions removes its profiles and its made-up versions, and library signs out. The app
+// quits after window-size, which loses the in-memory sign-in, so it and window-size-relaunch run last.
 const specOrder = [
   "app-version",
+  "versions-last",
   "google-download",
   "play",
   "content",
   "duplicate",
+  "versions",
   "library",
   "window-size",
   "window-size-relaunch",

@@ -12,12 +12,18 @@ export type Terms = ReturnType<typeof useGoogleTerms>;
 export type Block = { text: string; action: "review" | "retry" | null; waiting: boolean };
 
 export const TERMS_REQUIRED = "Accept Google Play's terms to download";
+export const WAIT_FOR_DELETE = "Wait for the delete to finish";
 
 /**
  * Why a new download can't start, or null when it can, for the profile header.
- * Downloads never answer Google Play's terms themselves.
+ * Downloads never answer Google Play's terms themselves. `deleting` is whether a version is being deleted.
  */
-export function downloadBlock(account: GoogleAccountState, terms: Terms, download: DownloadState): Block | null {
+export function downloadBlock(
+  account: GoogleAccountState,
+  terms: Terms,
+  download: DownloadState,
+  deleting = false,
+): Block | null {
   const only = (text: string): Block => ({ text, action: null, waiting: false });
   const waiting = (text: string): Block => ({ text, action: null, waiting: true });
   if (download.status === "running") return only(`${download.name} is downloading. One version downloads at a time.`);
@@ -42,5 +48,6 @@ export function downloadBlock(account: GoogleAccountState, terms: Terms, downloa
   if (terms.state.status === "check_failed") {
     return { text: `Couldn't set up Google Play. ${playFailures[terms.state.kind]}`, action: "retry", waiting: false };
   }
-  return terms.ready ? null : waiting("Checking Google Play…");
+  if (!terms.ready) return waiting("Checking Google Play…");
+  return deleting ? only(WAIT_FOR_DELETE) : null;
 }

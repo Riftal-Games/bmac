@@ -83,6 +83,7 @@ export function useDownload(): {
   state: DownloadState;
   start: (name: string) => void;
   cancel: () => void;
+  forget: (name: string) => void;
 } {
   const [state, setState] = useState<DownloadState>({ status: "idle" });
   // Refs, not state: two clicks can land before React re-renders, and the unmount cleanup needs the current name.
@@ -161,5 +162,13 @@ export function useDownload(): {
     );
   }, [name]);
 
-  return { state, start, cancel };
+  // How `name`'s download ended says nothing once the version is deleted: a finished one would hold the header busy
+  // and a refused "already downloaded" one would offer Play.
+  const forget = useCallback((name: string) => {
+    setState((current) =>
+      current.status !== "idle" && current.status !== "running" && current.name === name ? { status: "idle" } : current,
+    );
+  }, []);
+
+  return { state, start, cancel, forget };
 }

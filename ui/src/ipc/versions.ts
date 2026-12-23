@@ -149,3 +149,30 @@ export async function versionsDownloadCancel(name: string): Promise<boolean> {
     throw toDownloadKind(error);
   }
 }
+
+/** Why a delete failed: the backend's `ErrorKind`, or `unknown` for anything outside that contract. */
+export type VersionDeleteErrorKind = (typeof deleteKinds)[number] | "unknown";
+
+const deleteKinds = [
+  "forbidden",
+  "bad_name",
+  "unknown_version",
+  "playing",
+  "busy",
+  "folder_unwritable",
+  "disk",
+  "internal",
+] as const;
+
+/**
+ * Deletes the installed version `name`. It can take long: it waits for a profile copy, and up to 30 seconds for
+ * another bmac. Rejects with a {@link VersionDeleteErrorKind}: `busy` while a download or another delete runs. After
+ * `disk` the version may be gone with some of its files left.
+ */
+export async function versionsDelete(name: string): Promise<void> {
+  try {
+    await invoke<null>("versions_delete", { name });
+  } catch (error) {
+    throw deleteKinds.find((kind) => kind === error) ?? ("unknown" satisfies VersionDeleteErrorKind);
+  }
+}

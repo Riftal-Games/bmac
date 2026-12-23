@@ -226,7 +226,7 @@ describe("Library", () => {
     expect(place("Settings")).toHaveAttribute("aria-current", "page");
     expect(place("Creative builds")).not.toHaveAttribute("aria-current");
     const main = screen.getByRole("main");
-    expect(within(main).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Settings"]);
+    expect(within(main).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Settings", "Game versions"]);
     expect(await within(main).findByTestId("app-version")).toHaveTextContent("bmac 1.2.3");
 
     await userEvent.click(place("Creative builds"));

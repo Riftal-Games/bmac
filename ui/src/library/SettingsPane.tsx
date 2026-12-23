@@ -1,6 +1,8 @@
 import { motion } from "motion/react";
+import { useRef } from "react";
 import { useAppVersion, type VersionState } from "../useAppVersion";
 import { ease, focusRing } from "./motion";
+import { SettingsVersions, type VersionsControl } from "./SettingsVersions";
 
 const swap = {
   initial: { opacity: 0, y: 4 },
@@ -42,19 +44,26 @@ function VersionLine({ state, onRetry }: { state: VersionState; onRetry: () => v
   );
 }
 
-/** Settings has no options yet; it names the launcher's version. */
-export function SettingsPane() {
+/** Settings names the launcher's version and lists the game versions, each of which can be deleted. */
+export function SettingsPane({ versions }: { versions: VersionsControl }) {
   const { state, retry } = useAppVersion();
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <section aria-labelledby="settings-title" className="flex flex-col gap-5 p-8">
       <div className="flex h-14 items-center">
-        <h1 id="settings-title" className="text-title font-bold tracking-tight">
+        <h1
+          ref={heading}
+          id="settings-title"
+          tabIndex={-1}
+          className={`rounded-sm text-title font-bold tracking-tight ${focusRing}`}
+        >
           Settings
         </h1>
       </div>
       <div className="flex min-h-(--control-height) items-center text-sm">
         <VersionLine state={state} onRetry={retry} />
       </div>
+      <SettingsVersions {...versions} headingRef={heading} />
     </section>
   );
 }

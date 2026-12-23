@@ -78,6 +78,7 @@ export function mainAction({
   version,
   installed,
   game,
+  deleting = false,
 }: {
   account: GoogleAccountState;
   terms: Terms;
@@ -85,6 +86,8 @@ export function mainAction({
   version: string | null;
   installed: readonly string[] | null;
   game: GameView;
+  /** Whether a game version is being deleted. */
+  deleting?: boolean;
 }): MainAction {
   if (account.status === "loading") return { kind: "checking" };
   // A running game is stopped from here whatever else has changed since it started.
@@ -108,7 +111,7 @@ export function mainAction({
     }
   }
 
-  const block = downloadBlock(account, terms, download);
+  const block = downloadBlock(account, terms, download, deleting);
   if (block?.waiting) return downloadAction(true, { busy: true });
   if (block) {
     const reason =

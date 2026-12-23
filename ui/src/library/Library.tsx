@@ -7,7 +7,7 @@ import { PlayTermsDialog } from "../google/PlayTerms";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
 import { useGoogleTerms } from "../google/useGoogleTerms";
 import { profilesDuplicate, type Profile, type ProfileErrorKind } from "../ipc/profiles";
-import { downloadBlock } from "../versions/downloadBlock";
+import { downloadBlock, WAIT_FOR_DELETE } from "../versions/downloadBlock";
 import { downloadAnnouncement } from "../versions/downloadText";
 import type { DownloadState } from "../versions/useDownload";
 import { useRemoteVersions } from "../versions/useRemoteVersions";
@@ -30,6 +30,7 @@ import {
 import { SettingsPane } from "./SettingsPane";
 import { useChooseVersion } from "./useChooseVersion";
 import { useDeleteContent } from "./useDeleteContent";
+import { useDeleteVersion } from "./useDeleteVersion";
 import { useFileDrop } from "./useFileDrop";
 import { useImport } from "./useImport";
 import { useInstalledVersions } from "./useInstalledVersions";
@@ -37,6 +38,7 @@ import { useLibraryDownload } from "./useLibraryDownload";
 import { modalOpen, useModalOpen } from "./useModalOpen";
 import { useProfiles } from "./useProfiles";
 import { versionChoices } from "./versionChoices";
+import { WAIT_FOR_DOWNLOAD } from "./versionText";
 import { WindowSizeDialog } from "./WindowSize";
 
 type Place = "profile" | "settings";
@@ -145,6 +147,19 @@ export function Library() {
   const download = useLibraryDownload(terms.retry, installed.refetch);
   // Said once per press of the greyed Play, until the download moves on and has something to say.
   const [playNotice, setPlayNotice] = useState<{ reason: string; during: DownloadState } | null>(null);
+  // Held by the frame, so a delete goes on, and stays the only one, while Settings is away.
+  const afterVersionDelete = (name: string) => {
+    download.forget(name);
+    setPlayNotice((notice) => (notice?.reason === WAIT_FOR_DELETE ? null : notice));
+  };
+  const versionDeletion = useDeleteVersion(
+    installed.state,
+    installed.refetch,
+    afterVersionDelete,
+    place === "settings",
+    download.state.status === "finished" ? download.state.name : null,
+  );
+  const deletingVersion = versionDeletion.running !== null;
   const headerReview = useRef<HTMLButtonElement>(null);
   // Set when the header's Review terms opens the terms, so focus lands on the main action once they are accepted.
   const reviewedFromHeader = useRef(false);
@@ -185,12 +200,15 @@ export function Library() {
   // Whether a sheet last closed on a profile that left the list, so focus goes to the profile selected in its place.
   const justRemoved = useRef(false);
 
+  // Set while the installed list loads again for Settings' Retry, which the sidebar sits out as it is.
+  const [retriedInSettings, setRetriedInSettings] = useState(false);
+
   // The list waits for the installed versions too, so "Not downloaded" never appears a moment after the list.
   // A failed installed list only drops that word.
   const view: ProfilesView =
     profiles.state.status === "error"
       ? { status: "error" }
-      : profiles.state.status === "loading" || installed.state.status === "loading"
+      : profiles.state.status === "loading" || (installed.state.status === "loading" && !retriedInSettings)
         ? { status: "loading" }
         : {
             status: "ready",
@@ -226,6 +244,7 @@ export function Library() {
     savingVersion ? "saving" : "",
     download.finishes,
     refusedCopies,
+    versionDeletion.refusals,
   ].join("|");
   const game = useGameSession(profile?.id ?? null, checkKey);
   const latestCheck = useRef(game.check);
@@ -233,15 +252,14 @@ export function Library() {
     latestCheck.current = game.check;
   }, [game.check]);
   // A newer check that finds no game ends a line saying to stop one.
-  if (
-    optionFailure?.refusedOn !== undefined &&
+  const noGameSince = (refusedOn: GameCheck) =>
     game.session.status === "idle" &&
-    game.check !== optionFailure.refusedOn &&
+    game.check !== refusedOn &&
     game.check.status === "ready" &&
-    game.check.state.state !== "playing"
-  ) {
-    setOptionFailure(null);
-  }
+    game.check.state.state !== "playing";
+  if (optionFailure?.refusedOn !== undefined && noGameSince(optionFailure.refusedOn)) setOptionFailure(null);
+  const versionRefusedOn = versionDeletion.failure?.refusedOn ?? null;
+  if (versionRefusedOn !== null && noGameSince(versionRefusedOn)) versionDeletion.clearFailure();
   const version: VersionControl = {
     choices: versionChoices(installedNames, remote.state.status === "ready" ? remote.state.versions : null),
     loading: remote.state.status === "loading",
@@ -278,11 +296,14 @@ export function Library() {
     version: profile?.version ?? null,
     installed: installedNames,
     game: profile ? gameView(profile.id, game.session, game.check, checkKey) : { status: "checking" },
+    deleting: deletingVersion,
   });
+  // The backend would start a game only after a duplicate or a version delete ends.
+  const playWaits = copyingId !== null ? WAIT_FOR_DUPLICATE : deletingVersion ? WAIT_FOR_DELETE : null;
   const control: ActionControl = {
     action:
-      copyingId !== null && action.kind === "play" && action.state === "on"
-        ? { kind: "play", state: "off", reason: WAIT_FOR_DUPLICATE }
+      playWaits !== null && action.kind === "play" && action.state === "on"
+        ? { kind: "play", state: "off", reason: playWaits }
         : action,
     running: running && profile !== null && running.name === profile.version ? running : null,
     onSignIn: account.signIn,
@@ -312,7 +333,10 @@ export function Library() {
 
   const retryProfiles = () => {
     profiles.retry();
-    if (installed.state.status === "error") installed.retry();
+    if (installed.state.status === "error") {
+      setRetriedInSettings(false);
+      installed.retry();
+    }
   };
 
   const onCreated = (made: Profile, toDownload: string | null) => {
@@ -494,7 +518,23 @@ export function Library() {
           )}
           {place === "settings" && (
             <Pane>
-              <SettingsPane />
+              <SettingsPane
+                versions={{
+                  installed: installed.state,
+                  onRetry: () => {
+                    setRetriedInSettings(true);
+                    installed.retry();
+                  },
+                  deletion: versionDeletion,
+                  off:
+                    game.session.status !== "idle"
+                      ? STOP_GAME_FIRST
+                      : download.state.status === "running"
+                        ? WAIT_FOR_DOWNLOAD
+                        : null,
+                  check: latestCheck,
+                }}
+              />
             </Pane>
           )}
           {/* The frame's one live region for downloads, wherever they started. Not a status role: the account corner's
@@ -517,7 +557,7 @@ export function Library() {
           loading: version.loading,
           listFailed: version.listFailed,
           onRetryList: remote.retry,
-          canDownload: downloadBlock(account.state, terms, download.state) === null,
+          canDownload: downloadBlock(account.state, terms, download.state, deletingVersion) === null,
         }}
         onCreated={onCreated}
         onClosed={afterNewProfile}
