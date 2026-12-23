@@ -15,6 +15,7 @@ use launcher_core::google::play::PlayError;
 use launcher_core::google::play::delivery::DeliveryError;
 use launcher_core::google::signin;
 use launcher_core::install::{InstallError, ReadyError};
+use launcher_core::installed::DeleteError;
 use launcher_core::keychain::{self, Backend, KeychainStore, MemoryStore, TokenStore};
 use launcher_core::launch::LaunchError;
 use launcher_core::launch_files::FetchError;
@@ -49,7 +50,7 @@ pub enum ErrorKind {
     TermsChanged,
     /// The account does not own the game, or Google Play does not offer it this version.
     NotOffered,
-    /// The version name is not in the version list.
+    /// The version name is not in the version list or, for a delete, not an installed version's.
     UnknownVersion,
     AlreadyInstalled,
     /// The version name is not a plain version name.
@@ -75,14 +76,15 @@ pub enum ErrorKind {
     Changed,
     /// The profile's worlds, packs or options hold a link, or something else that is neither a file nor a folder.
     Uncopyable,
-    /// A download is running; one runs at a time.
+    /// The app downloads or deletes a version, one at a time, or another bmac kept the versions folder in use for too
+    /// long.
     Busy,
     NoSpace,
     /// A downloaded file is not the one Google Play or the launch files' source described.
     CheckFailed,
     Disk,
-    /// bmac cannot write a game version's files or a profile's game data: a folder it writes a version to is a
-    /// symbolic link, or a write failed for a reason other than a full disk.
+    /// bmac cannot write or delete a game version's files, or write a profile's game data: a folder the version is in
+    /// is a symbolic link, or a write failed for a reason other than a full disk.
     FolderUnwritable,
     /// Google's answer, a downloaded file, a file to import, or the profiles file cannot be used. A profiles file
     /// from a newer bmac is this kind too.
@@ -248,9 +250,7 @@ impl From<DuplicateError> for ErrorKind {
     fn from(error: DuplicateError) -> Self {
         match error {
             DuplicateError::Profiles(error) => error.into(),
-            DuplicateError::Claim(LaunchError::Playing { .. }) => Self::Playing,
-            // Any other refused claim could not tell whether a game runs, which is `disk` for an import too.
-            DuplicateError::Claim(_) => Self::Disk,
+            DuplicateError::Claim(error) => claim_failure(error),
             DuplicateError::Copy(error) => match error {
                 CopyError::Changed => Self::Changed,
                 // A link in place of `minecraftWorlds`, say, is no more copyable than one inside it.
@@ -259,6 +259,29 @@ impl From<DuplicateError> for ErrorKind {
                 CopyError::Content(error) => error.into(),
             },
         }
+    }
+}
+
+impl From<DeleteError> for ErrorKind {
+    /// `folder_unwritable` always means that the installed list is as it was; after `disk` the version may be gone.
+    fn from(error: DeleteError) -> Self {
+        match error {
+            DeleteError::BadName => Self::BadName,
+            DeleteError::NotInstalled { .. } => Self::UnknownVersion,
+            DeleteError::Claim(error) => claim_failure(error),
+            DeleteError::InUse => Self::Busy,
+            DeleteError::LinkedFolder { .. } | DeleteError::Write(_) => Self::FolderUnwritable,
+            DeleteError::List(_) | DeleteError::Leftover { .. } => Self::Disk,
+        }
+    }
+}
+
+/// Why the claim on the running game was refused. Any reason but a running game means bmac could not tell whether one
+/// runs, which is `disk` for an import too.
+fn claim_failure(error: LaunchError) -> ErrorKind {
+    match error {
+        LaunchError::Playing { .. } => ErrorKind::Playing,
+        _ => ErrorKind::Disk,
     }
 }
 

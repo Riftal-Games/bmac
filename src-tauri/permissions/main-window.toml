@@ -6,6 +6,7 @@ permissions = [
   "allow-app-version",
   "allow-versions-remote",
   "allow-versions-installed",
+  "allow-versions-delete",
   "allow-google-status",
   "allow-google-sign-in",
   "allow-google-sign-out",

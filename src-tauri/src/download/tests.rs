@@ -24,8 +24,11 @@ use launcher_core::install::Event;
 
 use super::{DownloadEvent, Downloads, Job, forward, run};
 use crate::ipc::{ErrorKind, Tokens};
+use crate::versions_delete_from;
 
 const NAME: &str = "1.21.72.01";
+/// A version no download here is for.
+const OTHER: &str = "1.21.70.03";
 const CODE: u32 = 972107201;
 const LIST: &str = r#"[[972107201,"1.21.72.01",0]]"#;
 const COOKIE: &str = "fake-download-cookie-for-tests";
@@ -326,10 +329,15 @@ impl Fake {
 
     /// A complete version folder of [`NAME`], as an earlier download left it.
     fn put_version(&self) {
-        let library = self.version().join(GAME_LIBRARY);
+        self.put_version_named(NAME);
+    }
+
+    fn put_version_named(&self, name: &str) {
+        let folder = self.data.join("versions").join(name);
+        let library = folder.join(GAME_LIBRARY);
         fs::create_dir_all(library.parent().unwrap()).unwrap();
         fs::write(&library, b"not a real library").unwrap();
-        fs::write(self.version().join(MANIFEST_ENTRY), b"").unwrap();
+        fs::write(folder.join(MANIFEST_ENTRY), b"").unwrap();
     }
 
     fn version(&self) -> PathBuf {
@@ -586,6 +594,70 @@ fn a_second_download_is_busy_until_the_first_ends_and_cancel_names_the_running_o
     drop(slot);
     assert!(!downloads.cancel(NAME));
     assert!(downloads.start("1.21.70.03").is_ok());
+}
+
+#[test]
+fn a_download_is_busy_during_a_delete_and_a_cancel_does_not_touch_the_delete() {
+    let downloads = Downloads::default();
+    let place = downloads.start_delete().unwrap();
+    assert_eq!(downloads.start(NAME).err(), Some(ErrorKind::Busy));
+    assert_eq!(downloads.start_delete().err(), Some(ErrorKind::Busy));
+    assert!(!downloads.cancel(NAME));
+    assert_eq!(downloads.start(NAME).err(), Some(ErrorKind::Busy));
+    drop(place);
+    assert!(downloads.start(NAME).is_ok());
+}
+
+#[test]
+fn a_delete_that_panics_frees_the_place() {
+    let downloads = Downloads::default();
+    let place = downloads.start_delete().unwrap();
+    let panicked = std::thread::spawn(move || {
+        let _place = place;
+        panic!("a delete that panics");
+    })
+    .join();
+    assert!(panicked.is_err());
+    assert!(downloads.start(NAME).is_ok());
+}
+
+/// The UI may offer Delete again as soon as it sees the last event, so the place is free by then.
+#[test]
+fn a_delete_of_any_version_is_busy_from_a_downloads_first_event_until_its_last() {
+    let mut fake = Fake::new("delete_busy", false);
+    let _offer = fake.offer();
+    fake.put_version_named(OTHER);
+    let downloads = Downloads::default();
+    let slot = downloads.start(NAME).unwrap();
+    let shared = Arc::new(Downloads(Arc::clone(&downloads.0)));
+    let data = fake.data.clone();
+    let answers = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&answers);
+    tauri::async_runtime::block_on(async move {
+        let job = fake.job();
+        run(job, NAME.to_owned(), slot, move |event| {
+            let deleting = versions_delete_from(data.clone(), &shared, OTHER.to_owned());
+            // Events come from inside the runtime too, which may not block on a future itself.
+            let answer = std::thread::scope(|scope| {
+                scope
+                    .spawn(|| tauri::async_runtime::block_on(deleting))
+                    .join()
+                    .unwrap()
+            });
+            sink.lock().unwrap().push((event, answer));
+        })
+        .await;
+        assert!(fake.version().join(GAME_LIBRARY).is_file());
+        assert!(!fake.data.join("versions").join(OTHER).exists());
+    });
+    let answers = answers.lock().unwrap();
+    let ((last, deleted), during) = answers.split_last().unwrap();
+    assert_eq!(*last, DownloadEvent::Finished { apks_left: 0 });
+    assert_eq!(*deleted, Ok(()));
+    assert!(during.len() >= 5, "{during:?}");
+    for (event, answer) in during {
+        assert_eq!(*answer, Err(ErrorKind::Busy), "at {event:?}");
+    }
 }
 
 #[test]

@@ -15,7 +15,9 @@ use launcher_core::http::Http;
 use launcher_core::installed::{self, InstalledVersion};
 use launcher_core::paths;
 use launcher_core::versiondb::{self, RemoteVersion};
-use tauri::WebviewWindow;
+use tauri::{State, WebviewWindow};
+
+use crate::download::Downloads;
 
 #[tauri::command]
 fn app_version(window: WebviewWindow) -> Result<String, ipc::ErrorKind> {
@@ -66,6 +68,38 @@ async fn versions_installed_from(
     ipc::blocking(move || installed::list(&data_dir).map_err(|_| ipc::ErrorKind::Disk)).await
 }
 
+/// Deletes the installed version `name`, as `bmac versions delete` does. Fails with `busy` while the app downloads or
+/// deletes any version, and no download starts until it is done. No game starts meanwhile either: a `game_launch` waits
+/// for the delete to end, and the delete for a launch or a profile copy that is running. When another bmac keeps the
+/// versions folder in use, it gives up with `busy` after 30 seconds.
+///
+/// After `disk` the version may be gone from the installed list, with some of its files left for the next delete.
+#[tauri::command]
+async fn versions_delete(
+    window: WebviewWindow,
+    downloads: State<'_, Downloads>,
+    name: String,
+) -> Result<(), ipc::ErrorKind> {
+    ipc::main_only(window.label())?;
+    let data_dir = paths::data_dir().map_err(|_| ipc::ErrorKind::Disk)?;
+    versions_delete_from(data_dir, &downloads, name).await
+}
+
+/// Takes the data folder as a value so tests can point it at a temp folder.
+async fn versions_delete_from(
+    data_dir: PathBuf,
+    downloads: &Downloads,
+    name: String,
+) -> Result<(), ipc::ErrorKind> {
+    let place = downloads.start_delete()?;
+    ipc::blocking(move || {
+        // Held by the work itself, so it is free once the delete ends, whatever becomes of the page that asked.
+        let _place = place;
+        Ok(installed::delete(&data_dir, &name)?)
+    })
+    .await
+}
+
 pub fn run() {
     let builder = tauri::Builder::default();
 
@@ -89,13 +123,14 @@ pub fn run() {
     // Each command is also declared in build.rs, so that only the capabilities' windows may call it.
     builder
         .manage(ipc::Tokens::from_env())
-        .manage(download::Downloads::default())
+        .manage(Downloads::default())
         .manage(content::dropped::Dropped::default())
         .on_window_event(content::dropped::on_window_event)
         .invoke_handler(tauri::generate_handler![
             app_version,
             versions_remote,
             versions_installed,
+            versions_delete,
             google::google_status,
             google::google_sign_in,
             google::google_sign_out,

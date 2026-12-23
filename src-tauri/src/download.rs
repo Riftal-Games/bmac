@@ -1,5 +1,6 @@
 //! Game version download commands over launcher-core's `install::make_ready`: a version, then the launch files its
-//! recipe needs. One download runs at a time; its events go to the caller's channel.
+//! recipe needs. One download runs at a time, and none while the app deletes a version; its events go to the caller's
+//! channel.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -79,25 +80,32 @@ impl DownloadEvent {
     }
 }
 
-struct Running {
-    name: String,
-    cancel: Arc<AtomicBool>,
+enum Running {
+    Download {
+        name: String,
+        cancel: Arc<AtomicBool>,
+    },
+    Delete,
 }
 
-/// The download that runs, if any. App state.
+/// The download or the version delete that runs, if any. They share one place, so neither starts during the other.
+/// App state.
 #[derive(Default)]
 pub struct Downloads(Arc<Mutex<Option<Running>>>);
 
-/// Holds the one download place until dropped, panics included.
-struct Slot {
-    current: Arc<Mutex<Option<Running>>>,
-    cancel: Arc<AtomicBool>,
+/// Holds the one place until dropped, panics included.
+pub struct Place(Arc<Mutex<Option<Running>>>);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        *lock(&self.0) = None;
+    }
 }
 
-impl Drop for Slot {
-    fn drop(&mut self) {
-        *lock(&self.current) = None;
-    }
+/// A download's [`Place`] and its cancel flag.
+struct Slot {
+    _place: Place,
+    cancel: Arc<AtomicBool>,
 }
 
 fn lock(current: &Mutex<Option<Running>>) -> MutexGuard<'_, Option<Running>> {
@@ -109,35 +117,52 @@ fn lock(current: &Mutex<Option<Running>>) -> MutexGuard<'_, Option<Running>> {
 
 impl Downloads {
     fn start(&self, name: &str) -> Result<Slot, ErrorKind> {
-        let mut current = lock(&self.0);
-        if current.is_some() {
-            return Err(ErrorKind::Busy);
-        }
         let cancel = Arc::new(AtomicBool::new(false));
-        *current = Some(Running {
+        let place = self.take(Running::Download {
             name: name.to_owned(),
             cancel: Arc::clone(&cancel),
-        });
+        })?;
         Ok(Slot {
-            current: Arc::clone(&self.0),
+            _place: place,
             cancel,
         })
     }
 
+    /// The place for deleting any version. launcher-core keeps a delete and a download apart only while a version folder
+    /// is moved or removed, not for the whole download.
+    pub fn start_delete(&self) -> Result<Place, ErrorKind> {
+        self.take(Running::Delete)
+    }
+
+    /// Refuses rather than waits, so a command never hangs on another one.
+    fn take(&self, running: Running) -> Result<Place, ErrorKind> {
+        let mut current = lock(&self.0);
+        if current.is_some() {
+            return Err(ErrorKind::Busy);
+        }
+        *current = Some(running);
+        Ok(Place(Arc::clone(&self.0)))
+    }
+
     /// Sets launcher-core's cancel flag of the running download of `name`. Returns whether one runs.
     fn cancel(&self, name: &str) -> bool {
-        lock(&self.0)
-            .as_ref()
-            .filter(|running| running.name == name)
-            .map(|running| running.cancel.store(true, Ordering::SeqCst))
-            .is_some()
+        match lock(&self.0).as_ref() {
+            Some(Running::Download {
+                name: running,
+                cancel,
+            }) if running == name => {
+                cancel.store(true, Ordering::SeqCst);
+                true
+            }
+            _ => false,
+        }
     }
 }
 
 /// Downloads `name`, named as in the version list, and the launch files its recipe needs. An installed version
 /// gets only its missing launch files; `already_installed` means nothing was missing. Fails with `busy` while
-/// another download runs, sending no event; otherwise resolves after the last event. Never accepts Google Play's
-/// terms: while Google asks for them the download fails with `terms_not_accepted`.
+/// another download or a version delete runs, sending no event; otherwise resolves after the last event. Never
+/// accepts Google Play's terms: while Google asks for them the download fails with `terms_not_accepted`.
 #[tauri::command]
 pub async fn versions_download(
     window: WebviewWindow,

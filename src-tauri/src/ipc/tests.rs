@@ -7,7 +7,7 @@ use launcher_core::content::archive::ArchiveError;
 use launcher_core::content::{ContentError, CopyError, ItemKind};
 use launcher_core::google::play::PlayError;
 use launcher_core::google::signin::WINDOW_LABEL;
-use launcher_core::installed::InstalledError;
+use launcher_core::installed::{DeleteError, InstalledError};
 use launcher_core::keychain::{self, Backend, Key, Secret};
 use launcher_core::launch::LaunchError;
 use launcher_core::profiles::{BadWindowSize, DuplicateError, ProfileError};
@@ -200,6 +200,64 @@ fn every_duplicate_error_is_a_fixed_kind() {
                 io::ErrorKind::QuotaExceeded,
             ))),
             "no_space",
+        ),
+    ];
+    for (error, text) in errors {
+        let shown = error.to_string();
+        assert_eq!(
+            serde_json::to_value(ErrorKind::from(error)).unwrap(),
+            json!(text),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn every_delete_error_is_a_fixed_kind() {
+    let disk = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let path = || PathBuf::from("/Users/player/bmac/game-running.json");
+    let errors = [
+        (DeleteError::BadName, "bad_name"),
+        (
+            DeleteError::NotInstalled {
+                version: "1.26.71.1".to_owned(),
+            },
+            "unknown_version",
+        ),
+        (
+            DeleteError::LinkedFolder { folder: "versions" },
+            "folder_unwritable",
+        ),
+        (DeleteError::List(InstalledError::Read(disk())), "disk"),
+        (
+            DeleteError::Claim(LaunchError::Playing {
+                profile: "p1".to_owned(),
+            }),
+            "playing",
+        ),
+        (
+            DeleteError::Claim(LaunchError::ProcessCheck(disk())),
+            "disk",
+        ),
+        (
+            DeleteError::Claim(LaunchError::LinkedRunningRecord(path())),
+            "disk",
+        ),
+        (
+            DeleteError::Claim(LaunchError::Write {
+                path: path(),
+                source: disk(),
+            }),
+            "disk",
+        ),
+        (DeleteError::InUse, "busy"),
+        (DeleteError::Write(disk()), "folder_unwritable"),
+        (
+            DeleteError::Leftover {
+                version: "1.26.71.1".to_owned(),
+                source: disk(),
+            },
+            "disk",
         ),
     ];
     for (error, text) in errors {
