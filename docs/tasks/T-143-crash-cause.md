@@ -35,5 +35,7 @@ When a game crashes, `bmac launch` prints the cause ADR-019 defines for it.
   launch/log.rs already hands over each line, so a check can run on the lines as they pass.
 - Run `bmac launch` with `fake_game` as a debug build with `BMAC_DATA_DIR` set to a test data folder, as
   crates/launcher-cli/tests/launch.rs does. No real launch is needed.
+- ADR-019 names one cause, `game_files`. Whether that is worth T-143 to T-145 is Nasir's decision (asked 2026-12-23);
+  do not start before his answer. The function also needs the launch's substitute names.
 
 ## Log

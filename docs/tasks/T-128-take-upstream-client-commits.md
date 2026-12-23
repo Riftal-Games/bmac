@@ -3,7 +3,7 @@ id: T-128
 title: Take upstream's client commits that prepare for Minecraft 1.27
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [S-17]
 e2e: false
 paths:
@@ -42,3 +42,5 @@ bmac's engine carries the mcpelauncher-client commits ADR-017 marks "take", stil
   waits, which makes one line of `c96e2b86` conflict: keep bmac's code there.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS. Three upstream client commits taken, engine 8e235c1. World load, chat, wheel and save checked on 1.26.71.1 with synthetic input. Text sent right after opening chat with T is dropped until the box is clicked, on the old engine too; not checked with a real keyboard. Full gate PASS.

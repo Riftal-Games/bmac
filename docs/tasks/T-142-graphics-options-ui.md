@@ -30,5 +30,7 @@ The window size sheet also holds the graphics options ADR-018 offers.
 ## Context
 - The sheet is T-133's.
 - If window size becomes meaningless while fullscreen is on, turn its choices off; add no explanation.
+- The window size sheet nearly fills the smallest window (800x520) with five sizes, and Sheet.tsx has no height limit or
+  scroll. Adding to it needs a layout that keeps Save reachable there (T-133's review).
 
 ## Log

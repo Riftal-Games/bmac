@@ -3,7 +3,7 @@ id: T-133
 title: Choose a profile's window size from its options menu
 milestone: M2
 area: ui
-status: in_progress
+status: done
 depends_on: [T-132]
 e2e: true
 paths:
@@ -41,3 +41,5 @@ The profile's options menu has "Window size", which opens a sheet to pick the si
   size, so always send it. An out-of-range size rejects as `bad_window_size`. This task's E2E is the first real call.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): FAIL, then PASS. Round 1 fixed sizes that fit the full screen but not the space left by the menu bar, Dock and title bar, and took out a preview drawing the task did not ask for. E2E PASS: a picked size is in profiles.json and still selected after a relaunch. Full gate PASS.

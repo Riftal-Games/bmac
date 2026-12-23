@@ -3,7 +3,7 @@ id: S-19
 title: Find which crash causes bmac can tell from a game's exit and log (ADR-019)
 milestone: M5
 area: docs
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -45,3 +45,5 @@ sitting. No product code.
   game runs from the real data folder, or set `BMAC_CORE_CACHE` to a scratch copy of the engine.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): FAIL, then PASS. ADR-019 names one cause, damaged or missing game files; two others were dropped because their evidence could mislead a player. Full gate PASS.

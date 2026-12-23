@@ -3,7 +3,7 @@ id: T-129
 title: Take upstream's launcher library commits that prepare for Minecraft 1.27
 milestone: M1
 area: core
-status: todo
+status: in_progress
 depends_on: [S-17]
 e2e: false
 paths:
@@ -43,5 +43,6 @@ bmac's engine carries the mcpelauncher-core and mcpelauncher-linker commits ADR-
 - A launch from a test data folder repoints a link in the shared engine cache (`link_angle`). Do not run one while a
   game runs from the real data folder, or set `BMAC_CORE_CACHE` to a scratch copy of the engine.
 - ADR-017 takes `6a5eccf0`, `b6ae1d93` and `4fc11a6b` of mcpelauncher-core, and nothing of mcpelauncher-linker.
+- T-128 pinned bmac-core 8e235c1; start from that pin.
 
 ## Log
