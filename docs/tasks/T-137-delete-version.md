@@ -3,7 +3,7 @@ id: T-137
 title: Delete an installed game version with bmac versions delete
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -46,3 +46,5 @@ paths:
   affect 1.26.71.1.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS. Links at every level, odd names, two deletes at once and a kill halfway never removed anything outside the version's two folders. Follow-up T-160: a killed delete leaves its files in a hidden folder. Full gate PASS.

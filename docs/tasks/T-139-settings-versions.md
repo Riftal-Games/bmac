@@ -4,7 +4,7 @@ title: Delete installed game versions from Settings
 milestone: M5
 area: ui
 status: todo
-depends_on: [T-138]
+depends_on: [T-138, T-160]
 e2e: true
 paths:
   - ui/src/ipc/versions.ts
