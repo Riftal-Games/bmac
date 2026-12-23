@@ -34,5 +34,6 @@ The player can delete a game version from this Mac in Settings.
 - Focus handling after a delete: T-117's Log.
 - Before T-137 starts, the main session asks Nasir whether Settings should hold this list with Delete. It is the
   planner's proposal, not something he asked for.
+- Answered (Nasir, 2026-12-23): yes, Settings lists the versions, each with Delete.
 
 ## Log

@@ -3,7 +3,7 @@ id: S-19
 title: Find which crash causes bmac can tell from a game's exit and log (ADR-019)
 milestone: M5
 area: docs
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:

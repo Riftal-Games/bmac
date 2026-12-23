@@ -3,7 +3,7 @@ id: T-131
 title: Open a profile's game at the window size saved in the profile
 milestone: M2
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:

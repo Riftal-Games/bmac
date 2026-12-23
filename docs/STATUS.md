@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-121 (stack arguments in the other GL calls)
-In progress: T-120 is merged and waits on Nasir's drop of a real file from Finder.
-Next: the remaining features, S-17 to S-19 and T-128 to T-157 (planned 2026-12-23, last section).
+In progress: S-17, S-19, T-131. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Next: the remaining features, S-17 to S-19 and T-128 to T-159 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0f6d546); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -219,20 +219,19 @@ in the game.
 ## Remaining features task list (planned 2026-12-23)
 Checked 2026-12-23: 1.26.71.1 is the newest release; only the betas 1.27.0.20 and 1.27.0.22 are ahead of it.
 
-Questions for Nasir:
-- APK import (ADR-002 question 2): never, only when Google Play confirms the account owns the game, or without a check?
-  Blocks T-149 to T-151. Before T-146: an imported version folder that needs no launch files plays with no ownership
-  check.
-- Before T-157: does a duplicate copy the worlds? Planned as yes, without the Xbox sign-in.
-- Before T-137: should Settings list the installed versions with a Delete for each?
-- 1.27 beta: download one with his account to test early, or wait for the release?
-- Deleting a profile leaves its worlds on disk where the app cannot reach them. Delete them too? No task yet.
+Decided (Nasir, 2026-12-23):
+- APK files import only after Google Play confirms the account may download that version (ADR-002). A version folder
+  imports without a check.
+- A duplicate copies the worlds, packs and game options, not the Xbox sign-in.
+- Settings lists the installed versions, each with Delete.
+- No 1.27 beta: wait for the release.
+- Deleting a profile deletes its worlds too, after a clear warning (T-158, T-159).
 
 ### Ready for the next Minecraft version
 
 | id | title | area | depends on | status |
 |---|---|---|---|---|
-| S-17 | Decide which upstream engine commits bmac takes before Minecraft 1.27 (ADR-017) | docs | - | todo |
+| S-17 | Decide which upstream engine commits bmac takes before Minecraft 1.27 (ADR-017) | docs | - | in_progress |
 | T-128 | Take upstream's client commits that prepare for Minecraft 1.27 | core | S-17 | todo |
 | T-129 | Take upstream's launcher library commits that prepare for Minecraft 1.27 | core | S-17 | todo |
 | T-156 | Write down the steps for adding a new Minecraft release | docs | - | todo |
@@ -242,7 +241,7 @@ Questions for Nasir:
 
 | id | title | area | depends on | status |
 |---|---|---|---|---|
-| T-131 | Open a profile's game at the window size saved in the profile | backend | - | todo |
+| T-131 | Open a profile's game at the window size saved in the profile | backend | - | in_progress |
 | T-132 | Expose a profile's window size as a Tauri command | backend | T-131 | todo |
 | T-133 | Choose a profile's window size from its options menu | ui | T-132 | todo |
 | T-134 | Duplicate a profile's settings with bmac profiles duplicate | backend | T-131 | todo |
@@ -256,12 +255,14 @@ Questions for Nasir:
 | T-140 | Set a profile's graphics options with bmac profiles set-graphics | backend | S-18, T-131 | todo |
 | T-141 | Expose a profile's graphics options as Tauri commands | backend | T-140 | todo |
 | T-142 | Choose a profile's graphics options beside its window size | ui | T-141, T-133 | todo |
+| T-158 | Delete a profile's worlds and game data when asked to | backend | - | todo |
+| T-159 | Warn that deleting a profile deletes its worlds | ui | T-158, T-136 | todo |
 
 ### Crash summary
 
 | id | title | area | depends on | status |
 |---|---|---|---|---|
-| S-19 | Find which crash causes bmac can tell from a game's exit and log (ADR-019) | docs | - | todo |
+| S-19 | Find which crash causes bmac can tell from a game's exit and log (ADR-019) | docs | - | in_progress |
 | T-143 | Name a crash's cause from the game's exit and log | backend | S-19 | todo |
 | T-144 | Send a crash's cause with the app's exited event | backend | T-143 | todo |
 | T-145 | Say why the game crashed in the profile header | ui | T-144 | todo |
@@ -273,15 +274,15 @@ Questions for Nasir:
 | T-146 | Import a game version folder with bmac versions import | backend | - | todo |
 | T-147 | Import a game version folder picked in a native panel through a Tauri command | backend | T-146 | todo |
 | T-148 | Import a game version folder from Settings | ui | T-147, T-139 | todo |
-| T-149 | Import a game version from APK files with bmac versions import | backend | T-146 | blocked |
-| T-150 | Import game APK files picked in a native panel through a Tauri command | backend | T-149, T-147 | blocked |
-| T-151 | Import game APK files from Settings | ui | T-150, T-148 | blocked |
+| T-149 | Import a game version from APK files with bmac versions import | backend | T-146 | todo |
+| T-150 | Import game APK files picked in a native panel through a Tauri command | backend | T-149, T-147 | todo |
+| T-151 | Import game APK files from Settings | ui | T-150, T-148 | todo |
 
 ### Design and keyboard pass
 
 | id | title | area | depends on | status |
 |---|---|---|---|---|
-| T-152 | Make the sidebar and profile header usable without a mouse | ui | T-133, T-136, T-139, T-142, T-145, T-148 | todo |
+| T-152 | Make the sidebar and profile header usable without a mouse | ui | T-133, T-136, T-139, T-142, T-145, T-148, T-159 | todo |
 | T-153 | Make the content tabs usable without a mouse | ui | T-152 | todo |
 | T-154 | Make the sheets and Settings usable without a mouse | ui | T-153 | todo |
 | T-155 | Drive the main flow end to end with the keyboard only | infra | T-154 | todo |

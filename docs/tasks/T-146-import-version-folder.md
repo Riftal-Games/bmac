@@ -45,5 +45,6 @@ paths:
   (ui/src/library/headerAction.ts), and `bmac launch` asks for none. For 1.26.71.1 the missing `libmaesdk.so` comes
   from Google Play, which refuses an account that does not own the game. A version folder that needs no launch files
   has no such check; do not add one here, it is part of what ADR-002 question 2 asks Nasir.
+- Answered (Nasir, 2026-12-23): a version folder imports without an ownership check.
 
 ## Log

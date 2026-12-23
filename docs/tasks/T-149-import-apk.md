@@ -3,7 +3,7 @@ id: T-149
 title: Import a game version from APK files with bmac versions import
 milestone: M3b
 area: backend
-status: blocked
+status: todo
 depends_on: [T-146]
 e2e: false
 paths:
@@ -35,5 +35,7 @@ the rule Nasir sets for ADR-002's question 2.
   session records his answer in ADR-002 before it unblocks this task. "Never" closes T-149, T-150 and T-151. Upstream allows it only behind the check (ADR-002, step 8).
 - `apk::extract::extract_version` already takes a base with splits, checks the package and refuses an installed
   version. `delivery::plan` is what `bmac versions check` asks Google Play with today.
+- Answered (Nasir, 2026-12-23): APKs import only after Google Play confirms that the signed-in account may download
+  that version. The licence-check branch of the acceptance applies.
 
 ## Log

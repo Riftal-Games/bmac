@@ -3,7 +3,7 @@ id: T-151
 title: Import game APK files from Settings
 milestone: M3b
 area: ui
-status: blocked
+status: todo
 depends_on: [T-150, T-148]
 e2e: true
 paths:

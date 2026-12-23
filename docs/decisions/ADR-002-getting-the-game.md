@@ -162,7 +162,7 @@ M3 install path, in order:
 1. **Register an existing version folder (A, with D as the documented way to get one).** bmac also offers
    the folders it finds under `~/Library/Application Support/mcpelauncher/versions/`. This needs no account and
    no answer from Nasir.
-2. **Import APK files (B)** only after Nasir answers question 2 below. Until then M3 does not take APKs.
+2. **Import APK files (B)** only behind a Google Play licence check (question 2 below, answered 2026-12-23).
 3. **Direct download from Google Play (C)** is technically sound: it is how upstream works today. The code
    involved is Apache-2.0 ([gpa]) and MIT ([sign], [ext], [apk]) at the cited commits; what that allows bmac
    to do is subject to ADR-005 and flagged for Nasir. It is not adopted for M3. The account and terms points below are
@@ -177,6 +177,8 @@ M3 install path, in order:
 2. **APK import without a licence check (option B).** Upstream only allows APK import after a Google Play
    licence check and its FAQ calls APK play piracy. Should bmac import APKs at all, accept only version
    folders (option A), or import APKs only behind a Play licence check (which brings question 1 back)?
+   Answer (Nasir, 2026-12-23): only behind a Play licence check. Importing a version folder (option A) stays without
+   one.
 3. **Shared folder.** Should bmac read the upstream launcher's `versions/` folder in place, copy from it, or
    keep its own folder and data dir? Sharing the data dir also shares worlds and `options.txt`.
 4. **Microsoft/Mojang terms.** Running the Android build on macOS through a compatibility layer is what this

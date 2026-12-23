@@ -3,7 +3,7 @@ id: S-17
 title: Decide which upstream engine commits bmac takes before Minecraft 1.27 (ADR-017)
 milestone: M1
 area: docs
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
@@ -46,5 +46,6 @@ plays 1.26.71.1. Time box: one sitting. No product code.
 - Real launches: a debug build with `BMAC_DATA_DIR` set to a test data folder (absolute path of at most 63 bytes) that
   holds copies (`cp -cR`) of the real `versions/1.26.71.1` and `launch-files` and its own profile, never the real data
   folder. `scripts/smoke-launch.sh` uses the real one unless `BMAC_DATA_DIR` is set.
+- Answered (Nasir, 2026-12-23): no 1.27 beta download; wait for the release.
 
 ## Log

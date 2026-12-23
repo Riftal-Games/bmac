@@ -49,5 +49,6 @@ A profile made with `bmac profiles duplicate` starts with the source's worlds, p
   `launch-files`, its own profiles and a throwaway world. Never the real data folder.
 - A launch from a test data folder repoints a link in the shared engine cache (`link_angle`). Do not run one while a
   game runs from the real data folder, or set `BMAC_CORE_CACHE` to a scratch copy of the engine.
+- Answered (Nasir, 2026-12-23): a duplicate copies the worlds, packs and game options, not the Xbox sign-in.
 
 ## Log

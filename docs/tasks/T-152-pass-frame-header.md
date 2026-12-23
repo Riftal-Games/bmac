@@ -4,7 +4,7 @@ title: Make the sidebar and profile header usable without a mouse
 milestone: M5
 area: ui
 status: todo
-depends_on: [T-133, T-136, T-139, T-142, T-145, T-148]
+depends_on: [T-133, T-136, T-139, T-142, T-145, T-148, T-159]
 e2e: false
 paths:
   - ui/src/library/**
