@@ -3,7 +3,7 @@ id: T-162
 title: Keep E2E specs passing when another window comes to the front
 milestone: M2
 area: infra
-status: in_progress
+status: done
 depends_on: [T-139]
 e2e: true
 paths:
@@ -32,3 +32,5 @@ An E2E run on a Mac that is in use does not fail because another window took the
   there on an open menu.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS. Without the listener, a window blur fails three specs with '[role=menu] Expected: displayed, Received: not displayed'; with it the suite passed six times in a row while another window took the focus. Reload the page in a spec only through reloadPage in e2e/windowBlur.ts.
