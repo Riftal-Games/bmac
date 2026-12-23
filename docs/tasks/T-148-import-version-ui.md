@@ -38,5 +38,7 @@ Settings has an Import button beside "Game versions" that adds a version folder 
 - For E2E, a debug build reads the folder to pick from the text file that `BMAC_PICK_FOLDER` names.
 - `uncopyable` also comes back when `lib`, `assets` or `AndroidManifest.xml` is of the wrong type (a file for a folder
   or the reverse), so its line must not claim to know what is wrong inside the folder.
+- Before the merge the main session checks the real folder panel by hand, and the content tabs' panel, whose code T-147
+  moved: picking, Cancel, and quitting with it open.
 
 ## Log
