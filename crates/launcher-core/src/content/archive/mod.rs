@@ -10,7 +10,7 @@
 //! returned [`Unpacked`] is dropped, and on any error. One left behind by a bmac that was killed is removed by the
 //! next [`unpack`] for the profile. Each holds an exclusive `flock` while in use, which that cleanup respects, so
 //! two imports at once leave each other alone. The `.delete-<random>/` folders of [`super::delete()`] are made, locked
-//! and cleaned up in the same way.
+//! and cleaned up in the same way, as is the `profile-data/.duplicate-<random>/` of [`super::copy`].
 //!
 //! A linked `profile-data` or profile folder is refused. As in [`crate::apk::extract`], a process of the same user
 //! could swap in a link after the check; such a process can write the user's files anyway.
@@ -25,6 +25,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufReader, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use rustix::fs::OFlags;
 use zip::read::{ArchiveOffset, Config};
@@ -40,6 +41,9 @@ const TEMP_PREFIX: &str = ".import-";
 
 /// How the name of a folder that a deleted item goes to starts.
 const DELETE_PREFIX: &str = ".delete-";
+
+/// How the name of the folder a profile's content is copied to starts.
+const COPY_PREFIX: &str = ".duplicate-";
 
 /// The folder macOS adds to zips for resource forks and Finder metadata.
 const MACOS_METADATA_FOLDER: &str = "__MACOSX";
@@ -450,7 +454,12 @@ pub(super) fn delete_folder(data_dir: &Path, profile_id: &str) -> io::Result<Tem
     )
 }
 
-/// A `.import-*` or `.delete-*` folder, locked while this value lives and removed when it is dropped.
+/// Makes an empty `.duplicate-*` folder beside the profiles' folders, for a copy of one of them.
+pub(super) fn copy_folder(data_dir: &Path) -> io::Result<TempFolder> {
+    TempFolder::create(&data_dir.join(paths::PROFILE_DATA_DIR), COPY_PREFIX)
+}
+
+/// A `.import-*`, `.delete-*` or `.duplicate-*` folder, locked while this value lives and removed when it is dropped.
 #[derive(Debug)]
 pub(super) struct TempFolder {
     path: PathBuf,
@@ -486,20 +495,20 @@ impl TempFolder {
 
 impl Drop for TempFolder {
     fn drop(&mut self) {
-        // Best effort: the next unpack tries again. `remove_dir_all` does not follow links.
-        let _ = fs::remove_dir_all(&self.path);
+        // The next unpack tries again.
+        remove(&self.path);
     }
 }
 
-/// Removes the `.import-*` and `.delete-*` folders no running import or delete holds. Best effort: one that cannot be
+/// Removes the temp folders in `parent` that no running import, delete or copy holds. Best effort: one that cannot be
 /// removed is left.
-pub(super) fn remove_leftovers(profile_folder: &Path) {
-    let Ok(entries) = fs::read_dir(profile_folder) else {
+pub(super) fn remove_leftovers(parent: &Path) {
+    let Ok(entries) = fs::read_dir(parent) else {
         return;
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if ![TEMP_PREFIX, DELETE_PREFIX]
+        if ![TEMP_PREFIX, DELETE_PREFIX, COPY_PREFIX]
             .iter()
             .any(|prefix| name.as_encoded_bytes().starts_with(prefix.as_bytes()))
         {
@@ -507,8 +516,27 @@ pub(super) fn remove_leftovers(profile_folder: &Path) {
         }
         let path = entry.path();
         if let Ok(Some(_lock)) = lock_folder(&path) {
-            let _ = fs::remove_dir_all(&path);
+            remove(&path);
         }
+    }
+}
+
+/// Removes the temp folder `path`, following no link. Best effort. A `.duplicate-*` folder that has locked files, which
+/// can only be copies, is unlocked for it.
+fn remove(path: &Path) {
+    let is_copy = path
+        .file_name()
+        .is_some_and(|name| name.as_encoded_bytes().starts_with(COPY_PREFIX.as_bytes()));
+    if fs::remove_dir_all(path).is_err() && is_copy {
+        // The standard library cannot change file flags. `-P` leaves a link and what it points to as they are.
+        let _ = Command::new("/usr/bin/chflags")
+            .args(["-RP", "nouchg,nouappnd"])
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let _ = fs::remove_dir_all(path);
     }
 }
 
@@ -541,7 +569,7 @@ fn lock_folder(path: &Path) -> io::Result<Option<File>> {
     }
 }
 
-fn random() -> io::Result<u64> {
+pub(super) fn random() -> io::Result<u64> {
     let mut bytes = [0; 8];
     File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     Ok(u64::from_ne_bytes(bytes))

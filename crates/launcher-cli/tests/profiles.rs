@@ -3,12 +3,14 @@
 //! Debug builds only: a release binary ignores the data folder override and would read the real folder.
 #![cfg(debug_assertions)]
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 
 use launcher_core::apk::MANIFEST_ENTRY;
 use launcher_core::apk::extract::GAME_LIBRARY;
+use launcher_core::content::fixture::FakeGame;
 use launcher_core::paths;
 use launcher_core::profiles::PROFILES_FILE;
 
@@ -155,6 +157,103 @@ fn duplicating_an_unknown_id_fails_and_leaves_the_file_as_it_is() {
         "bmac: no profile has the id \"p9\"\n"
     );
     assert_eq!(fs::read(data.join(PROFILES_FILE)).unwrap(), bytes);
+}
+
+/// Gives the profile `id` the world `world`, and a file a duplicate must leave out.
+fn add_world(data_dir: &Path, id: &str, world: &str) {
+    let profile = paths::profile_data_dir(data_dir, id);
+    let folder = profile.join("games/com.mojang/minecraftWorlds").join(world);
+    fs::create_dir_all(folder.join("db")).unwrap();
+    fs::write(folder.join("db/CURRENT"), b"MANIFEST-000001\n").unwrap();
+    fs::write(folder.join("levelname.txt"), format!("World {world}")).unwrap();
+    fs::write(profile.join("token.dat"), b"sign-in").unwrap();
+}
+
+/// The names of the worlds `bmac content worlds` lists for the profile `id`.
+fn worlds(data_dir: &Path, id: &str) -> Vec<String> {
+    ok(data_dir, &["content", "worlds", id])
+        .lines()
+        .map(|line| line.split('\t').nth(1).unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn duplicate_copies_the_worlds_but_not_the_rest_of_the_data_folder() {
+    let data = scratch("duplicate-worlds");
+    ok(&data, &["profiles", "list"]);
+    add_world(&data, "p1", "one");
+    assert_eq!(
+        ok(&data, &["profiles", "duplicate", "p1"]),
+        "p2\tDefault copy\t-\n"
+    );
+    assert_eq!(worlds(&data, "p2"), ["World one"]);
+    let copy = paths::profile_data_dir(&data, "p2");
+    assert_eq!(
+        fs::read(copy.join("games/com.mojang/minecraftWorlds/one/db/CURRENT")).unwrap(),
+        b"MANIFEST-000001\n"
+    );
+    assert!(!copy.join("token.dat").exists());
+}
+
+#[test]
+fn duplicate_is_refused_while_a_game_runs_and_when_the_worlds_hold_a_link() {
+    let data = scratch("duplicate-refused");
+    ok(&data, &["profiles", "list"]);
+    add_world(&data, "p1", "one");
+    let game = FakeGame::start(&data, "p1");
+    let stderr = fails(&data, &["profiles", "duplicate", "p1"]);
+    assert!(stderr.contains("bmac stop"), "{stderr}");
+    drop(game);
+
+    let link =
+        paths::profile_data_dir(&data, "p1").join("games/com.mojang/minecraftWorlds/one/linked");
+    std::os::unix::fs::symlink("/private/etc", &link).unwrap();
+    assert_eq!(
+        fails(&data, &["profiles", "duplicate", "p1"]),
+        "bmac: the profile was not duplicated: \"minecraftWorlds/one/linked\" in the profile's game data is a \
+         symbolic link, or neither a file nor a folder; bmac cannot copy it\n"
+    );
+    assert_eq!(ok(&data, &["profiles", "list"]), "p1\tDefault\t-\n");
+    assert!(!paths::profile_data_dir(&data, "p2").exists());
+}
+
+#[test]
+fn processes_that_add_profiles_at_once_never_share_an_id_or_a_folder() {
+    let data = scratch("at-once");
+    ok(&data, &["profiles", "create", "Survival"]);
+    add_world(&data, "p1", "one");
+    add_world(&data, "p2", "two");
+    let calls: [(&[&str], &[&str]); 3] = [
+        (&["profiles", "duplicate", "p1"], &["World one"]),
+        (&["profiles", "duplicate", "p2"], &["World two"]),
+        (&["profiles", "create", "New"], &[]),
+    ];
+    let running: Vec<(Child, &[&str])> = (0..24)
+        .map(|n| {
+            let (args, worlds) = calls[n % calls.len()];
+            let child = Command::new(env!("CARGO_BIN_EXE_bmac"))
+                .args(args)
+                .env(paths::DATA_DIR_ENV, &data)
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            (child, worlds)
+        })
+        .collect();
+    let mut ids = HashSet::new();
+    for (child, expected) in running {
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let line = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            ok(&data, &["profiles", "list"]).contains(&line),
+            "{line:?} is not in the list"
+        );
+        let id = line.split('\t').next().unwrap().to_owned();
+        assert_eq!(worlds(&data, &id), expected, "{id}");
+        assert!(ids.insert(id), "{line:?} came twice");
+    }
+    assert_eq!(ok(&data, &["profiles", "list"]).lines().count(), 26);
 }
 
 #[test]

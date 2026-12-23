@@ -4,8 +4,10 @@
 //! The file looks like
 //! `{"schema":2,"next_id":2,"profiles":[{"id":"p1","name":"Default","version":"1.21.72.01","window":null}]}`, with
 //! `{"width":1600,"height":900}` for a window size, and keeps profiles in creation order. Ids are `p<n>` with `n`
-//! taken from `next_id`, which only grows, so an id is never reused after a delete and can later name a per-profile
-//! data folder.
+//! taken from `next_id`, which only grows, so an id is never reused after a delete and names the profile's data
+//! folder ([`crate::paths::profile_data_dir`]). Should something have the place of a new profile's data folder, no
+//! profile owns it, so it is moved aside before the profile is written and the new profile starts without its worlds.
+//! An id whose place cannot be freed is skipped.
 //!
 //! The first read of a data folder with no file writes one profile, "Default", with the newest installed version.
 //! A file this build cannot read, cannot parse, or that has a newer `schema` is an error and is left as it is.
@@ -17,21 +19,29 @@
 //! Schema 1 has no `window`.
 //!
 //! Every write goes to a temp file in the data folder that is then renamed over `profiles.json`, so a reader sees
-//! the old file or the new one, never half of one. Nothing locks the file between processes: when the CLI and the
-//! app write at once, the last write wins.
+//! the old file or the new one, never half of one. Every change reads the file and writes it back under an exclusive
+//! `flock` on the data folder, so changes made at once by the CLI, the app and their threads follow one another
+//! and none is lost. A change that has waited [`LOCK_WAIT`] for its turn fails. A read takes no lock.
 
+mod duplicate;
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashSet;
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
+use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 
+pub use self::duplicate::{DuplicateError, duplicate};
+use crate::content::copy;
 use crate::install::plain_name;
 use crate::installed::{self, InstalledError};
 
@@ -43,6 +53,13 @@ pub const DEFAULT_NAME: &str = "Default";
 
 /// The longest name, in characters, after trimming.
 pub const NAME_MAX_CHARS: usize = 40;
+
+/// How long a change waits for others to finish. Each takes milliseconds, and a duplicate that waits keeps every game
+/// from starting, so the wait has an end.
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// The time between two tries for the lock.
+const LOCK_POLL: Duration = Duration::from_millis(10);
 
 const COPY_SUFFIX: &str = " copy";
 
@@ -206,6 +223,12 @@ impl From<StoreV1> for Store {
 /// the default profile first.
 pub fn list(data_dir: &Path) -> Result<Vec<Profile>, ProfileError> {
     let (store, fresh) = load(data_dir)?;
+    if !fresh {
+        return Ok(store.profiles);
+    }
+    // Another thread or process may write the file before this one has the lock.
+    let _lock = Lock::take(data_dir)?;
+    let (store, fresh) = load(data_dir)?;
     if fresh {
         save(data_dir, &store)?;
     }
@@ -216,20 +239,8 @@ pub fn list(data_dir: &Path) -> Result<Vec<Profile>, ProfileError> {
 pub fn create(data_dir: &Path, name: &str, version: Option<&str>) -> Result<Profile, ProfileError> {
     let name = checked_name(name)?;
     let version = version.map(checked_version).transpose()?;
-    change(data_dir, |store| append(store, name, version, None))
-}
-
-/// Appends a profile with a fresh id and the game version and window size of the profile `id`, named after it with
-/// " copy" at the end. A long name loses its last characters, never the " copy". Copies no game data.
-pub fn duplicate(data_dir: &Path, id: &str) -> Result<Profile, ProfileError> {
     change(data_dir, |store| {
-        let source = find(store, id)?.clone();
-        append(
-            store,
-            copy_name(&source.name),
-            source.version,
-            source.window,
-        )
+        append(data_dir, store, name, version, None)
     })
 }
 
@@ -286,23 +297,84 @@ fn change<T>(
     data_dir: &Path,
     edit: impl FnOnce(&mut Store) -> Result<T, ProfileError>,
 ) -> Result<T, ProfileError> {
+    let _lock = Lock::take(data_dir)?;
     let (mut store, _) = load(data_dir)?;
     let result = edit(&mut store)?;
     save(data_dir, &store)?;
     Ok(result)
 }
 
+/// The right to change the profiles file: an exclusive `flock` on the data folder, released when dropped or when the
+/// process ends. Another take waits until then, on the thread that holds it too.
+struct Lock {
+    _folder: File,
+}
+
+impl Lock {
+    /// Waits for the lock for up to [`LOCK_WAIT`], making the data folder if it is missing.
+    fn take(data_dir: &Path) -> Result<Self, ProfileError> {
+        refuse_linked(data_dir)?;
+        fs::create_dir_all(data_dir).map_err(ProfileError::Write)?;
+        let folder = OpenOptions::new()
+            .read(true)
+            .custom_flags((OFlags::NOFOLLOW | OFlags::DIRECTORY).bits() as i32)
+            .open(data_dir)
+            .map_err(ProfileError::Write)?;
+        let start = Instant::now();
+        loop {
+            match folder.try_lock() {
+                Ok(()) => return Ok(Self { _folder: folder }),
+                Err(TryLockError::WouldBlock) if start.elapsed() < LOCK_WAIT => {
+                    thread::sleep(LOCK_POLL);
+                }
+                Err(TryLockError::WouldBlock) => {
+                    let why = format!(
+                        "another bmac has kept it in use for {} seconds; try again",
+                        LOCK_WAIT.as_secs()
+                    );
+                    return Err(ProfileError::Write(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        why,
+                    )));
+                }
+                Err(TryLockError::Error(error)) => return Err(ProfileError::Write(error)),
+            }
+        }
+    }
+}
+
+fn refuse_linked(data_dir: &Path) -> Result<(), ProfileError> {
+    if fs::symlink_metadata(data_dir).is_ok_and(|meta| meta.is_symlink()) {
+        return Err(ProfileError::LinkedFolder);
+    }
+    Ok(())
+}
+
+/// Adds a profile with a fresh id to `store`, and frees the place of its data folder. Hold the [`Lock`] until `store`
+/// is written, so that no other new profile gets the id. Skips an id whose place cannot be freed.
 fn append(
+    data_dir: &Path,
     store: &mut Store,
     name: String,
     version: Option<String>,
     window: Option<WindowSize>,
 ) -> Result<Profile, ProfileError> {
-    let id = id_for(store.next_id);
-    store.next_id = store
-        .next_id
-        .checked_add(1)
-        .ok_or_else(|| ProfileError::Invalid("no ids are left".into()))?;
+    let id = loop {
+        let id = id_for(store.next_id);
+        store.next_id = store
+            .next_id
+            .checked_add(1)
+            .ok_or_else(|| ProfileError::Invalid("no ids are left".into()))?;
+        let free = copy::free_place(data_dir, &id).map_err(|error| {
+            ProfileError::Write(io::Error::new(
+                error.kind(),
+                format!("the folder of the profiles' game data cannot be looked into: {error}"),
+            ))
+        })?;
+        if free {
+            break id;
+        }
+    };
     let profile = Profile {
         id,
         name,
@@ -331,9 +403,7 @@ fn id_for(number: u64) -> String {
 
 /// The stored profiles, and whether they are the default ones, not yet written because the file is missing.
 fn load(data_dir: &Path) -> Result<(Store, bool), ProfileError> {
-    if fs::symlink_metadata(data_dir).is_ok_and(|meta| meta.is_symlink()) {
-        return Err(ProfileError::LinkedFolder);
-    }
+    refuse_linked(data_dir)?;
     let path = data_dir.join(PROFILES_FILE);
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_symlink() => return Err(ProfileError::LinkedFile),
@@ -484,7 +554,6 @@ fn save(data_dir: &Path, store: &Store) -> Result<(), ProfileError> {
     let mut bytes = serde_json::to_vec_pretty(store)
         .map_err(|error| ProfileError::Write(io::Error::other(error)))?;
     bytes.push(b'\n');
-    fs::create_dir_all(data_dir).map_err(ProfileError::Write)?;
     let temp = data_dir.join(format!(
         ".{PROFILES_FILE}.{}-{}.tmp",
         std::process::id(),

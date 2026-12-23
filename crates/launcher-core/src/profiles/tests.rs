@@ -184,9 +184,15 @@ fn a_copy_of_a_long_name_keeps_the_suffix_within_40_characters() {
 
 #[test]
 fn duplicating_an_unknown_id_is_refused_and_the_file_untouched() {
-    let error = refused_and_untouched("duplicate-unknown", ONE_PROFILE.as_bytes(), |data| {
-        duplicate(data, "p9").map(drop)
-    });
+    let error =
+        refused_and_untouched(
+            "duplicate-unknown",
+            ONE_PROFILE.as_bytes(),
+            |data| match duplicate(data, "p9") {
+                Err(DuplicateError::Profiles(error)) => Err(error),
+                other => panic!("{other:?}"),
+            },
+        );
     assert!(
         matches!(&error, ProfileError::UnknownId { id } if id == "p9"),
         "{error:?}"

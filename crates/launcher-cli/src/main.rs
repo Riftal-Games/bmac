@@ -121,8 +121,9 @@ enum ProfilesCommand {
         version: Option<String>,
     },
     /// Add a profile with another profile's game version and window size, named after it with " copy" at the end, and
-    /// print it. A name that would pass 40 characters is cut before the " copy". The new profile has no worlds or
-    /// packs.
+    /// print it. A name that would pass 40 characters is cut before the " copy". The new profile starts with copies of
+    /// the other one's worlds, packs and game options, but not its Xbox sign-in. Refused while a game runs. If anything
+    /// cannot be copied, a symbolic link included, prints the reason and adds no profile.
     Duplicate { id: String },
     /// Rename a profile and print it.
     Rename { id: String, name: String },

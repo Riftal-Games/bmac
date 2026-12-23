@@ -24,8 +24,10 @@
 //!
 //! [`archive`] unpacks a world or pack file into a temp folder beside `games/`, and [`import()`] moves the world or
 //! pack from there into the folder for its kind. [`delete()`] moves one out beside `games/` and removes it there.
+//! [`copy`] copies all of them, with the game options, for [`profiles::duplicate()`].
 
 pub mod archive;
+pub(crate) mod copy;
 mod delete;
 #[cfg(any(test, feature = "fixtures"))]
 #[doc(hidden)]
@@ -49,6 +51,7 @@ use rustix::fs::OFlags;
 use serde::Serialize;
 
 use self::archive::ArchiveError;
+pub use self::copy::CopyError;
 pub use self::delete::delete;
 pub use self::import::{Added, Imported, import};
 use self::manifest::Manifest;
@@ -151,7 +154,7 @@ impl PackKind {
     }
 
     /// The folder in the game data folder that holds packs of this kind.
-    fn folder(self) -> &'static str {
+    const fn folder(self) -> &'static str {
         match self {
             Self::ResourcePack => "resource_packs",
             Self::BehaviorPack => "behavior_packs",
@@ -188,7 +191,7 @@ impl ItemKind {
     }
 
     /// The folder in the game data folder that holds items of this kind.
-    fn folder(self) -> &'static str {
+    const fn folder(self) -> &'static str {
         match self {
             Self::World => WORLDS_FOLDER,
             Self::ResourcePack => PackKind::ResourcePack.folder(),
@@ -702,7 +705,8 @@ pub enum ContentError {
     /// The profiles file could not be read.
     Profiles(ProfileError),
     /// A folder on the way to the content is a symbolic link: `profile-data`, `profile` (the profile's own
-    /// folder), `games`, `com.mojang`, `minecraftWorlds`, `resource_packs` or `behavior_packs`.
+    /// folder), `games`, `com.mojang`, `minecraftWorlds`, `resource_packs`, `behavior_packs` or `minecraftpe`,
+    /// and in a [`copy`] `development_resource_packs` or `development_behavior_packs`.
     LinkedFolder {
         folder: &'static str,
     },
