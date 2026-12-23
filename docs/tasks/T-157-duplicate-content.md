@@ -3,7 +3,7 @@ id: T-157
 title: Copy a profile's worlds, packs and game options into its duplicate
 milestone: M2
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-134]
 e2e: false
 paths:
