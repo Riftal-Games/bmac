@@ -3,7 +3,7 @@ id: T-134
 title: Duplicate a profile's settings with bmac profiles duplicate
 milestone: M2
 area: backend
-status: in_progress
+status: done
 depends_on: [T-131]
 e2e: false
 paths:
@@ -33,3 +33,5 @@ paths:
   one.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, nine mutations caught. Two duplicates at the same moment can be given the same id, as two creates already could; T-157 now has to rule that out before it copies worlds.
