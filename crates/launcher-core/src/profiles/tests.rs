@@ -129,6 +129,71 @@ fn create_appends_in_creation_order_with_fresh_ids() {
 }
 
 #[test]
+fn duplicate_appends_a_copy_with_the_version_and_window_and_a_fresh_id() {
+    let data = scratch("duplicate");
+    create(&data, "Survival", Some("1.21.72.01")).unwrap();
+    set_window(&data, "p2", Some(size(1600, 900))).unwrap();
+    let last = create(&data, "Creative", None).unwrap();
+    delete(&data, last.id()).unwrap();
+    create(&data, "Hardcore", None).unwrap();
+    let before = list(&data).unwrap();
+
+    let copy = duplicate(&data, "p2").unwrap();
+    assert_eq!(copy.id(), "p5");
+    assert_eq!(copy.name(), "Survival copy");
+    assert_eq!(copy.version(), Some("1.21.72.01"));
+    assert_eq!(copy.window(), Some(size(1600, 900)));
+    let after = list(&data).unwrap();
+    assert_eq!(after[..3], before);
+    assert_eq!(after[3..], [copy]);
+    assert_eq!(stored(&data)["next_id"], 6);
+}
+
+#[test]
+fn duplicate_keeps_no_version_and_no_window_as_none() {
+    let data = scratch("duplicate-none");
+    let copy = duplicate(&data, "p1").unwrap();
+    assert_eq!((copy.id(), copy.name()), ("p2", "Default copy"));
+    assert_eq!((copy.version(), copy.window()), (None, None));
+    assert_eq!(ids(&list(&data).unwrap()), ["p1", "p2"]);
+}
+
+#[test]
+fn a_copy_of_a_long_name_keeps_the_suffix_within_40_characters() {
+    let data = scratch("duplicate-long");
+    let spaced = format!("{} {}", "a".repeat(34), "b".repeat(5));
+    let joiners = "\u{200d}".repeat(40);
+    for (name, expected) in [
+        ("é".repeat(35), format!("{} copy", "é".repeat(35))),
+        ("é".repeat(36), format!("{} copy", "é".repeat(35))),
+        (
+            "\u{1f600}".repeat(40),
+            format!("{} copy", "\u{1f600}".repeat(35)),
+        ),
+        (spaced, format!("{} copy", "a".repeat(34))),
+        (joiners, format!("{} copy", "\u{200d}".repeat(35))),
+    ] {
+        let source = create(&data, &name, None).unwrap();
+        let copy = duplicate(&data, source.id()).unwrap();
+        assert_eq!(copy.name(), expected);
+        assert!(copy.name().chars().count() <= NAME_MAX_CHARS);
+        assert_eq!(checked_name(copy.name()).unwrap(), copy.name());
+        assert_eq!(list(&data).unwrap().last(), Some(&copy));
+    }
+}
+
+#[test]
+fn duplicating_an_unknown_id_is_refused_and_the_file_untouched() {
+    let error = refused_and_untouched("duplicate-unknown", ONE_PROFILE.as_bytes(), |data| {
+        duplicate(data, "p9").map(drop)
+    });
+    assert!(
+        matches!(&error, ProfileError::UnknownId { id } if id == "p9"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn duplicate_names_are_allowed() {
     let data = scratch("duplicates");
     create(&data, "Default", None).unwrap();

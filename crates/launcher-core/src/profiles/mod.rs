@@ -44,6 +44,8 @@ pub const DEFAULT_NAME: &str = "Default";
 /// The longest name, in characters, after trimming.
 pub const NAME_MAX_CHARS: usize = 40;
 
+const COPY_SUFFIX: &str = " copy";
+
 const SCHEMA: u64 = 2;
 const ID_PREFIX: &str = "p";
 
@@ -214,20 +216,20 @@ pub fn list(data_dir: &Path) -> Result<Vec<Profile>, ProfileError> {
 pub fn create(data_dir: &Path, name: &str, version: Option<&str>) -> Result<Profile, ProfileError> {
     let name = checked_name(name)?;
     let version = version.map(checked_version).transpose()?;
+    change(data_dir, |store| append(store, name, version, None))
+}
+
+/// Appends a profile with a fresh id and the game version and window size of the profile `id`, named after it with
+/// " copy" at the end. A long name loses its last characters, never the " copy". Copies no game data.
+pub fn duplicate(data_dir: &Path, id: &str) -> Result<Profile, ProfileError> {
     change(data_dir, |store| {
-        let id = id_for(store.next_id);
-        store.next_id = store
-            .next_id
-            .checked_add(1)
-            .ok_or_else(|| ProfileError::Invalid("no ids are left".into()))?;
-        let profile = Profile {
-            id,
-            name,
-            version,
-            window: None,
-        };
-        store.profiles.push(profile.clone());
-        Ok(profile)
+        let source = find(store, id)?.clone();
+        append(
+            store,
+            copy_name(&source.name),
+            source.version,
+            source.window,
+        )
     })
 }
 
@@ -288,6 +290,27 @@ fn change<T>(
     let result = edit(&mut store)?;
     save(data_dir, &store)?;
     Ok(result)
+}
+
+fn append(
+    store: &mut Store,
+    name: String,
+    version: Option<String>,
+    window: Option<WindowSize>,
+) -> Result<Profile, ProfileError> {
+    let id = id_for(store.next_id);
+    store.next_id = store
+        .next_id
+        .checked_add(1)
+        .ok_or_else(|| ProfileError::Invalid("no ids are left".into()))?;
+    let profile = Profile {
+        id,
+        name,
+        version,
+        window,
+    };
+    store.profiles.push(profile.clone());
+    Ok(profile)
 }
 
 fn find<'a>(store: &'a mut Store, id: &str) -> Result<&'a mut Profile, ProfileError> {
@@ -436,6 +459,14 @@ fn checked_name(name: &str) -> Result<String, ProfileError> {
         return Err(ProfileError::BadName);
     }
     Ok(name.to_owned())
+}
+
+/// The name of a copy of the profile named `name`. A stored name starts with a visible character or a joiner, never
+/// a space, so the part kept is never empty and the result passes [`checked_name`].
+fn copy_name(name: &str) -> String {
+    let room = NAME_MAX_CHARS - COPY_SUFFIX.chars().count();
+    let kept: String = name.chars().take(room).collect();
+    format!("{}{COPY_SUFFIX}", kept.trim_end())
 }
 
 /// The version becomes a folder name under `versions/`, so it follows install's rule.

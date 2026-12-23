@@ -120,6 +120,10 @@ enum ProfilesCommand {
         #[arg(long)]
         version: Option<String>,
     },
+    /// Add a profile with another profile's game version and window size, named after it with " copy" at the end, and
+    /// print it. A name that would pass 40 characters is cut before the " copy". The new profile has no worlds or
+    /// packs.
+    Duplicate { id: String },
     /// Rename a profile and print it.
     Rename { id: String, name: String },
     /// Set a profile's game version and print the profile. The version need not be installed.
@@ -822,6 +826,9 @@ fn profiles(command: ProfilesCommand) -> ExitCode {
                 .collect(),
             ProfilesCommand::Create { name, version } => {
                 profile_line(&profiles::create(&data_dir, &name, version.as_deref())?)
+            }
+            ProfilesCommand::Duplicate { id } => {
+                profile_line(&profiles::duplicate(&data_dir, &id)?)
             }
             ProfilesCommand::Rename { id, name } => {
                 profile_line(&profiles::rename(&data_dir, &id, &name)?)

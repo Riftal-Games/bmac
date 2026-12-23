@@ -117,6 +117,47 @@ fn every_operation_reaches_the_store() {
 }
 
 #[test]
+fn duplicate_prints_the_new_profile_and_keeps_the_version_and_window() {
+    let data = scratch("duplicate");
+    ok(
+        &data,
+        &["profiles", "create", "Survival", "--version", "1.21.72.01"],
+    );
+    ok(&data, &["profiles", "set-window", "p2", "1600", "900"]);
+    assert_eq!(
+        ok(&data, &["profiles", "duplicate", "p2"]),
+        "p3\tSurvival copy\t1.21.72.01\n"
+    );
+    assert_eq!(
+        ok(&data, &["profiles", "duplicate", "p1"]),
+        "p4\tDefault copy\t-\n"
+    );
+    let window = "{\"width\":1600,\"height\":900}";
+    assert_eq!(
+        ok(&data, &["profiles", "list", "--json"]),
+        format!(
+            "[{{\"id\":\"p1\",\"name\":\"Default\",\"version\":null,\"window\":null}},\
+             {{\"id\":\"p2\",\"name\":\"Survival\",\"version\":\"1.21.72.01\",\"window\":{window}}},\
+             {{\"id\":\"p3\",\"name\":\"Survival copy\",\"version\":\"1.21.72.01\",\"window\":{window}}},\
+             {{\"id\":\"p4\",\"name\":\"Default copy\",\"version\":null,\"window\":null}}]\n"
+        )
+    );
+}
+
+#[test]
+fn duplicating_an_unknown_id_fails_and_leaves_the_file_as_it_is() {
+    let data = scratch("duplicate-unknown");
+    let bytes =
+        br#"{"schema":1,"next_id":2,"profiles":[{"id":"p1","name":"Default","version":null}]}"#;
+    fs::write(data.join(PROFILES_FILE), bytes).unwrap();
+    assert_eq!(
+        fails(&data, &["profiles", "duplicate", "p9"]),
+        "bmac: no profile has the id \"p9\"\n"
+    );
+    assert_eq!(fs::read(data.join(PROFILES_FILE)).unwrap(), bytes);
+}
+
+#[test]
 fn set_window_saves_a_size_within_the_limits_and_default_clears_it() {
     let data = scratch("window");
     let window = || {
