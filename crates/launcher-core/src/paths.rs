@@ -23,6 +23,13 @@ pub const LOGS_DIR: &str = "logs";
 /// The folder under the data folder that holds one game data folder per profile, its worlds and packs inside.
 pub const PROFILE_DATA_DIR: &str = "profile-data";
 
+/// The folder under the data folder that holds one folder of the game's cache per profile.
+pub const GAME_CACHE_DIR: &str = "game-cache";
+
+/// The folders under the data folder that each hold one folder per profile, named by its id: everything bmac keeps for
+/// a profile on disk, besides its entry in the profiles file. The one with its worlds is first.
+pub const PROFILE_FOLDERS: [&str; 3] = [PROFILE_DATA_DIR, LOGS_DIR, GAME_CACHE_DIR];
+
 const ALLOW_OVERRIDE: bool = cfg!(debug_assertions);
 
 /// `$BMAC_DATA_DIR` when set in a debug build, else `~/Library/Application Support/bmac`.
@@ -164,6 +171,11 @@ mod tests {
             profile_data_dir(Path::new("/data"), "p2"),
             PathBuf::from("/data/profile-data/p2")
         );
+    }
+
+    #[test]
+    fn the_folder_with_the_worlds_is_the_first_of_the_profiles_folders() {
+        assert_eq!(PROFILE_FOLDERS, ["profile-data", "logs", "game-cache"]);
     }
 
     #[test]

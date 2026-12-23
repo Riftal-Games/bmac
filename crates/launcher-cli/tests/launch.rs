@@ -1346,6 +1346,42 @@ fn bmac_launch_runs_fake_game_which_logs_ticks_and_bmac_stop_ends_with_exit_0() 
     assert!(fs::symlink_metadata(bundle(&s)).is_err());
 }
 
+/// The entries in the data folder with a part of their path that is `p2`.
+fn entries_of_p2(setup: &Setup) -> Vec<PathBuf> {
+    let mut found = listing(&setup.data);
+    found.retain(|path| path.iter().any(|part| part == "p2"));
+    found
+}
+
+#[test]
+fn a_profile_that_ran_is_deleted_with_all_the_launch_made_for_it_but_not_while_it_runs() {
+    let s = setup_fake_game("fake-game-delete");
+    let (mut launched, _, _) = launch_fake_game(&s, &[]);
+    let game = recorded_pid(&s);
+    let made = entries_of_p2(&s);
+    for folder in paths::PROFILE_FOLDERS {
+        assert!(made.contains(&s.data.join(folder).join("p2")), "{folder}");
+    }
+    let delete = ["profiles", "delete", "p2", "--with-data"];
+    let output = bmac(&s, &delete);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "bmac: a game is running for the profile \"p2\"; \"bmac stop\" stops it\n"
+    );
+    assert_eq!(entries_of_p2(&s), made);
+
+    assert!(bmac(&s, &["stop"]).status.success());
+    exit_within(&mut launched, game, Duration::from_secs(5));
+    let output = bmac(&s, &delete);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(entries_of_p2(&s), Vec::<PathBuf>::new());
+    assert!(paths::versions_dir(&s.data).join("1.26.71.1").is_dir());
+    let output = bmac(&s, &["launch", "p2"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(entries_of_p2(&s), Vec::<PathBuf>::new());
+}
+
 #[test]
 fn fake_game_exit_ends_bmac_with_that_code_after_its_first_lines() {
     let s = setup_fake_game("fake-game-exit");

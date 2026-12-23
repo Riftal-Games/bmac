@@ -87,10 +87,16 @@ pub async fn profiles_set_window(
     profiles_set_window_from(data_dir()?, id, window).await
 }
 
+/// Deletes the profile `id`. Only `withData: true` also deletes its worlds, packs, logs and cache, for which there is no
+/// undo and which is refused while a game runs. Without the argument, or with `null` or `false`, they stay on the disk.
 #[tauri::command]
-pub async fn profiles_delete(window: WebviewWindow, id: String) -> Result<(), ErrorKind> {
+pub async fn profiles_delete(
+    window: WebviewWindow,
+    id: String,
+    with_data: Option<bool>,
+) -> Result<(), ErrorKind> {
     ipc::main_only(window.label())?;
-    profiles_delete_from(data_dir()?, id).await
+    profiles_delete_from(data_dir()?, id, with_data).await
 }
 
 fn data_dir() -> Result<PathBuf, ErrorKind> {
@@ -141,6 +147,17 @@ async fn profiles_set_window_from(
     .await
 }
 
-async fn profiles_delete_from(data_dir: PathBuf, id: String) -> Result<(), ErrorKind> {
-    ipc::blocking(move || Ok(profiles::delete(&data_dir, &id)?)).await
+async fn profiles_delete_from(
+    data_dir: PathBuf,
+    id: String,
+    with_data: Option<bool>,
+) -> Result<(), ErrorKind> {
+    ipc::blocking(move || {
+        if with_data == Some(true) {
+            Ok(profiles::delete_with_data(&data_dir, &id)?)
+        } else {
+            Ok(profiles::delete(&data_dir, &id)?)
+        }
+    })
+    .await
 }

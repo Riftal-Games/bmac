@@ -19,7 +19,7 @@ use launcher_core::installed::DeleteError;
 use launcher_core::keychain::{self, Backend, KeychainStore, MemoryStore, TokenStore};
 use launcher_core::launch::LaunchError;
 use launcher_core::launch_files::FetchError;
-use launcher_core::profiles::{BadWindowSize, DuplicateError, ProfileError};
+use launcher_core::profiles::{BadWindowSize, DeleteDataError, DuplicateError, ProfileError};
 use launcher_core::versiondb::VersionDbError;
 use serde::Serialize;
 
@@ -83,8 +83,8 @@ pub enum ErrorKind {
     /// A downloaded file is not the one Google Play or the launch files' source described.
     CheckFailed,
     Disk,
-    /// bmac cannot write or delete a game version's files, or write a profile's game data: a folder the version is in
-    /// is a symbolic link, or a write failed for a reason other than a full disk.
+    /// bmac cannot write or delete a game version's files or a profile's data: a folder they are in is a symbolic link,
+    /// or a write failed for a reason other than a full disk.
     FolderUnwritable,
     /// Google's answer, a downloaded file, a file to import, or the profiles file cannot be used. A profiles file
     /// from a newer bmac is this kind too.
@@ -258,6 +258,20 @@ impl From<DuplicateError> for ErrorKind {
                 | CopyError::Content(ContentError::LinkedFolder { .. }) => Self::Uncopyable,
                 CopyError::Content(error) => error.into(),
             },
+        }
+    }
+}
+
+impl From<DeleteDataError> for ErrorKind {
+    /// `folder_unwritable` and `no_space` always mean that the profile is still listed with all its data; after `disk`
+    /// it may be gone from the list.
+    fn from(error: DeleteDataError) -> Self {
+        match error {
+            DeleteDataError::Profiles(error) => error.into(),
+            DeleteDataError::Claim(error) => claim_failure(error),
+            DeleteDataError::LinkedFolder { .. } => Self::FolderUnwritable,
+            DeleteDataError::Move(error) => write_failure(error.kind()),
+            DeleteDataError::Leftover(_) | DeleteDataError::NotMoved(_) => Self::Disk,
         }
     }
 }

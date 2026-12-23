@@ -23,6 +23,7 @@
 //! `flock` on the data folder, so changes made at once by the CLI, the app and their threads follow one another
 //! and none is lost. A change that has waited [`LOCK_WAIT`] for its turn fails. A read takes no lock.
 
+mod delete;
 mod duplicate;
 #[cfg(test)]
 mod tests;
@@ -40,6 +41,7 @@ use std::time::{Duration, Instant};
 use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 
+pub use self::delete::{DeleteDataError, delete_with_data};
 pub use self::duplicate::{DuplicateError, duplicate};
 use crate::content::copy;
 use crate::install::plain_name;
@@ -174,7 +176,7 @@ impl fmt::Display for BadWindowSize {
 impl std::error::Error for BadWindowSize {}
 
 /// The file as stored, schema 2. An unknown field is refused rather than dropped, so a rewrite never loses data.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Store {
     schema: u64,
@@ -277,20 +279,24 @@ pub fn set_window(
     })
 }
 
-/// Deletes the profile `id`. The last profile is never deleted, so there is always one to select.
+/// Deletes the profile `id` from the list. The last profile is never deleted, so there is always one to select. Its
+/// worlds, logs and cache stay on the disk, where no profile shows them; [`delete_with_data`] removes them too.
 pub fn delete(data_dir: &Path, id: &str) -> Result<(), ProfileError> {
-    change(data_dir, |store| {
-        let index = store
-            .profiles
-            .iter()
-            .position(|profile| profile.id == id)
-            .ok_or_else(|| unknown(id))?;
-        if store.profiles.len() == 1 {
-            return Err(ProfileError::LastProfile);
-        }
-        store.profiles.remove(index);
-        Ok(())
-    })
+    change(data_dir, |store| unlist(store, id))
+}
+
+/// Takes the profile `id` out of `store`, unless it is the last one.
+fn unlist(store: &mut Store, id: &str) -> Result<(), ProfileError> {
+    let index = store
+        .profiles
+        .iter()
+        .position(|profile| profile.id == id)
+        .ok_or_else(|| unknown(id))?;
+    if store.profiles.len() == 1 {
+        return Err(ProfileError::LastProfile);
+    }
+    store.profiles.remove(index);
+    Ok(())
 }
 
 fn change<T>(

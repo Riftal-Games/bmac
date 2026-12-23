@@ -141,8 +141,15 @@ enum ProfilesCommand {
         #[arg(long, conflicts_with_all = ["width", "height"])]
         default: bool,
     },
-    /// Delete a profile. The last profile is never deleted.
-    Delete { id: String },
+    /// Delete a profile. The last profile is never deleted. The profile's worlds, packs, logs and cache stay on the
+    /// disk, but no profile shows them any more.
+    Delete {
+        id: String,
+        /// Delete the profile's worlds, packs, game options, Xbox sign-in, logs and cache too. There is no undo, and
+        /// bmac does not ask first. Refused while a game runs.
+        #[arg(long)]
+        with_data: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -846,8 +853,12 @@ fn profiles(command: ProfilesCommand) -> ExitCode {
                     .transpose()?;
                 profile_line(&profiles::set_window(&data_dir, &id, size)?)
             }
-            ProfilesCommand::Delete { id } => {
-                profiles::delete(&data_dir, &id)?;
+            ProfilesCommand::Delete { id, with_data } => {
+                if with_data {
+                    profiles::delete_with_data(&data_dir, &id)?;
+                } else {
+                    profiles::delete(&data_dir, &id)?;
+                }
                 format!("deleted {id}\n")
             }
         })

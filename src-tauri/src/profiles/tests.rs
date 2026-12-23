@@ -120,7 +120,7 @@ fn create_rename_set_version_and_delete_return_the_profile_or_null() {
         json!({"id": "p2", "name": "Build", "version": "1.21.72.01", "window": null})
     );
     assert_eq!(
-        value(run(profiles_delete_from(dir.clone(), name("p1")))),
+        value(run(profiles_delete_from(dir.clone(), name("p1"), None))),
         Value::Null
     );
     assert_eq!(
@@ -457,7 +457,7 @@ fn an_id_no_profile_has_is_unknown_profile() {
         );
     }
     assert_eq!(
-        run(profiles_delete_from(dir.clone(), name("p9"))).unwrap_err(),
+        run(profiles_delete_from(dir.clone(), name("p9"), None)).unwrap_err(),
         ErrorKind::UnknownProfile
     );
 }
@@ -466,13 +466,67 @@ fn an_id_no_profile_has_is_unknown_profile() {
 fn the_last_profile_is_last_profile_and_stays() {
     let dir = scratch("last");
     assert_eq!(
-        run(profiles_delete_from(dir.clone(), name("p1"))).unwrap_err(),
+        run(profiles_delete_from(dir.clone(), name("p1"), None)).unwrap_err(),
         ErrorKind::LastProfile
     );
     assert_eq!(
         value(run(profiles_list_from(dir.clone()))),
         json!([{"id": "p1", "name": "Default", "version": null, "window": null}])
     );
+}
+
+fn delete(data: &Path, id: &str, with_data: Option<bool>) -> Value {
+    value(run(profiles_delete_from(
+        data.to_owned(),
+        name(id),
+        with_data,
+    )))
+}
+
+#[test]
+fn a_delete_keeps_the_worlds_unless_it_is_asked_for_them_with_true() {
+    // `None` is what Tauri gives for a call without the argument, or with null.
+    for (n, with_data) in [None, Some(false)].into_iter().enumerate() {
+        let data = data_with_world(&format!("delete-keeps-{n}"));
+        assert_eq!(delete(&data, "p2", with_data), Value::Null);
+        assert_eq!(run(profiles_list_from(data.clone())).unwrap().len(), 1);
+        let level = worlds_dir(&data, "p2").join("w1/level.dat");
+        assert_eq!(fs::read(level).unwrap(), b"level", "{with_data:?}");
+    }
+
+    let data = data_with_world("delete-with-data");
+    fs::create_dir_all(worlds_dir(&data, "p1").join("w1")).unwrap();
+    assert_eq!(delete(&data, "p2", Some(true)), Value::Null);
+    let (profiles, folders) = saved(&data);
+    assert!(!profiles.contains("p2"), "{profiles}");
+    assert_eq!(folders, ["p1"]);
+}
+
+#[test]
+fn a_refused_delete_with_data_says_why_and_keeps_the_worlds() {
+    let data = data_with_world("delete-refused");
+    let before = saved(&data);
+    let refused = |id: &str, kind: &str| {
+        assert_eq!(delete(&data, id, Some(true)), json!({"error": kind}));
+        assert_eq!(saved(&data), before);
+        assert!(worlds_dir(&data, "p2").join("w1/level.dat").is_file());
+    };
+    refused("p9", "unknown_profile");
+    let game = FakeGame::start(&data, "p2");
+    refused("p2", "playing");
+    drop(game);
+
+    let all = data.join(PROFILE_DATA_DIR);
+    fs::set_permissions(&all, fs::Permissions::from_mode(0o555)).unwrap();
+    refused("p2", "folder_unwritable");
+    fs::set_permissions(&all, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(delete(&data, "p1", Some(true)), Value::Null);
+    assert_eq!(
+        delete(&data, "p2", Some(true)),
+        json!({"error": "last_profile"})
+    );
+    assert!(worlds_dir(&data, "p2").join("w1/level.dat").is_file());
 }
 
 #[test]
@@ -560,7 +614,7 @@ fn no_output_or_error_holds_the_data_folders_path() {
         ))),
         duplicate(&dir, "p2"),
         duplicate(&dir, "p9"),
-        value(run(profiles_delete_from(dir.clone(), name("p2")))),
+        value(run(profiles_delete_from(dir.clone(), name("p2"), None))),
         value(run(profiles_create_from(dir.clone(), name(""), None))),
         value(run(profiles_create_from(
             dir.clone(),
@@ -572,15 +626,17 @@ fn no_output_or_error_holds_the_data_folders_path() {
             name("p9"),
             name("New"),
         ))),
-        value(run(profiles_delete_from(dir.clone(), name("p1")))),
+        value(run(profiles_delete_from(dir.clone(), name("p1"), None))),
     ];
     // launcher-core's own error names the linked item, and then the record's full path.
     let world = worlds_dir(&dir, "p1").join("w1");
     fs::create_dir_all(&world).unwrap();
     symlink(&dir, world.join("linked")).unwrap();
     seen.push(duplicate(&dir, "p1"));
+    seen.push(delete(&dir, "p1", Some(true)));
     fs::write(dir.join(RUNNING_FILE), "not json").unwrap();
     seen.push(duplicate(&dir, "p1"));
+    seen.push(delete(&dir, "p1", Some(true)));
     fs::write(dir.join(PROFILES_FILE), "not json").unwrap();
     seen.push(value(run(profiles_list_from(dir.clone()))));
     seen.push(duplicate(&dir, "p1"));

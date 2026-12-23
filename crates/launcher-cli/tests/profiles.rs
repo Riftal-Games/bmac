@@ -3,7 +3,7 @@
 //! Debug builds only: a release binary ignores the data folder override and would read the real folder.
 #![cfg(debug_assertions)]
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -215,6 +215,103 @@ fn duplicate_is_refused_while_a_game_runs_and_when_the_worlds_hold_a_link() {
     );
     assert_eq!(ok(&data, &["profiles", "list"]), "p1\tDefault\t-\n");
     assert!(!paths::profile_data_dir(&data, "p2").exists());
+}
+
+/// Every file under `folder` with its bytes, but the locks and the profiles file, by its path from there.
+fn files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut waiting = vec![folder.to_path_buf()];
+    while let Some(next) = waiting.pop() {
+        for entry in fs::read_dir(next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                waiting.push(path);
+            } else if !path.ends_with(PROFILES_FILE) && !path.ends_with(".game-running.lock") {
+                let name = path.strip_prefix(folder).unwrap().to_owned();
+                found.insert(name, fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+/// A data folder with `p1` and `p2`, each with a world, a log and a cache, and a version and a launch file. Also the
+/// files that are not `p2`'s.
+fn data_to_delete_from(test: &str) -> (PathBuf, BTreeMap<PathBuf, Vec<u8>>) {
+    let data = scratch(test);
+    install(&data, "1.26.71.1");
+    let file = data.join("launch-files/mods/libmcpelauncher-updates.so");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, b"mod").unwrap();
+    ok(&data, &["profiles", "create", "Survival"]);
+    for id in ["p1", "p2"] {
+        add_world(&data, id, "one");
+        for folder in ["logs", "game-cache"] {
+            let folder = data.join(folder).join(id);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("file"), id).unwrap();
+        }
+    }
+    let mut others = files(&data);
+    others.retain(|path, _| !path.iter().any(|part| part == "p2"));
+    (data, others)
+}
+
+#[test]
+fn delete_leaves_the_data_unless_with_data_is_given() {
+    let (data, _) = data_to_delete_from("delete-keeps");
+    let before = files(&data);
+    assert_eq!(ok(&data, &["profiles", "delete", "p2"]), "deleted p2\n");
+    assert_eq!(files(&data), before);
+
+    for args in [&["--with-data=false"][..], &["--with"], &["--data"]] {
+        fails(&data, &[&["profiles", "delete", "p1"], args].concat());
+    }
+    assert_eq!(files(&data), before);
+}
+
+#[test]
+fn delete_with_data_removes_the_profiles_files_and_no_others() {
+    let (data, others) = data_to_delete_from("delete-with-data");
+    assert_eq!(
+        ok(&data, &["profiles", "delete", "p2", "--with-data"]),
+        "deleted p2\n"
+    );
+    assert_eq!(ok(&data, &["profiles", "list"]), "p1\tDefault\t1.26.71.1\n");
+    assert_eq!(files(&data), others);
+    for folder in paths::PROFILE_FOLDERS {
+        assert!(!data.join(folder).join("p2").exists());
+    }
+
+    // The same call again, and the last profile.
+    assert_eq!(
+        fails(&data, &["profiles", "delete", "p2", "--with-data"]),
+        "bmac: no profile has the id \"p2\"\n"
+    );
+    assert_eq!(
+        fails(&data, &["profiles", "delete", "p1", "--with-data"]),
+        "bmac: the last profile cannot be deleted\n"
+    );
+    assert_eq!(files(&data), others);
+    assert_eq!(worlds(&data, "p1"), ["World one"]);
+}
+
+#[test]
+fn delete_with_data_is_refused_for_a_linked_folder() {
+    let (data, _) = data_to_delete_from("delete-linked");
+    let outside = scratch("delete-linked-outside");
+    let folder = paths::profile_data_dir(&data, "p2");
+    let real = outside.join("p2");
+    fs::rename(&folder, &real).unwrap();
+    std::os::unix::fs::symlink(&real, &folder).unwrap();
+    let before = files(&real);
+    assert_eq!(
+        fails(&data, &["profiles", "delete", "p2", "--with-data"]),
+        "bmac: the profile was not deleted: \"profile-data/p2\" in the data folder is a symbolic link, and bmac \
+         deletes a profile's data only from a real folder\n"
+    );
+    assert_eq!(files(&real), before);
+    assert_eq!(ok(&data, &["profiles", "list"]).lines().count(), 2);
 }
 
 #[test]

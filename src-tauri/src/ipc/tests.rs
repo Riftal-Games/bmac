@@ -10,7 +10,7 @@ use launcher_core::google::signin::WINDOW_LABEL;
 use launcher_core::installed::{DeleteError, InstalledError};
 use launcher_core::keychain::{self, Backend, Key, Secret};
 use launcher_core::launch::LaunchError;
-use launcher_core::profiles::{BadWindowSize, DuplicateError, ProfileError};
+use launcher_core::profiles::{BadWindowSize, DeleteDataError, DuplicateError, ProfileError};
 use launcher_core::versiondb::VersionDbError;
 use serde_json::json;
 
@@ -201,6 +201,56 @@ fn every_duplicate_error_is_a_fixed_kind() {
             ))),
             "no_space",
         ),
+    ];
+    for (error, text) in errors {
+        let shown = error.to_string();
+        assert_eq!(
+            serde_json::to_value(ErrorKind::from(error)).unwrap(),
+            json!(text),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn every_error_of_a_profile_delete_with_data_is_a_fixed_kind() {
+    let disk = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let errors = [
+        (
+            DeleteDataError::Profiles(ProfileError::LastProfile),
+            "last_profile",
+        ),
+        (
+            DeleteDataError::Profiles(ProfileError::Write(disk())),
+            "disk",
+        ),
+        (
+            DeleteDataError::Claim(LaunchError::Playing {
+                profile: "p1".to_owned(),
+            }),
+            "playing",
+        ),
+        (
+            DeleteDataError::Claim(LaunchError::ProcessCheck(disk())),
+            "disk",
+        ),
+        (
+            DeleteDataError::LinkedFolder {
+                folder: "profile-data/p1".to_owned(),
+            },
+            "folder_unwritable",
+        ),
+        (DeleteDataError::Move(disk()), "folder_unwritable"),
+        (
+            DeleteDataError::Move(io::Error::from(io::ErrorKind::StorageFull)),
+            "no_space",
+        ),
+        (
+            DeleteDataError::Move(io::Error::from(io::ErrorKind::QuotaExceeded)),
+            "no_space",
+        ),
+        (DeleteDataError::Leftover(disk()), "disk"),
+        (DeleteDataError::NotMoved(disk()), "disk"),
     ];
     for (error, text) in errors {
         let shown = error.to_string();
