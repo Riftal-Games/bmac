@@ -3,7 +3,7 @@ id: S-18
 title: Find which graphics options change 1.26.71.1 when bmac sets them (ADR-018)
 milestone: M2
 area: docs
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
