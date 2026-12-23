@@ -178,6 +178,9 @@ about 40 MB, in a new folder under `$TMPDIR` and prints the path. Delete it when
 - **Exit code:** 0 only for that. 1 when a name is missing, 2 when a check could not run: an unreadable library, a
   missing tool, no engine source, or no room for the lists. Code 2 says nothing about the release. Fix the
   cause and run it again.
+- **If it stops at a healthy library** with "its relocations are in a form this script does not read" or "it has 0 of
+  its section for a table", the release packs its libraries in a new way. Extend the reader in the script; the release
+  itself may be fine.
 - **The engine it reads** is the commit in `core.lock`, from the work folder because of `in_work`. It refuses a source
   with changes in it, so after an engine fix, commit it, pin it and run `in_work scripts/fetch-core.sh` first.
 - **`PASS` is about names.** That the engine names a function does not prove that it works; steps 7 and 8 do.
