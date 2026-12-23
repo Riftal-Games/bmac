@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-158 (bmac can delete a profile with its worlds; the app does not yet)
-In progress: T-130, T-139, T-161. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Last merged: T-130 (one script checks a new Minecraft version against the engine)
+In progress: T-139, T-161. T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-161 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -238,7 +238,7 @@ whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
 | T-128 | Take upstream's client commits that prepare for Minecraft 1.27 | core | S-17 | done |
 | T-129 | Take upstream's launcher library commits that prepare for Minecraft 1.27 | core | S-17 | done |
 | T-156 | Write down the steps for adding a new Minecraft release | docs | - | done |
-| T-130 | Check a new game version's files against the engine with one script | infra | T-156 | in_progress |
+| T-130 | Check a new game version's files against the engine with one script | infra | T-156 | done |
 
 ### Settings and profile options
 

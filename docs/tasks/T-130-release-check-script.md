@@ -3,7 +3,7 @@ id: T-130
 title: Check a new game version's files against the engine with one script
 milestone: M1
 area: infra
-status: in_progress
+status: done
 depends_on: [T-156]
 e2e: false
 paths:
@@ -39,3 +39,5 @@ cover, without starting the game.
   as well. 4f compares two versions and stays on the page.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): the first script met the Acceptance but gave four wrong OKs and could run a command from a crafted library; both closed, PASS on the second round. 1.26.71.1 passes; 1.21.72.01 and a real new version were not tried.
