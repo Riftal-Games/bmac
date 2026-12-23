@@ -2,7 +2,7 @@
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-147 (import a version folder from the app through a Tauri command)
 In progress: T-148, T-149. T-120 is merged and waits on Nasir's drop of a real file from Finder.
-Next: the remaining features, S-17 to S-19 and T-128 to T-162 (planned 2026-12-23, last section).
+Next: the remaining features, S-17 to S-19 and T-128 to T-163 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -263,6 +263,7 @@ whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
 | T-159 | Warn that deleting a profile deletes its worlds | ui | T-158, T-136, T-161 | done |
 | T-161 | Look for the profile again after a launch or import has waited | backend | T-158 | done |
 | T-162 | Keep E2E specs passing when another window comes to the front | infra | T-139 | done |
+| T-163 | Treat a running record that disappears while it is read as no running game | backend | T-149 | todo |
 
 ### Crash summary
 
