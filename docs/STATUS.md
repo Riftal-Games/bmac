@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-161 (a launch or import never brings a deleted profile back)
-In progress: T-162. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+In progress: T-146, T-159, T-162. T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-162 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -260,7 +260,7 @@ whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
 | T-141 | Expose a profile's graphics options as Tauri commands | backend | T-140 | todo |
 | T-142 | Choose a profile's graphics options beside its window size | ui | T-141, T-133 | todo |
 | T-158 | Delete a profile's worlds and game data when asked to | backend | - | done |
-| T-159 | Warn that deleting a profile deletes its worlds | ui | T-158, T-136, T-161 | todo |
+| T-159 | Warn that deleting a profile deletes its worlds | ui | T-158, T-136, T-161 | in_progress |
 | T-161 | Look for the profile again after a launch or import has waited | backend | T-158 | done |
 | T-162 | Keep E2E specs passing when another window comes to the front | infra | T-139 | in_progress |
 
@@ -277,7 +277,7 @@ whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
 
 | id | title | area | depends on | status |
 |---|---|---|---|---|
-| T-146 | Import a game version folder with bmac versions import | backend | - | todo |
+| T-146 | Import a game version folder with bmac versions import | backend | - | in_progress |
 | T-147 | Import a game version folder picked in a native panel through a Tauri command | backend | T-146 | todo |
 | T-148 | Import a game version folder from Settings | ui | T-147, T-139 | todo |
 | T-149 | Import a game version from APK files with bmac versions import | backend | T-146 | todo |

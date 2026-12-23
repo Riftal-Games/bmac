@@ -3,7 +3,7 @@ id: T-159
 title: Warn that deleting a profile deletes its worlds
 milestone: M2
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-158, T-136, T-161]
 e2e: true
 paths:
@@ -37,5 +37,9 @@ Deleting a profile in the app says that its worlds go with it, and removes them.
 - `profiles_delete` (T-158) takes an optional `withData`; only `true` removes the data. `folder_unwritable` means that
   the profile is still listed with all its data. `disk` can mean that the profile is gone and some files are left, which
   the next delete with data removes.
+- A delete with data waits while a profile is duplicated or a version is deleted, and holds off a launch meanwhile.
+  T-139's useDeleteVersion.ts shows how a running delete is held by the frame, and how a failure line is cleared.
+- The frame passes the installed versions, the running duplicate and the running delete around already; keep one place
+  that says what is running.
 
 ## Log

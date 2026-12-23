@@ -3,7 +3,7 @@ id: T-146
 title: Import a game version folder with bmac versions import
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
