@@ -72,16 +72,18 @@ fn list_on_a_fresh_data_folder_prints_the_default_profile() {
 }
 
 #[test]
-fn list_json_prints_ids_names_and_versions() {
+fn list_json_prints_ids_names_versions_and_windows() {
     let data = scratch("json");
     ok(
         &data,
         &["profiles", "create", "Survival", "--version", "1.21.72.01"],
     );
+    ok(&data, &["profiles", "set-window", "p2", "1600", "900"]);
     assert_eq!(
         ok(&data, &["profiles", "list", "--json"]),
-        "[{\"id\":\"p1\",\"name\":\"Default\",\"version\":null},\
-         {\"id\":\"p2\",\"name\":\"Survival\",\"version\":\"1.21.72.01\"}]\n"
+        "[{\"id\":\"p1\",\"name\":\"Default\",\"version\":null,\"window\":null},\
+         {\"id\":\"p2\",\"name\":\"Survival\",\"version\":\"1.21.72.01\",\
+         \"window\":{\"width\":1600,\"height\":900}}]\n"
     );
 }
 
@@ -112,6 +114,53 @@ fn every_operation_reaches_the_store() {
         ok(&data, &["profiles", "list"]),
         "p2\tHardcore\t1.21.72.01\np3\tCreative\t1.21.80.3\n"
     );
+}
+
+#[test]
+fn set_window_saves_a_size_within_the_limits_and_default_clears_it() {
+    let data = scratch("window");
+    let window = || {
+        let json = ok(&data, &["profiles", "list", "--json"]);
+        let profiles: serde_json::Value = serde_json::from_str(&json).unwrap();
+        profiles[0]["window"].clone()
+    };
+    for (width, height) in [("640", "360"), ("7680", "4320"), ("1600", "900")] {
+        assert_eq!(
+            ok(&data, &["profiles", "set-window", "p1", width, height]),
+            "p1\tDefault\t-\n"
+        );
+        assert_eq!(
+            window().to_string(),
+            format!("{{\"height\":{height},\"width\":{width}}}")
+        );
+    }
+    let before = fs::read(data.join(PROFILES_FILE)).unwrap();
+    for (width, height) in [
+        ("639", "360"),
+        ("640", "359"),
+        ("7681", "4320"),
+        ("7680", "4321"),
+        ("0", "0"),
+    ] {
+        let stderr = fails(&data, &["profiles", "set-window", "p1", width, height]);
+        assert_eq!(stderr, "bmac: a window size is from 640x360 to 7680x4320\n");
+    }
+    for args in [
+        &["1600"][..],
+        &[],
+        &["1600", "900", "--default"],
+        &["1600", "wide"],
+        &["1600", "-900"],
+        &["1600", "99999999999"],
+    ] {
+        fails(&data, &[&["profiles", "set-window", "p1"], args].concat());
+    }
+    let stderr = fails(&data, &["profiles", "set-window", "p9", "1600", "900"]);
+    assert!(stderr.contains("no profile has the id \"p9\""), "{stderr}");
+    assert_eq!(fs::read(data.join(PROFILES_FILE)).unwrap(), before);
+
+    ok(&data, &["profiles", "set-window", "p1", "--default"]);
+    assert_eq!(window(), serde_json::Value::Null);
 }
 
 #[test]
@@ -146,15 +195,16 @@ fn refused_calls_exit_non_zero_and_say_why() {
 #[test]
 fn a_newer_file_is_reported_and_left_as_it_is() {
     let data = scratch("newer");
-    let bytes = br#"{"schema":2,"profiles":[]}"#;
+    let bytes = br#"{"schema":3,"profiles":[]}"#;
     fs::write(data.join(PROFILES_FILE), bytes).unwrap();
     for args in [
         &["profiles", "list"][..],
         &["profiles", "create", "New"],
         &["profiles", "delete", "p1"],
+        &["profiles", "set-window", "p1", "1600", "900"],
     ] {
         let stderr = fails(&data, args);
-        assert!(stderr.contains("schema 2"), "{args:?}: {stderr}");
+        assert!(stderr.contains("schema 3"), "{args:?}: {stderr}");
     }
     assert_eq!(fs::read(data.join(PROFILES_FILE)).unwrap(), bytes);
 }

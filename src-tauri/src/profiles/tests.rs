@@ -57,7 +57,7 @@ fn the_first_list_is_the_default_profile_with_the_newest_installed_version() {
     install(&dir, "1.21.72.01");
     assert_eq!(
         value(run(profiles_list_from(dir.clone()))),
-        json!([{"id": "p1", "name": "Default", "version": "1.21.72.01"}])
+        json!([{"id": "p1", "name": "Default", "version": "1.21.72.01", "window": null}])
     );
     assert!(dir.join(PROFILES_FILE).is_file());
 }
@@ -67,7 +67,7 @@ fn a_profile_without_a_version_has_null() {
     let dir = scratch("null-version");
     assert_eq!(
         value(run(profiles_list_from(dir.clone()))),
-        json!([{"id": "p1", "name": "Default", "version": null}])
+        json!([{"id": "p1", "name": "Default", "version": null, "window": null}])
     );
     assert_eq!(
         value(run(profiles_create_from(
@@ -75,7 +75,7 @@ fn a_profile_without_a_version_has_null() {
             name("Survival"),
             None
         ))),
-        json!({"id": "p2", "name": "Survival", "version": null})
+        json!({"id": "p2", "name": "Survival", "version": null, "window": null})
     );
 }
 
@@ -88,7 +88,7 @@ fn create_rename_set_version_and_delete_return_the_profile_or_null() {
             name("  Creative  "),
             Some(name("1.21.70.03")),
         ))),
-        json!({"id": "p2", "name": "Creative", "version": "1.21.70.03"})
+        json!({"id": "p2", "name": "Creative", "version": "1.21.70.03", "window": null})
     );
     assert_eq!(
         value(run(profiles_rename_from(
@@ -96,7 +96,7 @@ fn create_rename_set_version_and_delete_return_the_profile_or_null() {
             name("p2"),
             name("Build")
         ))),
-        json!({"id": "p2", "name": "Build", "version": "1.21.70.03"})
+        json!({"id": "p2", "name": "Build", "version": "1.21.70.03", "window": null})
     );
     assert_eq!(
         value(run(profiles_set_version_from(
@@ -104,7 +104,7 @@ fn create_rename_set_version_and_delete_return_the_profile_or_null() {
             name("p2"),
             name("1.21.72.01"),
         ))),
-        json!({"id": "p2", "name": "Build", "version": "1.21.72.01"})
+        json!({"id": "p2", "name": "Build", "version": "1.21.72.01", "window": null})
     );
     assert_eq!(
         value(run(profiles_delete_from(dir.clone(), name("p1")))),
@@ -112,7 +112,7 @@ fn create_rename_set_version_and_delete_return_the_profile_or_null() {
     );
     assert_eq!(
         value(run(profiles_list_from(dir.clone()))),
-        json!([{"id": "p2", "name": "Build", "version": "1.21.72.01"}])
+        json!([{"id": "p2", "name": "Build", "version": "1.21.72.01", "window": null}])
     );
 }
 
@@ -193,7 +193,7 @@ fn the_last_profile_is_last_profile_and_stays() {
     );
     assert_eq!(
         value(run(profiles_list_from(dir.clone()))),
-        json!([{"id": "p1", "name": "Default", "version": null}])
+        json!([{"id": "p1", "name": "Default", "version": null, "window": null}])
     );
 }
 
@@ -203,7 +203,7 @@ fn an_invalid_or_newer_file_is_unusable_and_left_as_it_is() {
         ("garbage", "not json"),
         (
             "newer",
-            r#"{"schema":2,"next_id":2,"profiles":[{"id":"p1","name":"Default","version":null}]}"#,
+            r#"{"schema":3,"next_id":2,"profiles":[{"id":"p1","name":"Default","version":null}]}"#,
         ),
     ] {
         let dir = scratch(test);

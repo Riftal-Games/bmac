@@ -1,16 +1,20 @@
 //! The launcher's profiles, kept in `<data dir>/profiles.json`.
 //!
-//! A profile is an id, a name and a game version or none (ADR-008). The file looks like
-//! `{"schema":1,"next_id":2,"profiles":[{"id":"p1","name":"Default","version":"1.21.72.01"}]}` and keeps profiles
-//! in creation order. Ids are `p<n>` with `n` taken from `next_id`, which only grows, so an id is never reused
-//! after a delete and can later name a per-profile data folder.
+//! A profile is an id, a name, a game version or none (ADR-008), and the size its game's window opens at or none.
+//! The file looks like
+//! `{"schema":2,"next_id":2,"profiles":[{"id":"p1","name":"Default","version":"1.21.72.01","window":null}]}`, with
+//! `{"width":1600,"height":900}` for a window size, and keeps profiles in creation order. Ids are `p<n>` with `n`
+//! taken from `next_id`, which only grows, so an id is never reused after a delete and can later name a per-profile
+//! data folder.
 //!
 //! The first read of a data folder with no file writes one profile, "Default", with the newest installed version.
 //! A file this build cannot read, cannot parse, or that has a newer `schema` is an error and is left as it is.
 //!
 //! Every change to the file's shape, a new field included, bumps `schema`, and the build that bumps it upgrades
-//! files of every older schema when it reads them. A file with a field this build does not know is refused, never
-//! rewritten without it.
+//! files of every older schema when it reads them. The upgraded file is written with the next change, not by the
+//! read. A file with a field its schema does not have is refused, never rewritten without it.
+//!
+//! Schema 1 has no `window`.
 //!
 //! Every write goes to a temp file in the data folder that is then renamed over `profiles.json`, so a reader sees
 //! the old file or the new one, never half of one. Nothing locks the file between processes: when the CLI and the
@@ -40,7 +44,7 @@ pub const DEFAULT_NAME: &str = "Default";
 /// The longest name, in characters, after trimming.
 pub const NAME_MAX_CHARS: usize = 40;
 
-const SCHEMA: u64 = 1;
+const SCHEMA: u64 = 2;
 const ID_PREFIX: &str = "p";
 
 /// One profile. Holds no path.
@@ -50,6 +54,7 @@ pub struct Profile {
     id: String,
     name: String,
     version: Option<String>,
+    window: Option<WindowSize>,
 }
 
 impl Profile {
@@ -65,15 +70,134 @@ impl Profile {
     pub fn version(&self) -> Option<&str> {
         self.version.as_deref()
     }
+
+    /// The size the game's window opens at, or `None` for the launch's default.
+    pub fn window(&self) -> Option<WindowSize> {
+        self.window
+    }
 }
 
-/// The file as stored, schema 1. An unknown field is refused rather than dropped, so a rewrite never loses data.
+/// The size of a game window's content, in points, from [`WindowSize::MIN`] to [`WindowSize::MAX`] on each side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Sides")]
+pub struct WindowSize {
+    width: u32,
+    height: u32,
+}
+
+impl WindowSize {
+    pub const MIN: Self = Self {
+        width: 640,
+        height: 360,
+    };
+    pub const MAX: Self = Self {
+        width: 7680,
+        height: 4320,
+    };
+
+    pub fn new(width: u32, height: u32) -> Result<Self, BadWindowSize> {
+        let fits = (Self::MIN.width..=Self::MAX.width).contains(&width)
+            && (Self::MIN.height..=Self::MAX.height).contains(&height);
+        if fits {
+            Ok(Self { width, height })
+        } else {
+            Err(BadWindowSize)
+        }
+    }
+
+    pub fn width(self) -> u32 {
+        self.width
+    }
+
+    pub fn height(self) -> u32 {
+        self.height
+    }
+}
+
+/// Written as `<width>x<height>`.
+impl fmt::Display for WindowSize {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}x{}", self.width, self.height)
+    }
+}
+
+/// A [`WindowSize`] as stored, before its limits are checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sides {
+    width: u32,
+    height: u32,
+}
+
+impl TryFrom<Sides> for WindowSize {
+    type Error = BadWindowSize;
+
+    fn try_from(sides: Sides) -> Result<Self, BadWindowSize> {
+        Self::new(sides.width, sides.height)
+    }
+}
+
+/// A window size outside [`WindowSize::MIN`] to [`WindowSize::MAX`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BadWindowSize;
+
+impl fmt::Display for BadWindowSize {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "a window size is from {} to {}",
+            WindowSize::MIN,
+            WindowSize::MAX
+        )
+    }
+}
+
+impl std::error::Error for BadWindowSize {}
+
+/// The file as stored, schema 2. An unknown field is refused rather than dropped, so a rewrite never loses data.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Store {
     schema: u64,
     next_id: u64,
     profiles: Vec<Profile>,
+}
+
+/// The file as stored, schema 1.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoreV1 {
+    #[serde(rename = "schema")]
+    _schema: u64,
+    next_id: u64,
+    profiles: Vec<ProfileV1>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileV1 {
+    id: String,
+    name: String,
+    version: Option<String>,
+}
+
+impl From<StoreV1> for Store {
+    fn from(old: StoreV1) -> Self {
+        Self {
+            schema: SCHEMA,
+            next_id: old.next_id,
+            profiles: old
+                .profiles
+                .into_iter()
+                .map(|ProfileV1 { id, name, version }| Profile {
+                    id,
+                    name,
+                    version,
+                    window: None,
+                })
+                .collect(),
+        }
+    }
 }
 
 /// The profiles in creation order. On a data folder with no profiles file, creates the folder if needed and writes
@@ -96,7 +220,12 @@ pub fn create(data_dir: &Path, name: &str, version: Option<&str>) -> Result<Prof
             .next_id
             .checked_add(1)
             .ok_or_else(|| ProfileError::Invalid("no ids are left".into()))?;
-        let profile = Profile { id, name, version };
+        let profile = Profile {
+            id,
+            name,
+            version,
+            window: None,
+        };
         store.profiles.push(profile.clone());
         Ok(profile)
     })
@@ -118,6 +247,19 @@ pub fn set_version(data_dir: &Path, id: &str, version: &str) -> Result<Profile, 
     change(data_dir, |store| {
         let profile = find(store, id)?;
         profile.version = Some(version);
+        Ok(profile.clone())
+    })
+}
+
+/// Sets the size the game window of the profile `id` opens at, or clears it with `None`.
+pub fn set_window(
+    data_dir: &Path,
+    id: &str,
+    window: Option<WindowSize>,
+) -> Result<Profile, ProfileError> {
+    change(data_dir, |store| {
+        let profile = find(store, id)?;
+        profile.window = window;
         Ok(profile.clone())
     })
 }
@@ -194,6 +336,7 @@ fn first_store(data_dir: &Path) -> Result<Store, ProfileError> {
             id: id_for(1),
             name: DEFAULT_NAME.to_owned(),
             version,
+            window: None,
         }],
     })
 }
@@ -203,16 +346,18 @@ fn first_store(data_dir: &Path) -> Result<Store, ProfileError> {
 fn parse(bytes: &[u8]) -> Result<Store, ProfileError> {
     let invalid = |error: serde_json::Error| ProfileError::Invalid(error.to_string());
     let value: serde_json::Value = serde_json::from_slice(bytes).map_err(invalid)?;
-    match value.get("schema").and_then(serde_json::Value::as_u64) {
-        Some(SCHEMA) => {}
+    let store: Store = match value.get("schema").and_then(serde_json::Value::as_u64) {
+        Some(1) => serde_json::from_value::<StoreV1>(value)
+            .map_err(invalid)?
+            .into(),
+        Some(SCHEMA) => serde_json::from_value(value).map_err(invalid)?,
         Some(schema) if schema > SCHEMA => return Err(ProfileError::NewerSchema { schema }),
         _ => {
             return Err(ProfileError::Invalid(
                 "the schema is missing or unknown".into(),
             ));
         }
-    }
-    let store: Store = serde_json::from_value(value).map_err(invalid)?;
+    };
     check(&store)?;
     Ok(store)
 }
@@ -350,7 +495,7 @@ pub enum ProfileError {
     /// `profiles.json` is a symbolic link.
     LinkedFile,
     Read(io::Error),
-    /// The file is not JSON, or not the shape of schema 1.
+    /// The file is not JSON, or not the shape of its schema.
     Invalid(String),
     /// The file was written by a newer bmac.
     NewerSchema {

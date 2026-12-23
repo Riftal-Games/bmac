@@ -68,9 +68,9 @@ fn the_first_list_writes_a_default_profile_with_the_newest_installed_version() {
     assert_eq!(
         stored(&data),
         serde_json::json!({
-            "schema": 1,
+            "schema": 2,
             "next_id": 2,
-            "profiles": [{ "id": "p1", "name": "Default", "version": "1.21.100.1" }],
+            "profiles": [{ "id": "p1", "name": "Default", "version": "1.21.100.1", "window": null }],
         })
     );
 }
@@ -172,6 +172,89 @@ fn set_version_changes_only_the_version() {
     assert_eq!(list(&data).unwrap(), [changed]);
 }
 
+fn size(width: u32, height: u32) -> WindowSize {
+    WindowSize::new(width, height).unwrap()
+}
+
+#[test]
+fn set_window_changes_only_the_window_and_none_clears_it() {
+    let data = scratch("set-window");
+    create(&data, "Survival", Some("1.21.72.01")).unwrap();
+    let changed = set_window(&data, "p2", Some(size(1600, 900))).unwrap();
+    assert_eq!(changed.name(), "Survival");
+    assert_eq!(changed.version(), Some("1.21.72.01"));
+    assert_eq!(changed.window(), Some(size(1600, 900)));
+    assert_eq!(
+        stored(&data)["profiles"],
+        serde_json::json!([
+            { "id": "p1", "name": "Default", "version": null, "window": null },
+            { "id": "p2", "name": "Survival", "version": "1.21.72.01", "window": { "width": 1600, "height": 900 } },
+        ])
+    );
+    assert_eq!(list(&data).unwrap()[1], changed);
+
+    rename(&data, "p2", "Creative").unwrap();
+    let kept = set_version(&data, "p2", "1.21.80.3").unwrap();
+    assert_eq!(kept.window(), Some(size(1600, 900)));
+
+    let cleared = set_window(&data, "p2", None).unwrap();
+    assert_eq!(cleared.window(), None);
+    assert_eq!(cleared.version(), Some("1.21.80.3"));
+    assert_eq!(list(&data).unwrap()[1], cleared);
+}
+
+#[test]
+fn a_window_size_is_from_640x360_to_7680x4320() {
+    for (width, height) in [(640, 360), (640, 4320), (7680, 360), (7680, 4320)] {
+        let size = size(width, height);
+        assert_eq!((size.width(), size.height()), (width, height));
+    }
+    for (width, height) in [
+        (639, 360),
+        (640, 359),
+        (7681, 4320),
+        (7680, 4321),
+        (0, 0),
+        (u32::MAX, 900),
+    ] {
+        assert_eq!(
+            WindowSize::new(width, height),
+            Err(BadWindowSize),
+            "{width}x{height}"
+        );
+    }
+}
+
+#[test]
+fn a_schema_1_file_loses_nothing_and_the_next_write_makes_it_schema_2() {
+    let data = scratch("schema-1");
+    let old = br#"{"schema":1,"next_id":7,"profiles":[{"id":"p3","name":"Survival","version":"1.21.72.01"},{"id":"p1","name":"Default","version":null}]}"#;
+    fs::write(file(&data), old).unwrap();
+    let profiles = list(&data).unwrap();
+    assert_eq!(
+        serde_json::to_value(&profiles).unwrap(),
+        serde_json::json!([
+            { "id": "p3", "name": "Survival", "version": "1.21.72.01", "window": null },
+            { "id": "p1", "name": "Default", "version": null, "window": null },
+        ])
+    );
+    assert_eq!(fs::read(file(&data)).unwrap(), old);
+
+    set_window(&data, "p1", Some(size(1600, 900))).unwrap();
+    assert_eq!(
+        stored(&data),
+        serde_json::json!({
+            "schema": 2,
+            "next_id": 7,
+            "profiles": [
+                { "id": "p3", "name": "Survival", "version": "1.21.72.01", "window": null },
+                { "id": "p1", "name": "Default", "version": null, "window": { "width": 1600, "height": 900 } },
+            ],
+        })
+    );
+    assert_eq!(create(&data, "New", None).unwrap().id(), "p7");
+}
+
 #[test]
 fn delete_removes_the_profile_and_keeps_the_order() {
     let data = scratch("delete");
@@ -197,6 +280,7 @@ fn an_unknown_id_is_its_own_error() {
     for error in [
         rename(&data, "p9", "Name").unwrap_err(),
         set_version(&data, "p9", "1.21.72.01").unwrap_err(),
+        set_window(&data, "p9", None).unwrap_err(),
         delete(&data, "p9").unwrap_err(),
     ] {
         assert!(
@@ -334,6 +418,30 @@ fn a_file_with_a_bad_shape_is_an_error_and_never_overwritten() {
             "unknown-field",
             r#"{"schema":1,"next_id":2,"profiles":[{"id":"p1","name":"A","version":null,"extra":1}]}"#,
         ),
+        (
+            "window-in-schema-1",
+            r#"{"schema":1,"next_id":2,"profiles":[{"id":"p1","name":"A","version":null,"window":null}]}"#,
+        ),
+        (
+            "unknown-field-2",
+            r#"{"schema":2,"next_id":2,"profiles":[{"id":"p1","name":"A","version":null,"window":null,"extra":1}]}"#,
+        ),
+        (
+            "unknown-store-field-2",
+            r#"{"schema":2,"next_id":2,"extra":1,"profiles":[{"id":"p1","name":"A","version":null,"window":null}]}"#,
+        ),
+        (
+            "unknown-window-field",
+            r#"{"schema":2,"next_id":2,"profiles":[{"id":"p1","name":"A","version":null,"window":{"width":1600,"height":900,"x":0}}]}"#,
+        ),
+        (
+            "window-too-small",
+            r#"{"schema":2,"next_id":2,"profiles":[{"id":"p1","name":"A","version":null,"window":{"width":639,"height":900}}]}"#,
+        ),
+        (
+            "window-half",
+            r#"{"schema":2,"next_id":2,"profiles":[{"id":"p1","name":"A","version":null,"window":{"width":1600}}]}"#,
+        ),
         ("old-schema", r#"{"schema":0,"next_id":2,"profiles":[]}"#),
         ("no-schema", r#"{"next_id":2,"profiles":[]}"#),
     ] {
@@ -348,14 +456,17 @@ fn a_file_with_a_bad_shape_is_an_error_and_never_overwritten() {
 
 #[test]
 fn a_newer_schema_is_an_error_and_never_overwritten() {
-    let text = br#"{"schema":2,"profiles":"a shape this build does not know"}"#;
+    let text = br#"{"schema":3,"profiles":"a shape this build does not know"}"#;
     let error = refused_and_untouched("newer", text, |data| list(data).map(drop));
     assert!(
-        matches!(error, ProfileError::NewerSchema { schema: 2 }),
+        matches!(error, ProfileError::NewerSchema { schema: 3 }),
         "{error:?}"
     );
     refused_and_untouched("newer", text, |data| {
         set_version(data, "p1", "1.21.72.01").map(drop)
+    });
+    refused_and_untouched("newer", text, |data| {
+        set_window(data, "p1", Some(size(1600, 900))).map(drop)
     });
 }
 
@@ -464,7 +575,7 @@ fn errors_hold_no_path() {
         ProfileError::LastProfile,
         ProfileError::LinkedFolder,
         ProfileError::LinkedFile,
-        ProfileError::NewerSchema { schema: 2 },
+        ProfileError::NewerSchema { schema: 3 },
     ];
     for error in errors {
         let text = error.to_string();
@@ -475,14 +586,14 @@ fn errors_hold_no_path() {
 }
 
 #[test]
-fn a_profile_serialises_to_id_name_and_version() {
+fn a_profile_serialises_to_id_name_version_and_window() {
     let data = scratch("serialise");
     create(&data, "Survival", Some("1.21.72.01")).unwrap();
     assert_eq!(
         serde_json::to_value(list(&data).unwrap()).unwrap(),
         serde_json::json!([
-            { "id": "p1", "name": "Default", "version": null },
-            { "id": "p2", "name": "Survival", "version": "1.21.72.01" },
+            { "id": "p1", "name": "Default", "version": null, "window": null },
+            { "id": "p2", "name": "Survival", "version": "1.21.72.01", "window": null },
         ])
     );
 }

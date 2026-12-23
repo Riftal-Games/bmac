@@ -23,7 +23,7 @@ use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
 use launcher_core::launch::{self, Crash, GameLog, Launch, Outcome};
 use launcher_core::launch_files::{self, LaunchFiles, Sources};
 use launcher_core::paths;
-use launcher_core::profiles::{self, Profile};
+use launcher_core::profiles::{self, Profile, WindowSize};
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
@@ -47,8 +47,8 @@ enum Command {
     /// The Google account bmac downloads game versions with. Its items live only in the login keychain.
     #[command(subcommand)]
     Google(GoogleCommand),
-    /// The launcher's profiles: an id, a name and a game version each. Lines are id, name and version
-    /// (or "-" for none), tab-separated.
+    /// The launcher's profiles: an id, a name, a game version and a window size each. Lines are id, name and
+    /// version (or "-" for none), tab-separated; "list --json" prints the window size too.
     #[command(subcommand)]
     Profiles(ProfilesCommand),
     /// What a profile's game data holds.
@@ -108,7 +108,8 @@ enum ProfilesCommand {
     /// List the profiles in creation order, one per line. On first use, writes one profile named "Default"
     /// with the newest installed game version.
     List {
-        /// Print a JSON array of {"id", "name", "version"} objects instead of lines; version is null for none.
+        /// Print a JSON array of {"id", "name", "version", "window"} objects instead of lines; version is null for
+        /// none, and window is {"width", "height"}, or null for the default size.
         #[arg(long)]
         json: bool,
     },
@@ -123,6 +124,18 @@ enum ProfilesCommand {
     Rename { id: String, name: String },
     /// Set a profile's game version and print the profile. The version need not be installed.
     SetVersion { id: String, version: String },
+    /// Set the size a profile's game window opens at, from 640x360 to 7680x4320 points, and print the profile. A
+    /// running game keeps its size.
+    SetWindow {
+        id: String,
+        #[arg(required_unless_present = "default")]
+        width: Option<u32>,
+        #[arg(required_unless_present = "default")]
+        height: Option<u32>,
+        /// Clear the size, so the window opens at 1280x720.
+        #[arg(long, conflicts_with_all = ["width", "height"])]
+        default: bool,
+    },
     /// Delete a profile. The last profile is never deleted.
     Delete { id: String },
 }
@@ -796,6 +809,15 @@ fn profiles(command: ProfilesCommand) -> ExitCode {
             }
             ProfilesCommand::SetVersion { id, version } => {
                 profile_line(&profiles::set_version(&data_dir, &id, &version)?)
+            }
+            ProfilesCommand::SetWindow {
+                id, width, height, ..
+            } => {
+                let size = width
+                    .zip(height)
+                    .map(|(width, height)| WindowSize::new(width, height))
+                    .transpose()?;
+                profile_line(&profiles::set_window(&data_dir, &id, size)?)
             }
             ProfilesCommand::Delete { id } => {
                 profiles::delete(&data_dir, &id)?;

@@ -223,7 +223,7 @@ fn a_profiles_file_bmac_cannot_use_is_unusable() {
         ("garbage", "not json"),
         (
             "newer",
-            r#"{"schema":2,"next_id":2,"profiles":[{"id":"p1","name":"Default","version":null}]}"#,
+            r#"{"schema":3,"next_id":2,"profiles":[{"id":"p1","name":"Default","version":null}]}"#,
         ),
     ] {
         let data = scratch(test);

@@ -219,6 +219,23 @@ fn dry_run_prints_the_executable_arguments_and_environment_and_writes_nothing() 
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
 }
 
+#[test]
+fn dry_run_prints_the_window_size_saved_in_the_profile() {
+    let s = setup("dry-run-window");
+    let window = |set: &[&str]| {
+        let saved = bmac(&s, &[&["profiles", "set-window", "p2"], set].concat());
+        assert!(saved.status.success(), "{saved:?}");
+        let output = bmac(&s, &["launch", "p2", "--dry-run"]);
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let lines: Vec<&str> = stdout.lines().collect();
+        let width = lines.iter().position(|line| *line == "arg\t-ww").unwrap();
+        lines[width..width + 4].join(" ").replace("arg\t", "")
+    };
+    assert_eq!(window(&["1600", "900"]), "-ww 1600 -wh 900");
+    assert_eq!(window(&["--default"]), "-ww 1280 -wh 720");
+}
+
 const PLAYFAB_MISSING: &str =
     "a launch file is missing: PlayFab (libPlayFabMultiplayer.so); run \"bmac launch-files fetch\"";
 const PLAYFAB_WRONG: &str = "a launch file is not the expected build: PlayFab (libPlayFabMultiplayer.so); run \"bmac launch-files \

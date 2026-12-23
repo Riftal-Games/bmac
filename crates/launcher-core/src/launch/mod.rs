@@ -136,8 +136,9 @@ const DYLD_PREFIX: &str = "DYLD_";
 /// Removed besides the `DYLD_*` variables, which older launch recipes set. The client sets it itself.
 const ANGLE_PLATFORM: &str = "ANGLE_DEFAULT_PLATFORM";
 
-const WINDOW_WIDTH: &str = "1280";
-const WINDOW_HEIGHT: &str = "720";
+/// The size a game window opens at when its profile has none, in points.
+const WINDOW_WIDTH: u32 = 1280;
+const WINDOW_HEIGHT: u32 = 720;
 
 const ALLOW_OVERRIDE: bool = cfg!(debug_assertions);
 
@@ -531,6 +532,11 @@ fn launch_for(
     let game_cache = data_dir.join(GAME_CACHE_DIR).join(profile.id());
     let xdg_cache = data_dir.join(XDG_CACHE);
     let mods = launch_files.join("mods");
+    let (width, height) = profile
+        .window()
+        .map_or((WINDOW_WIDTH, WINDOW_HEIGHT), |size| {
+            (size.width(), size.height())
+        });
     let mut args: Vec<OsString> = Vec::new();
     let mut arg = |flag: &str, value: &OsStr| {
         args.push(flag.into());
@@ -540,8 +546,8 @@ fn launch_for(
     arg("-dd", profile_data.as_os_str());
     arg("-dc", game_cache.as_os_str());
     arg("-wt", OsStr::new(profile.name()));
-    arg("-ww", OsStr::new(WINDOW_WIDTH));
-    arg("-wh", OsStr::new(WINDOW_HEIGHT));
+    arg("-ww", OsStr::new(&width.to_string()));
+    arg("-wh", OsStr::new(&height.to_string()));
     arg("-m", mods.as_os_str());
 
     let app = gamebundle::bundle_dir(data_dir);

@@ -240,6 +240,19 @@ fn the_arguments_name_the_run_folder_profile_folders_title_and_mods() {
 }
 
 #[test]
+fn the_window_opens_at_the_size_saved_in_the_profile() {
+    let s = setup("window");
+    let size = profiles::WindowSize::new(1600, 900).unwrap();
+    profiles::set_window(&s.data, ID, Some(size)).unwrap();
+    let launch = s.plan().unwrap();
+    let width = launch.args().iter().position(|arg| arg == "-ww").unwrap();
+    assert_eq!(
+        launch.args()[width..width + 4],
+        os(&["-ww", "1600", "-wh", "900"])
+    );
+}
+
+#[test]
 fn the_profile_name_is_one_argument_even_with_spaces() {
     let s = setup("title");
     let launch = s.plan().unwrap();
