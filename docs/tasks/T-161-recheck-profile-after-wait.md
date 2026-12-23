@@ -3,7 +3,7 @@ id: T-161
 title: Look for the profile again after a launch or import has waited
 milestone: M2
 area: backend
-status: in_progress
+status: done
 depends_on: [T-158]
 e2e: false
 paths:
@@ -42,3 +42,5 @@ A launch or an import that overlaps a profile's delete never starts that profile
   the claim held), and a volume mounted inside the profile's folder is emptied.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS twice. A delete is refused while another volume is mounted in the profile. A delete without data that lands after a launch's last look can still let the game start with empty folders; the app stops using that delete with T-159. Ctrl+C in bmac launch is heeded only once a wait ends, as before.
