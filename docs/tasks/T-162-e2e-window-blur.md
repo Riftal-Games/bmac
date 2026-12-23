@@ -3,7 +3,7 @@ id: T-162
 title: Keep E2E specs passing when another window comes to the front
 milestone: M2
 area: infra
-status: todo
+status: in_progress
 depends_on: [T-139]
 e2e: true
 paths:
