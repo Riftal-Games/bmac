@@ -209,9 +209,10 @@ fn make_room(versions: &Path, name: &str, cancel: &AtomicBool) -> Result<(), Ins
     )
 }
 
-/// [`make_room`] with `cancelled` asked while it waits for the lock, and `before_rename` run on the version folder
-/// between its check and its move, so tests can change it in either gap.
-fn make_room_with(
+/// [`make_room`] with `cancelled` asked while it waits for the lock: a `true` ends the wait with
+/// [`DownloadError::Cancelled`]. `before_rename` runs on the version folder between its check and its move, so tests can
+/// change it in that gap.
+pub(crate) fn make_room_with(
     versions: &Path,
     name: &str,
     cancelled: &mut dyn FnMut() -> bool,
@@ -258,7 +259,7 @@ fn make_room_with(
 
 /// Whether there is anything at `target`, the folder of the version `name`, to replace. Refuses a link and a complete
 /// version.
-fn is_replaceable(target: &Path, name: &str) -> Result<bool, InstallError> {
+pub(crate) fn is_replaceable(target: &Path, name: &str) -> Result<bool, InstallError> {
     let Ok(meta) = fs::symlink_metadata(target) else {
         return Ok(false);
     };
@@ -398,7 +399,7 @@ pub(crate) fn plain_name(name: &str) -> bool {
 }
 
 /// Bytes this user may still write on the volume holding `dir`.
-fn free_space(dir: &Path) -> io::Result<u64> {
+pub(crate) fn free_space(dir: &Path) -> io::Result<u64> {
     let stat = rustix::fs::statfs(dir)?;
     Ok(stat.f_bavail.saturating_mul(u64::from(stat.f_bsize)))
 }

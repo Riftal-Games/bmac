@@ -24,6 +24,7 @@ use launcher_core::launch::{self, Crash, GameLog, Launch, Outcome};
 use launcher_core::launch_files::{self, LaunchFiles, Sources};
 use launcher_core::paths;
 use launcher_core::profiles::{self, Profile, WindowSize};
+use launcher_core::version_import;
 use launcher_core::versiondb::{self, RemoteVersion, VersionDbError};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
@@ -313,6 +314,13 @@ enum VersionsCommand {
         /// The version name, for example 1.21.72.01.
         name: String,
     },
+    /// Copy an extracted game version into bmac's versions folder and print its name, which comes from the folder's
+    /// AndroidManifest.xml. Takes AndroidManifest.xml, assets/ and lib/arm64-v8a/ and leaves the folder as it is.
+    /// Refuses a version that is installed, and a symbolic link among the files it takes.
+    Import {
+        /// The folder that holds AndroidManifest.xml.
+        folder: PathBuf,
+    },
     /// Delete an installed game version from the disk and print "deleted". There is no undo, and bmac does not ask
     /// first. Profiles that use the version keep it, and their worlds stay. A name that is not one "bmac versions
     /// installed" lists exits 1. Refused while a game runs.
@@ -343,6 +351,7 @@ fn main() -> ExitCode {
         Command::Versions(VersionsCommand::Installed { json }) => versions_installed(json),
         Command::Versions(VersionsCommand::Check { name }) => versions_check(&name),
         Command::Versions(VersionsCommand::Download { name }) => versions_download(&name),
+        Command::Versions(VersionsCommand::Import { folder }) => versions_import(&folder),
         Command::Versions(VersionsCommand::Delete { name }) => versions_delete(&name),
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
         Command::Google(command) => google(command),
@@ -808,6 +817,18 @@ fn versions_installed(json: bool) -> ExitCode {
             .collect()
     };
     write_stdout(&text)
+}
+
+fn versions_import(folder: &Path) -> ExitCode {
+    let imported =
+        || -> CliResult<String> { Ok(version_import::import_folder(&paths::data_dir()?, folder)?) };
+    match imported() {
+        Ok(name) => write_stdout(&format!("{name}\n")),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn versions_delete(name: &str) -> ExitCode {
