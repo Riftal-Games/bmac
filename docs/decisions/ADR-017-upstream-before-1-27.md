@@ -1,6 +1,6 @@
 # ADR-017: Which upstream engine commits bmac takes before Minecraft 1.27
 
-Status: proposed (two questions for Nasir at the end)
+Status: accepted for now, before 1.27 (Nasir's go-ahead for T-128 and T-129, 2026-12-23); question 1, scrolling, is open
 Date: 2026-12-23
 Spike: S-17 (docs/tasks/S-17-prepare-1-27.md)
 

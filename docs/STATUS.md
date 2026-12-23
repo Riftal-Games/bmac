@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-132 (window size command)
-In progress: S-17, S-19, T-133, T-137. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Last merged: S-17 (engine commits before 1.27, ADR-017)
+In progress: S-19, T-128, T-133, T-137. T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-159 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0f6d546); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -231,8 +231,8 @@ Decided (Nasir, 2026-12-23):
 
 | id | title | area | depends on | status |
 |---|---|---|---|---|
-| S-17 | Decide which upstream engine commits bmac takes before Minecraft 1.27 (ADR-017) | docs | - | in_progress |
-| T-128 | Take upstream's client commits that prepare for Minecraft 1.27 | core | S-17 | todo |
+| S-17 | Decide which upstream engine commits bmac takes before Minecraft 1.27 (ADR-017) | docs | - | done |
+| T-128 | Take upstream's client commits that prepare for Minecraft 1.27 | core | S-17 | in_progress |
 | T-129 | Take upstream's launcher library commits that prepare for Minecraft 1.27 | core | S-17 | todo |
 | T-156 | Write down the steps for adding a new Minecraft release | docs | - | todo |
 | T-130 | Check a new game version's files against the engine with one script | infra | T-156 | todo |

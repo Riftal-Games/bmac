@@ -3,7 +3,7 @@ id: T-128
 title: Take upstream's client commits that prepare for Minecraft 1.27
 milestone: M1
 area: core
-status: todo
+status: in_progress
 depends_on: [S-17]
 e2e: false
 paths:
@@ -38,5 +38,7 @@ bmac's engine carries the mcpelauncher-client commits ADR-017 marks "take", stil
   folder. `scripts/smoke-launch.sh` uses the real one unless `BMAC_DATA_DIR` is set.
 - A launch from a test data folder repoints a link in the shared engine cache (`link_angle`). Do not run one while a
   game runs from the real data folder, or set `BMAC_CORE_CACHE` to a scratch copy of the engine.
+- ADR-017 takes `ea81cad4`, `08d61112` and only the `main_activity.cpp` part of `c96e2b86`. `74a53e84` (scrolling)
+  waits, which makes one line of `c96e2b86` conflict: keep bmac's code there.
 
 ## Log

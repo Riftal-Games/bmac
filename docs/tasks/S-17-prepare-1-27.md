@@ -3,7 +3,7 @@ id: S-17
 title: Decide which upstream engine commits bmac takes before Minecraft 1.27 (ADR-017)
 milestone: M1
 area: docs
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -49,3 +49,5 @@ plays 1.26.71.1. Time box: one sitting. No product code.
 - Answered (Nasir, 2026-12-23): no 1.27 beta download; wait for the release.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, no blocking findings; two sentences corrected. ADR-017 takes three client and three core commits now, holds the scrolling commit for a check with real hardware, and skips the linker commit. Full gate PASS.
