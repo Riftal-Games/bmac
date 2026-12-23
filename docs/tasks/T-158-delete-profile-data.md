@@ -41,5 +41,10 @@ Deleting a profile can also remove everything bmac keeps for that profile on dis
   A crash halfway must not leave a listed profile without its worlds; say in the report what each crash point leaves.
 - `launch::claim` gives the running-game rule. Paths: `paths::profile_data_dir` and its neighbours in paths.rs.
 - Run `bmac` from this task only as a debug build with `BMAC_DATA_DIR` set to a test data folder with made-up data.
+- Since T-157 every change to `profiles.json` runs under the profiles lock, and a duplicate holds `launch::claim` while
+  it copies. Take the two in the same order, claim first. A duplicate of the profile being deleted must end in a clean
+  refusal on one side, never in a copy without worlds.
+- Files locked in Finder, links and a leftover from a killed delete: content/archive/mod.rs and content/copy.rs handle
+  them for a duplicate's temp folder. `aside-*` folders that T-157 sets aside stay out of reach.
 
 ## Log

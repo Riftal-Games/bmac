@@ -3,7 +3,7 @@ id: T-138
 title: Expose deleting an installed game version as a Tauri command
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: [T-137]
 e2e: false
 paths:
@@ -36,3 +36,5 @@ The app can delete an installed game version through a thin `versions_delete` co
   Reuse the kinds in src-tauri/src/ipc.rs; shape as T-115.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, 19 mutations caught. A delete and a download share one place, and the second is refused at once. Not tried in a running app; T-139's E2E does that.

@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-156 (steps for a new Minecraft release)
-In progress: T-130, T-136, T-138. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Last merged: T-138 (the app can delete a game version)
+In progress: T-130, T-136. T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-160 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -253,7 +253,7 @@ whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
 | T-136 | Duplicate a profile from its options menu | ui | T-135, T-133 | in_progress |
 | T-137 | Delete an installed game version with bmac versions delete | backend | - | done |
 | T-160 | Remove what an interrupted version delete left behind | backend | T-137 | done |
-| T-138 | Expose deleting an installed game version as a Tauri command | backend | T-137 | in_progress |
+| T-138 | Expose deleting an installed game version as a Tauri command | backend | T-137 | done |
 | T-139 | Delete installed game versions from Settings | ui | T-138, T-160 | todo |
 | S-18 | Find which graphics options change 1.26.71.1 when bmac sets them (ADR-018) | docs | - | done |
 | T-140 | Set a profile's graphics options with bmac profiles set-graphics | backend | S-18, T-131 | todo |
