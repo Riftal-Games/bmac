@@ -3,7 +3,7 @@ id: T-139
 title: Delete installed game versions from Settings
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-138, T-160]
 e2e: true
 paths:
