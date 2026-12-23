@@ -33,7 +33,8 @@ Settings has an Import button beside "Game versions" that adds a version folder 
   pattern (T-116, useImport.ts, importText.ts).
 - `versions_import` (T-147) answers `{name}` or null, and these kinds: `not_a_version`, `already_installed`, `busy`,
   `no_space`, `folder_unwritable`, `disk` (the picked folder cannot be read), `changed` (it changed during the copy),
-  `uncopyable` (a link or an odd name inside it), `too_large`, `own_folder` (it is in bmac's versions folder or holds it).
+  `uncopyable` (a link or an odd name inside it), `too_large`, `own_folder` (it is in bmac's versions folder or holds
+  it).
 - For E2E, a debug build reads the folder to pick from the text file that `BMAC_PICK_FOLDER` names.
 
 ## Log
