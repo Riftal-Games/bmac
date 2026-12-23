@@ -3,7 +3,7 @@ id: T-160
 title: Remove what an interrupted version delete left behind
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: [T-137]
 e2e: false
 paths:
@@ -40,3 +40,5 @@ The disk space of a version whose delete was cut short is freed by the next dele
 - Run `bmac` only as a debug build with `BMAC_DATA_DIR` set to a temp folder with made-up versions.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, then PASS again after a second commit that lets Cancel end a download's wait and gives a delete 30 seconds to get the versions folder. Not covered by a test: that a delete does wait before giving up; the reviewer saw it by hand.

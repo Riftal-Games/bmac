@@ -3,7 +3,7 @@ id: T-134
 title: Duplicate a profile's settings with bmac profiles duplicate
 milestone: M2
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-131]
 e2e: false
 paths:
