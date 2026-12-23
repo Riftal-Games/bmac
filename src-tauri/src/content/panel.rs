@@ -1,13 +1,9 @@
-//! The macOS open panel an import picks its files from. The backend opens it and keeps the paths it gives, so the
-//! page neither sends nor receives one.
+//! The macOS open panel, for every command that asks the player for files or a folder. The backend opens it and keeps
+//! the paths it gives, so the page neither sends nor receives one.
 //!
-//! Debug builds only: with `$BMAC_PICK_FILES` set to a text file's absolute path, a pick reads one absolute path per
-//! line from that file and opens no panel; an empty file is a cancel. The file is read at each pick, so a test
-//! can rewrite it while the app runs. A release build never looks at the variable.
+//! In a debug build an environment variable can stand in for the panel, as [`stand_in`] describes.
 
-use std::ffi::OsString;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc;
 
 use rfd::AsyncFileDialog;
@@ -15,76 +11,75 @@ use tauri::WebviewWindow;
 
 use crate::ipc::ErrorKind;
 
-#[cfg(test)]
+#[cfg(debug_assertions)]
+mod stand_in;
+#[cfg(all(test, debug_assertions))]
 mod tests;
-
-/// Debug builds only: a text file listing the files a pick answers with.
-pub const PICK_FILES_ENV: &str = "BMAC_PICK_FILES";
-
-const ALLOW_OVERRIDE: bool = cfg!(debug_assertions);
 
 /// The files the panel lets the player choose, by extension.
 const EXTENSIONS: [&str; 3] = ["mcworld", "mcpack", "mcaddon"];
 
+/// What the player picked, or `None` when they cancelled.
+type Picked<T> = Result<Option<T>, ErrorKind>;
+
 /// The files the player picks in a panel attached to `window`, or `None` when they cancel. Blocks until the panel
 /// closes, so it must not run on the main thread.
-pub fn pick(window: &WebviewWindow) -> Result<Option<Vec<PathBuf>>, ErrorKind> {
-    pick_with(|| open(window))
+pub(super) fn pick(window: &WebviewWindow) -> Picked<Vec<PathBuf>> {
+    pick_with(|| {
+        let files = open(window, |dialog| {
+            dialog
+                .add_filter("Minecraft worlds and packs", &EXTENSIONS)
+                .pick_files()
+        })?;
+        Ok(files.map(|files| files.into_iter().map(PathBuf::from).collect()))
+    })
 }
 
 /// [`pick`] with the panel passed in.
-fn pick_with(
-    open: impl FnOnce() -> Result<Option<Vec<PathBuf>>, ErrorKind>,
-) -> Result<Option<Vec<PathBuf>>, ErrorKind> {
-    pick_from(|| std::env::var_os(PICK_FILES_ENV), ALLOW_OVERRIDE, open)
-}
-
-/// [`pick_with`] with the variable's value passed in. An empty value counts as unset. Takes `allow_override` as a
-/// value so that debug-build tests, the ones the gate runs, can check the release behaviour too.
-fn pick_from(
-    list_file: impl FnOnce() -> Option<OsString>,
-    allow_override: bool,
-    open: impl FnOnce() -> Result<Option<Vec<PathBuf>>, ErrorKind>,
-) -> Result<Option<Vec<PathBuf>>, ErrorKind> {
-    if allow_override && let Some(file) = list_file().filter(|file| !file.is_empty()) {
-        return listed(Path::new(&file));
+fn pick_with(open: impl FnOnce() -> Picked<Vec<PathBuf>>) -> Picked<Vec<PathBuf>> {
+    #[cfg(debug_assertions)]
+    if let Some(picked) = stand_in::files() {
+        return picked;
     }
     open()
 }
 
-/// The paths `file` lists, one per line, or `None` when it lists none. An override set wrong is `internal`: only a
-/// developer can meet it.
-fn listed(file: &Path) -> Result<Option<Vec<PathBuf>>, ErrorKind> {
-    if !file.is_absolute() {
-        return Err(ErrorKind::Internal);
-    }
-    let text = fs::read_to_string(file).map_err(|_| ErrorKind::Internal)?;
-    let files: Vec<PathBuf> = text
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
-        .collect();
-    if files.iter().any(|file| !file.is_absolute()) {
-        return Err(ErrorKind::Internal);
-    }
-    Ok((!files.is_empty()).then_some(files))
+/// The folder the player picks in a panel attached to `window`, which lets them choose one folder and no file, or
+/// `None` when they cancel. Blocks as [`pick`] does.
+pub(crate) fn pick_folder(window: &WebviewWindow) -> Picked<PathBuf> {
+    pick_folder_with(|| {
+        let folder = open(window, AsyncFileDialog::pick_folder)?;
+        Ok(folder.map(PathBuf::from))
+    })
 }
 
+/// [`pick_folder`] with the panel passed in.
+fn pick_folder_with(open: impl FnOnce() -> Picked<PathBuf>) -> Picked<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(picked) = stand_in::folder() {
+        return picked;
+    }
+    open()
+}
+
+/// Opens the panel `choose` asks for as a sheet on `window` and blocks until it closes.
+///
 /// The panel is made on the main thread, as AppKit asks, and waited for on this one. rfd's async API opens it as a
 /// sheet and returns at once; its blocking API would hold the main thread until the panel closes.
-fn open(window: &WebviewWindow) -> Result<Option<Vec<PathBuf>>, ErrorKind> {
+fn open<F: Future + Send + 'static>(
+    window: &WebviewWindow,
+    choose: impl FnOnce(AsyncFileDialog) -> F + Send + 'static,
+) -> Result<F::Output, ErrorKind> {
     let (opened, panel) = mpsc::channel();
     let parent = window.clone();
     window
         .run_on_main_thread(move || {
             let dialog = AsyncFileDialog::new()
                 .set_parent(&parent)
-                .set_can_create_directories(false)
-                .add_filter("Minecraft worlds and packs", &EXTENSIONS);
-            let _ = opened.send(dialog.pick_files());
+                .set_can_create_directories(false);
+            let _ = opened.send(choose(dialog));
         })
         .map_err(|_| ErrorKind::Internal)?;
     let panel = panel.recv().map_err(|_| ErrorKind::Internal)?;
-    let files = tauri::async_runtime::block_on(panel);
-    Ok(files.map(|files| files.into_iter().map(PathBuf::from).collect()))
+    Ok(tauri::async_runtime::block_on(panel))
 }

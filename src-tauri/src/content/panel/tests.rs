@@ -1,20 +1,13 @@
-use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(debug_assertions)]
 use std::process::Command;
 
-use super::pick_from;
-#[cfg(debug_assertions)]
-use super::{PICK_FILES_ENV, pick_with};
+use super::stand_in::{PICK_FILES_ENV, PICK_FOLDER_ENV, files_from, folder_from};
+use super::{Picked, pick_folder_with, pick_with};
 use crate::ipc::ErrorKind;
 
-type Picked = Result<Option<Vec<PathBuf>>, ErrorKind>;
-
-const FROM_PANEL: &str = "/picked/in-the-panel.mcworld";
-
-fn paths(paths: &[&str]) -> Picked {
+fn paths(paths: &[&str]) -> Picked<Vec<PathBuf>> {
     Ok(Some(paths.iter().map(PathBuf::from).collect()))
 }
 
@@ -36,13 +29,9 @@ fn list(test: &str, text: &str) -> PathBuf {
     file
 }
 
-/// What a pick gives with the variable set to `value` where the override is allowed. Fails if it opens the panel.
-fn overridden(value: &Path) -> Picked {
-    pick_from(
-        || Some(value.into()),
-        true,
-        || panic!("the panel opened despite the override"),
-    )
+/// What a pick of files gives with the variable set to `value`. Fails if it leaves the pick to the panel.
+fn overridden(value: &Path) -> Picked<Vec<PathBuf>> {
+    files_from(Some(value.into())).expect("the pick was left to the panel")
 }
 
 #[test]
@@ -71,33 +60,54 @@ fn an_override_set_wrong_is_internal_and_opens_no_panel() {
 }
 
 #[test]
-fn where_it_is_not_allowed_the_override_is_never_read_and_the_panel_opens() {
-    let opened = Cell::new(0);
-    let picked = pick_from(
-        || panic!("the variable was read"),
-        false,
-        || {
-            opened.set(opened.get() + 1);
-            paths(&[FROM_PANEL])
-        },
-    );
-    assert_eq!(picked, paths(&[FROM_PANEL]));
-    assert_eq!(opened.get(), 1);
-}
-
-#[test]
-fn without_a_value_the_panel_opens() {
+fn without_a_value_the_pick_is_left_to_the_panel() {
     for value in [None, Some(OsString::new())] {
-        assert_eq!(pick_from(|| value, true, || Ok(None)), Ok(None));
+        assert_eq!(files_from(value.clone()), None);
+        assert_eq!(folder_from(value), None);
     }
 }
 
-/// `std::env::set_var` is unsafe in edition 2024 and this crate forbids unsafe code, so this test runs itself again
-/// as a child process with the variable set.
-#[cfg(debug_assertions)]
+#[test]
+fn a_folder_pick_is_one_path_a_cancel_or_internal() {
+    let folder = |list: PathBuf| folder_from(Some(list.into())).unwrap();
+    assert_eq!(
+        folder(list("one-folder", "/tmp/My game\n")),
+        Ok(Some(PathBuf::from("/tmp/My game")))
+    );
+    assert_eq!(folder(list("no-folder", "")), Ok(None));
+    for wrong in ["/tmp/a\n/tmp/b\n", "relative\n"] {
+        assert_eq!(
+            folder(list("wrong-folder", wrong)),
+            Err(ErrorKind::Internal)
+        );
+    }
+}
+
+const CHILD: &str = "BMAC_APP_PANEL_TEST_CHILD";
+
+/// Runs the test `name` of this file again as a child process with only `variable` set, to `list`, and [`CHILD`] so that it
+/// can tell: `std::env::set_var` is unsafe in edition 2024 and this crate forbids unsafe code.
+fn run_again(name: &str, variable: &str, list: &Path) {
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            &format!("content::panel::tests::{name}"),
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .env_remove(PICK_FILES_ENV)
+        .env_remove(PICK_FOLDER_ENV)
+        .env(variable, list)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "{stdout}\n{stderr}");
+}
+
 #[test]
 fn a_debug_build_picks_from_the_file_the_variable_names() {
-    const CHILD: &str = "BMAC_APP_PANEL_TEST_CHILD";
     if std::env::var_os(CHILD).is_some() {
         assert_eq!(
             pick_with(|| panic!("the panel opened despite the variable")),
@@ -105,18 +115,48 @@ fn a_debug_build_picks_from_the_file_the_variable_names() {
         );
         return;
     }
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "content::panel::tests::a_debug_build_picks_from_the_file_the_variable_names",
-            "--nocapture",
-        ])
-        .env(CHILD, "1")
-        .env(PICK_FILES_ENV, list("env", "/tmp/from-the-list.mcworld\n"))
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stdout}\n{stderr}");
-    assert!(stdout.contains("1 passed"), "{stdout}\n{stderr}");
+    run_again(
+        "a_debug_build_picks_from_the_file_the_variable_names",
+        PICK_FILES_ENV,
+        &list("env", "/tmp/from-the-list.mcworld\n"),
+    );
+}
+
+#[test]
+fn a_debug_build_picks_the_folder_in_the_file_the_variable_names() {
+    if std::env::var_os(CHILD).is_some() {
+        assert_eq!(
+            pick_folder_with(|| panic!("the panel opened despite the variable")),
+            Ok(Some(PathBuf::from("/tmp/My game")))
+        );
+        return;
+    }
+    run_again(
+        "a_debug_build_picks_the_folder_in_the_file_the_variable_names",
+        PICK_FOLDER_ENV,
+        &list("env-folder", "/tmp/My game\n"),
+    );
+}
+
+#[test]
+fn with_the_variables_unset_or_empty_the_panel_opens() {
+    if std::env::var_os(CHILD).is_some() {
+        let from_panel = || PathBuf::from("/picked/in-the-panel");
+        assert_eq!(
+            pick_with(|| Ok(Some(vec![from_panel()]))),
+            Ok(Some(vec![from_panel()]))
+        );
+        assert_eq!(
+            pick_folder_with(|| Ok(Some(from_panel()))),
+            Ok(Some(from_panel()))
+        );
+        return;
+    }
+    for variable in [PICK_FILES_ENV, PICK_FOLDER_ENV] {
+        run_again(
+            "with_the_variables_unset_or_empty_the_panel_opens",
+            variable,
+            Path::new(""),
+        );
+    }
 }

@@ -5,6 +5,7 @@ const COMMANDS: &[&str] = &[
     "versions_remote",
     "versions_installed",
     "versions_delete",
+    "versions_import",
     "google_status",
     "google_sign_in",
     "google_sign_out",

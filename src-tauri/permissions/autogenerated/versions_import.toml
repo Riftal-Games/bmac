@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-versions-import"
+description = "Enables the versions_import command without any pre-configured scope."
+commands.allow = ["versions_import"]
+
+[[permission]]
+identifier = "deny-versions-import"
+description = "Denies the versions_import command without any pre-configured scope."
+commands.deny = ["versions_import"]

@@ -6,6 +6,7 @@ mod game;
 mod google;
 mod ipc;
 mod profiles;
+mod version_import;
 
 use launcher_core::compat::{self, Selection};
 use std::path::PathBuf;
@@ -68,10 +69,10 @@ async fn versions_installed_from(
     ipc::blocking(move || installed::list(&data_dir).map_err(|_| ipc::ErrorKind::Disk)).await
 }
 
-/// Deletes the installed version `name`, as `bmac versions delete` does. Fails with `busy` while the app downloads or
-/// deletes any version, and no download starts until it is done. No game starts meanwhile either: a `game_launch` waits
-/// for the delete to end, and the delete for a launch or a profile copy that is running. When another bmac keeps the
-/// versions folder in use, it gives up with `busy` after 30 seconds.
+/// Deletes the installed version `name`, as `bmac versions delete` does. Fails with `busy` while the app downloads,
+/// imports or deletes any version, and no download or import starts until it is done. No game starts meanwhile either: a
+/// `game_launch` waits for the delete to end, and the delete for a launch or a profile copy that is running. When
+/// another bmac keeps the versions folder in use, it gives up with `busy` after 30 seconds.
 ///
 /// After `disk` the version may be gone from the installed list, with some of its files left for the next delete.
 #[tauri::command]
@@ -131,6 +132,7 @@ pub fn run() {
             versions_remote,
             versions_installed,
             versions_delete,
+            version_import::versions_import,
             google::google_status,
             google::google_sign_in,
             google::google_sign_out,

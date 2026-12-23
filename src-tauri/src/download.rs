@@ -1,6 +1,6 @@
 //! Game version download commands over launcher-core's `install::make_ready`: a version, then the launch files its
-//! recipe needs. One download runs at a time, and none while the app deletes a version; its events go to the caller's
-//! channel.
+//! recipe needs. Its events go to the caller's channel. [`Downloads`] also keeps the app to one piece of version work
+//! at a time: a download, an import or a delete.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -80,35 +80,37 @@ impl DownloadEvent {
     }
 }
 
-enum Running {
+/// What the app does to the installed versions.
+enum VersionWork {
     Download {
         name: String,
         cancel: Arc<AtomicBool>,
     },
+    Import,
     Delete,
 }
 
-/// The download or the version delete that runs, if any. They share one place, so neither starts during the other.
-/// App state.
+/// The version work that runs, if any. A download, an import and a delete share the one place, so none starts during
+/// another. App state.
 #[derive(Default)]
-pub struct Downloads(Arc<Mutex<Option<Running>>>);
+pub struct Downloads(Arc<Mutex<Option<VersionWork>>>);
 
-/// Holds the one place until dropped, panics included.
-pub struct Place(Arc<Mutex<Option<Running>>>);
+/// Holds the app's one place for version work until dropped, panics included.
+pub struct VersionWorkPlace(Arc<Mutex<Option<VersionWork>>>);
 
-impl Drop for Place {
+impl Drop for VersionWorkPlace {
     fn drop(&mut self) {
         *lock(&self.0) = None;
     }
 }
 
-/// A download's [`Place`] and its cancel flag.
+/// A download's [`VersionWorkPlace`] and its cancel flag.
 struct Slot {
-    _place: Place,
+    _place: VersionWorkPlace,
     cancel: Arc<AtomicBool>,
 }
 
-fn lock(current: &Mutex<Option<Running>>) -> MutexGuard<'_, Option<Running>> {
+fn lock(current: &Mutex<Option<VersionWork>>) -> MutexGuard<'_, Option<VersionWork>> {
     // The guarded value is replaced whole, so a panic while the lock was held cannot leave it half-written.
     current
         .lock()
@@ -118,7 +120,7 @@ fn lock(current: &Mutex<Option<Running>>) -> MutexGuard<'_, Option<Running>> {
 impl Downloads {
     fn start(&self, name: &str) -> Result<Slot, ErrorKind> {
         let cancel = Arc::new(AtomicBool::new(false));
-        let place = self.take(Running::Download {
+        let place = self.take(VersionWork::Download {
             name: name.to_owned(),
             cancel: Arc::clone(&cancel),
         })?;
@@ -130,24 +132,29 @@ impl Downloads {
 
     /// The place for deleting any version. launcher-core keeps a delete and a download apart only while a version folder
     /// is moved or removed, not for the whole download.
-    pub fn start_delete(&self) -> Result<Place, ErrorKind> {
-        self.take(Running::Delete)
+    pub fn start_delete(&self) -> Result<VersionWorkPlace, ErrorKind> {
+        self.take(VersionWork::Delete)
+    }
+
+    /// The place for importing a version, held while its panel is open too.
+    pub fn start_import(&self) -> Result<VersionWorkPlace, ErrorKind> {
+        self.take(VersionWork::Import)
     }
 
     /// Refuses rather than waits, so a command never hangs on another one.
-    fn take(&self, running: Running) -> Result<Place, ErrorKind> {
+    fn take(&self, work: VersionWork) -> Result<VersionWorkPlace, ErrorKind> {
         let mut current = lock(&self.0);
         if current.is_some() {
             return Err(ErrorKind::Busy);
         }
-        *current = Some(running);
-        Ok(Place(Arc::clone(&self.0)))
+        *current = Some(work);
+        Ok(VersionWorkPlace(Arc::clone(&self.0)))
     }
 
     /// Sets launcher-core's cancel flag of the running download of `name`. Returns whether one runs.
     fn cancel(&self, name: &str) -> bool {
         match lock(&self.0).as_ref() {
-            Some(Running::Download {
+            Some(VersionWork::Download {
                 name: running,
                 cancel,
             }) if running == name => {
@@ -161,8 +168,9 @@ impl Downloads {
 
 /// Downloads `name`, named as in the version list, and the launch files its recipe needs. An installed version
 /// gets only its missing launch files; `already_installed` means nothing was missing. Fails with `busy` while
-/// another download or a version delete runs, sending no event; otherwise resolves after the last event. Never
-/// accepts Google Play's terms: while Google asks for them the download fails with `terms_not_accepted`.
+/// another download, a version import or a version delete runs, sending no event; otherwise resolves after the
+/// last event. Never accepts Google Play's terms: while Google asks for them the download fails with
+/// `terms_not_accepted`.
 #[tauri::command]
 pub async fn versions_download(
     window: WebviewWindow,

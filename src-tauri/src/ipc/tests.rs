@@ -2,7 +2,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use launcher_core::apk::extract::EntryProblem;
+use launcher_core::apk::extract::{EntryProblem, NameProblem};
+use launcher_core::apk::manifest::ManifestError;
 use launcher_core::content::archive::ArchiveError;
 use launcher_core::content::{ContentError, CopyError, ItemKind};
 use launcher_core::google::play::PlayError;
@@ -11,6 +12,7 @@ use launcher_core::installed::{DeleteError, InstalledError};
 use launcher_core::keychain::{self, Backend, Key, Secret};
 use launcher_core::launch::LaunchError;
 use launcher_core::profiles::{BadWindowSize, DeleteDataError, DuplicateError, ProfileError};
+use launcher_core::version_import::{ImportError, ItemProblem, NotAVersion};
 use launcher_core::versiondb::VersionDbError;
 use serde_json::json;
 
@@ -425,14 +427,91 @@ fn every_content_error_is_a_fixed_kind() {
     }
 }
 
+#[test]
+fn every_version_import_error_is_a_fixed_kind() {
+    let disk = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let item = |problem| ImportError::Item {
+        item: "assets/players-own.json".to_owned(),
+        problem,
+    };
+    let errors = [
+        (ImportError::Open(disk()), "disk"),
+        (
+            ImportError::Read {
+                item: "assets/players-own.json".to_owned(),
+                error: disk(),
+            },
+            "disk",
+        ),
+        (NotAVersion::NotAFolder.into(), "not_a_version"),
+        (NotAVersion::NoManifest.into(), "not_a_version"),
+        (
+            NotAVersion::NotAGame {
+                package: "com.example.players.own".to_owned(),
+            }
+            .into(),
+            "not_a_version",
+        ),
+        (
+            NotAVersion::Manifest(ManifestError::TooLarge { size: 1 }).into(),
+            "not_a_version",
+        ),
+        (NotAVersion::SplitManifest.into(), "not_a_version"),
+        (NotAVersion::NoVersionName.into(), "not_a_version"),
+        (NotAVersion::BadVersionName.into(), "not_a_version"),
+        (NotAVersion::NoAssets.into(), "not_a_version"),
+        (NotAVersion::NoGameLibrary.into(), "not_a_version"),
+        (item(ItemProblem::Symlink), "uncopyable"),
+        (item(ItemProblem::WrongType), "uncopyable"),
+        (
+            item(ItemProblem::Name(NameProblem::Backslash)),
+            "uncopyable",
+        ),
+        (item(ItemProblem::Collision), "uncopyable"),
+        (ImportError::TooManyFiles { limit: 1 }, "too_large"),
+        (ImportError::TooLarge { limit: 1 }, "too_large"),
+        (
+            ImportError::AlreadyInstalled {
+                version: "1.26.71.1".to_owned(),
+            },
+            "already_installed",
+        ),
+        (ImportError::Overlaps, "own_folder"),
+        (
+            ImportError::LinkedFolder { folder: "versions" },
+            "folder_unwritable",
+        ),
+        (ImportError::Changed, "changed"),
+        (ImportError::InUse, "busy"),
+        (ImportError::Write(disk()), "folder_unwritable"),
+        (
+            ImportError::Write(io::Error::from(io::ErrorKind::StorageFull)),
+            "no_space",
+        ),
+        (
+            ImportError::Write(io::Error::from(io::ErrorKind::QuotaExceeded)),
+            "no_space",
+        ),
+    ];
+    for (error, text) in errors {
+        let shown = error.to_string();
+        assert_eq!(
+            serde_json::to_value(ErrorKind::from(error)).unwrap(),
+            json!(text),
+            "{shown}"
+        );
+    }
+}
+
 /// The app's command sources, without their test files.
-const SOURCES: [(&str, &str); 6] = [
+const SOURCES: [(&str, &str); 7] = [
     ("lib.rs", include_str!("../lib.rs")),
     ("google.rs", include_str!("../google.rs")),
     ("download.rs", include_str!("../download.rs")),
     ("profiles.rs", include_str!("../profiles.rs")),
     ("game.rs", include_str!("../game.rs")),
     ("content.rs", include_str!("../content.rs")),
+    ("version_import.rs", include_str!("../version_import.rs")),
 ];
 
 struct Command {

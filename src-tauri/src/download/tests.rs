@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use launcher_core::apk::MANIFEST_ENTRY;
 use launcher_core::apk::extract::GAME_LIBRARY;
@@ -24,6 +24,7 @@ use launcher_core::install::Event;
 
 use super::{DownloadEvent, Downloads, Job, forward, run};
 use crate::ipc::{ErrorKind, Tokens};
+use crate::version_import::versions_import_from;
 use crate::versions_delete_from;
 
 const NAME: &str = "1.21.72.01";
@@ -605,6 +606,39 @@ fn a_download_is_busy_during_a_delete_and_a_cancel_does_not_touch_the_delete() {
     assert!(!downloads.cancel(NAME));
     assert_eq!(downloads.start(NAME).err(), Some(ErrorKind::Busy));
     drop(place);
+    assert!(downloads.start(NAME).is_ok());
+}
+
+#[test]
+fn a_download_and_an_import_are_busy_during_each_other_and_free_the_place() {
+    let downloads = Arc::new(Downloads::default());
+    let no_data = PathBuf::from("/nowhere");
+    let slot = downloads.start(NAME).unwrap();
+    let refused = versions_import_from(no_data.clone(), &downloads, || {
+        panic!("a panel opened during a download")
+    });
+    assert_eq!(
+        tauri::async_runtime::block_on(refused),
+        Err(ErrorKind::Busy)
+    );
+    drop(slot);
+
+    let (opened, is_open) = mpsc::channel();
+    let (cancel, cancelled) = mpsc::channel();
+    let shared = Arc::clone(&downloads);
+    let importing = std::thread::spawn(move || {
+        tauri::async_runtime::block_on(versions_import_from(no_data, &shared, move || {
+            opened.send(()).unwrap();
+            cancelled.recv().unwrap()
+        }))
+    });
+    // The import got the place the download freed.
+    is_open.recv().unwrap();
+    assert_eq!(downloads.start(NAME).err(), Some(ErrorKind::Busy));
+    assert!(!downloads.cancel(NAME));
+    assert_eq!(downloads.start(NAME).err(), Some(ErrorKind::Busy));
+    cancel.send(Ok(None)).unwrap();
+    assert_eq!(importing.join().unwrap(), Ok(None));
     assert!(downloads.start(NAME).is_ok());
 }
 

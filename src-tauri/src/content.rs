@@ -14,7 +14,7 @@ use crate::ipc::{self, ErrorKind};
 use self::dropped::Dropped;
 
 pub mod dropped;
-mod panel;
+pub(crate) mod panel;
 #[cfg(test)]
 mod tests;
 

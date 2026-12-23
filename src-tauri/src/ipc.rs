@@ -20,6 +20,7 @@ use launcher_core::keychain::{self, Backend, KeychainStore, MemoryStore, TokenSt
 use launcher_core::launch::LaunchError;
 use launcher_core::launch_files::FetchError;
 use launcher_core::profiles::{BadWindowSize, DeleteDataError, DuplicateError, ProfileError};
+use launcher_core::version_import::ImportError;
 use launcher_core::versiondb::VersionDbError;
 use serde::Serialize;
 
@@ -67,17 +68,23 @@ pub enum ErrorKind {
     NotContent,
     /// The pack to import is of a kind bmac does not import, such as a skin pack.
     UnsupportedContent,
-    /// The file to import unpacks to more, holds more files or folders, or has a longer list of them, than bmac
-    /// allows.
+    /// The file or folder to import holds or unpacks to more, holds more files or folders, or has a longer list of
+    /// them, than bmac allows.
     TooLarge,
+    /// The folder to import is not a game version: a part every version has is missing or cannot be used.
+    NotAVersion,
+    /// The folder to import is in the folder bmac keeps its game versions in, or holds that folder.
+    OwnFolder,
     /// The only profile cannot be deleted, so one is always selected.
     LastProfile,
-    /// The profile's worlds, packs or options changed while they were copied. Trying again can help.
+    /// The profile's worlds, packs or options, or the game version to import, changed while they were copied. Trying
+    /// again can help.
     Changed,
-    /// The profile's worlds, packs or options hold a link, or something else that is neither a file nor a folder.
+    /// The profile's worlds, packs or options, or the game version to import, hold a link, something else that is
+    /// neither a file nor a folder, or a name bmac cannot copy.
     Uncopyable,
-    /// The app downloads or deletes a version, one at a time, or another bmac kept the versions folder in use for too
-    /// long.
+    /// The app downloads, imports or deletes a version, one at a time, or another bmac kept the versions folder in use
+    /// for too long.
     Busy,
     NoSpace,
     /// A downloaded file is not the one Google Play or the launch files' source described.
@@ -286,6 +293,25 @@ impl From<DeleteError> for ErrorKind {
             DeleteError::InUse => Self::Busy,
             DeleteError::LinkedFolder { .. } | DeleteError::Write(_) => Self::FolderUnwritable,
             DeleteError::List(_) | DeleteError::Leftover { .. } => Self::Disk,
+        }
+    }
+}
+
+impl From<ImportError> for ErrorKind {
+    /// `disk` is about the picked folder, which bmac could not read; `folder_unwritable` and `no_space` are about bmac's
+    /// own versions folder. After any kind nothing of the import is installed.
+    fn from(error: ImportError) -> Self {
+        match error {
+            ImportError::NotAVersion(_) => Self::NotAVersion,
+            ImportError::Open(_) | ImportError::Read { .. } => Self::Disk,
+            ImportError::Changed => Self::Changed,
+            ImportError::Item { .. } => Self::Uncopyable,
+            ImportError::TooManyFiles { .. } | ImportError::TooLarge { .. } => Self::TooLarge,
+            ImportError::AlreadyInstalled { .. } => Self::AlreadyInstalled,
+            ImportError::Overlaps => Self::OwnFolder,
+            ImportError::InUse => Self::Busy,
+            ImportError::LinkedFolder { .. } => Self::FolderUnwritable,
+            ImportError::Write(error) => write_failure(error.kind()),
         }
     }
 }
