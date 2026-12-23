@@ -3,7 +3,7 @@ id: T-129
 title: Take upstream's launcher library commits that prepare for Minecraft 1.27
 milestone: M1
 area: core
-status: in_progress
+status: done
 depends_on: [S-17]
 e2e: false
 paths:
@@ -46,3 +46,5 @@ bmac's engine carries the mcpelauncher-core and mcpelauncher-linker commits ADR-
 - T-128 pinned bmac-core 8e235c1; start from that pin.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS. Three upstream core commits taken, engine 04160fe. On macOS arm64 the only change is that the start-up repair now runs for SIGSEGV alone; object files compared before and after. Smoke launch, world load and crash check on 1.26.71.1.

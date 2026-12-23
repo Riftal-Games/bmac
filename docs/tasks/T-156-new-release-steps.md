@@ -3,7 +3,7 @@ id: T-156
 title: Write down the steps for adding a new Minecraft release
 milestone: M1
 area: docs
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
@@ -32,5 +32,8 @@ docs/upstream/new-release.md lists, in order, what it takes to make bmac play a 
 - The compatibility mod's upstream has a tag `v27.0.22` at `72ea6fd` (compat-mod.md). bmac's own mod stops at
   1.26.71.1 by Nasir's decision, so its bound moves only once a release is checked.
 - The page holds symbol and method names only, nothing copied out of a game file (hard rule 1).
+- The page also lists two checks from later findings: ADR-019's proofs A and B (which log lines name damaged game
+  files), and that the start-up fault still arrives as SIGSEGV, since the engine's repair runs for that signal only
+  (ADR-017).
 
 ## Log
