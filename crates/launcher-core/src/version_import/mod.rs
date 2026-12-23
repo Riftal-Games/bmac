@@ -1,4 +1,5 @@
-//! Imports a game version the player already has into `<data dir>/versions/<versionName>/` (ADR-002, option A).
+//! Imports a game version the player already has into `<data dir>/versions/<versionName>/`: from an extracted folder
+//! (ADR-002, option A), or from its APK files, only behind a Google Play licence check (option B, [`import_apks`]).
 //!
 //! [`import_folder`] takes an extracted version, the layout of docs/upstream/client-cli.md, "The game folder". The
 //! folder can hold anything, so the work is in two passes, as in [`extract`](crate::apk::extract). [`source`] reads the
@@ -14,6 +15,7 @@
 //!
 //! The source is only ever opened for reading. macOS itself may note a read in a file's or folder's access time.
 
+mod apks;
 mod copy;
 mod source;
 #[cfg(test)]
@@ -38,6 +40,8 @@ use copy::FILE_MODE;
 use copy::TempDir;
 use source::Source;
 
+pub use apks::{ApkImportError, import_apks};
+
 /// How long an import waits for a delete or a download to let go of the versions folder, seconds of work each.
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 
@@ -52,6 +56,8 @@ enum Step {
     AllCopied,
     /// The copy is known to be whole, and is not yet in place.
     Checked,
+    /// Nothing has the version's name, and the copy is about to take it.
+    Placing,
 }
 
 /// Copies the extracted game version in `folder` into bmac's versions and returns its name, which comes from the
@@ -90,24 +96,44 @@ fn import_with(
     fs::create_dir_all(&versions).map_err(ImportError::Write)?;
     VersionsLock::remove_leftovers_if_free(&versions);
     let temp = TempDir::create(&versions, &name).map_err(ImportError::Write)?;
-    refuse_without_space(&source, temp.path())?;
+    let volume = fs::metadata(temp.path()).map_err(ImportError::Write)?.dev();
+    let free = install::free_space(temp.path()).map_err(ImportError::Write)?;
+    refuse_without_space(&source, volume, free)?;
     copy::copy(&source, temp.path(), reached)?;
     reached(Step::AllCopied);
     source.check_unchanged()?;
     reached(Step::Checked);
 
+    put_in_place(&versions, &name, lock_wait, reached, |target| {
+        temp.place(target)
+    })?;
+    Ok(name)
+}
+
+/// Frees the name `name` in `versions` and has `rename` give it to the whole version it has ready. Of two that do this
+/// at the same time the first wins.
+fn put_in_place(
+    versions: &Path,
+    name: &str,
+    lock_wait: Duration,
+    reached: &mut dyn FnMut(Step),
+    rename: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<(), ImportError> {
     let start = Instant::now();
     let mut waited_long = || start.elapsed() >= lock_wait;
-    install::make_room_with(&versions, &name, &mut waited_long, &|_| {})?;
-    if let Err(error) = temp.place(&target) {
+    install::make_room_with(versions, name, &mut waited_long, &|_| {})?;
+    reached(Step::Placing);
+    let target = versions.join(name);
+    rename(&target).map_err(|error| {
         // Another import or a download may have finished the version since.
-        return Err(if installed::is_complete(&target) {
-            ImportError::AlreadyInstalled { version: name }
+        if installed::is_complete(&target) {
+            ImportError::AlreadyInstalled {
+                version: name.to_owned(),
+            }
         } else {
             ImportError::Write(error)
-        });
-    }
-    Ok(name)
+        }
+    })
 }
 
 /// Refuses a folder that is a symbolic link, which every write below it would follow.
@@ -142,12 +168,10 @@ fn is_in(path: &Path, folder: &Path) -> io::Result<bool> {
         .any(|above| id(above).is_ok_and(|above| above == folder)))
 }
 
-/// Refuses a copy that the volume of `temp` has no room for. Files on that volume are cloned, which takes next to
-/// none; where the volume cannot clone, a full disk shows while the files are written.
-fn refuse_without_space(source: &Source, temp: &Path) -> Result<(), ImportError> {
-    let volume = fs::metadata(temp).map_err(ImportError::Write)?.dev();
-    let needed = source.bytes_off(volume);
-    if needed > install::free_space(temp).map_err(ImportError::Write)? {
+/// Refuses a copy that the volume `volume`, with `free` bytes left, has no room for. Files on that volume are cloned,
+/// which takes next to none; where the volume cannot clone, a full disk shows while the files are written.
+fn refuse_without_space(source: &Source, volume: u64, free: u64) -> Result<(), ImportError> {
+    if source.bytes_off(volume) > free {
         return Err(ImportError::Write(io::ErrorKind::StorageFull.into()));
     }
     Ok(())

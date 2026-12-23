@@ -1,6 +1,8 @@
-//! Runs `bmac versions import` with `BMAC_DATA_DIR` pointing at a temp folder and made-up version folders.
+//! Runs `bmac versions import` with `BMAC_DATA_DIR` pointing at a temp folder and made-up version folders and APKs. For
+//! APKs, a mock server is Google and the in-memory token store is seeded with fake values.
 //!
-//! Debug builds only: a release binary ignores the data folder override and would import into the real folder.
+//! Debug builds only: a release binary ignores the overrides and would import into the real folder, with the real
+//! account.
 #![cfg(debug_assertions)]
 
 use std::fs;
@@ -9,8 +11,9 @@ use std::process::{Command, Output};
 
 use launcher_core::apk::MANIFEST_ENTRY;
 use launcher_core::apk::extract::{GAME_LIBRARY, GAME_PACKAGES};
-use launcher_core::apk::fixture::{Encoding, Manifest, PACKAGE, Value};
+use launcher_core::apk::fixture::{Encoding, Entry, Manifest, PACKAGE, SPLIT, Value, zip_entries};
 use launcher_core::paths;
+use mockito::{Matcher, Mock, ServerGuard};
 
 /// A test's folder, removed when the test ends, passed or failed.
 struct Scratch(PathBuf);
@@ -42,12 +45,55 @@ impl Scratch {
     }
 
     fn bmac(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_bmac"))
+        self.command(args).output().expect("run bmac")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bmac"));
+        command
             .args(args)
             .current_dir(&self.0)
-            .env(paths::DATA_DIR_ENV, self.0.join("data"))
+            .env(paths::DATA_DIR_ENV, self.0.join("data"));
+        command
+    }
+
+    /// A made-up base APK and its arm64 split, `base.apk` and `split.apk`.
+    fn apks(&self) {
+        let of_game = |manifest: Manifest| {
+            manifest
+                .with("package", false, Value::Str(GAME_PACKAGES[0].to_owned()))
+                .with("versionCode", true, Value::Int(972607101))
+        };
+        let version = Value::Str("1.26.71.1".to_owned());
+        let base = Manifest::base(Encoding::Utf8).with("versionName", true, version);
+        let split = Manifest::split(Encoding::Utf8, SPLIT);
+        for (name, manifest, entry) in [
+            ("base.apk", base, Entry::File("assets/a.json", b"{}")),
+            ("split.apk", split, Entry::File(GAME_LIBRARY, b"game")),
+        ] {
+            let manifest = of_game(manifest).to_axml();
+            let apk = zip_entries(&[Entry::File(MANIFEST_ENTRY, &manifest), entry]);
+            write(&self.0.join(name), &apk);
+        }
+    }
+
+    /// Runs `bmac versions import` for `paths` against `google`, with `seed` as the account's stored values.
+    fn import(&self, google: &str, seed: &str, paths: &[&str]) -> (Option<i32>, String, String) {
+        write(&self.0.join("seed"), seed.as_bytes());
+        let output = self
+            .command(&[&["versions", "import"], paths].concat())
+            .env("BMAC_TOKEN_STORE", "memory")
+            .env("BMAC_TOKEN_STORE_SEED", self.0.join("seed"))
+            .env("BMAC_GOOGLE_BASE_URL", google)
             .output()
-            .expect("run bmac")
+            .expect("run bmac");
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        let (stdout, stderr) = (text(output.stdout), text(output.stderr));
+        for secret in ["fake-", "http", "127.0.0.1", "feedface", "example.test"] {
+            assert!(!stdout.contains(secret), "{secret:?} leaked: {stdout}");
+            assert!(!stderr.contains(secret), "{secret:?} leaked: {stderr}");
+        }
+        (output.status.code(), stdout, stderr)
     }
 
     fn installed(&self) -> String {
@@ -115,5 +161,150 @@ fn versions_import_refuses_what_is_no_game_version_and_installs_nothing() {
         "\"assets/hosts\" is a symbolic link; bmac imports only real files and folders",
     );
     assert_eq!(s.installed(), "");
+    assert!(!s.0.join("data").exists());
+}
+
+const SEED: &str = "account_token=fake-account-token-for-tests\nemail=player@example.test\n\
+                    android_id=feedfacecafebeef\ncheckin_consistency_token=fake-consistency-for-tests\n";
+const DELIVERY: &str = "/fdfe/delivery?doc=com.mojang.minecraftpe&ot=1&vc=972607101&fdcf=1&fdcf=2";
+
+/// A protobuf field `tag` that holds `value`, which is shorter than 128 bytes.
+fn field(tag: usize, value: &[u8]) -> Vec<u8> {
+    let mut out = vec![(tag << 3 | 2) as u8];
+    if tag > 15 {
+        out = vec![(tag << 3 | 2) as u8 & 0x7f | 0x80, (tag >> 4) as u8];
+    }
+    out.push(u8::try_from(value.len()).unwrap());
+    out.extend_from_slice(value);
+    out
+}
+
+/// Google with an account that has nothing left to do, and `delivery` as the answer about 1.26.71.1.
+fn google(delivery: &[u8]) -> (ServerGuard, Mock) {
+    let mut server = mockito::Server::new();
+    server
+        .mock("POST", "/auth")
+        .with_body("Auth=fake-auth-for-tests\n")
+        .create();
+    server.mock("GET", "/fdfe/userSettings").create();
+    server
+        .mock("GET", "/fdfe/toc")
+        .with_body(field(1, &field(6, &[])))
+        .create();
+    let asked = server
+        .mock("GET", DELIVERY)
+        .with_body(field(1, &field(21, delivery)))
+        .expect(1)
+        .create();
+    (server, asked)
+}
+
+/// `deliveryResponse` with a base APK of one byte.
+fn offered() -> Vec<u8> {
+    let size = [1 << 3, 1];
+    let url = field(3, b"https://play.example.test/fake-url");
+    field(2, &[size.as_slice(), &url].concat())
+}
+
+#[test]
+fn versions_import_installs_apks_once_google_play_offers_their_version() {
+    let s = Scratch::new("apks");
+    s.apks();
+    let (server, asked) = google(&offered());
+    let before = ["base.apk", "split.apk"].map(|name| fs::read(s.0.join(name)).unwrap());
+
+    let (code, stdout, stderr) = s.import(&server.url(), SEED, &["split.apk", "base.apk"]);
+
+    assert_eq!((code, &*stdout, &*stderr), (Some(0), "1.26.71.1\n", ""));
+    asked.assert();
+    assert_eq!(s.installed(), "1.26.71.1\n");
+    let version = s.0.join("data/versions/1.26.71.1");
+    assert_eq!(fs::read(version.join(GAME_LIBRARY)).unwrap(), b"game");
+    assert_eq!(fs::read(version.join("assets/a.json")).unwrap(), b"{}");
+    let after = ["base.apk", "split.apk"].map(|name| fs::read(s.0.join(name)).unwrap());
+    assert_eq!(after, before);
+}
+
+#[test]
+fn versions_import_of_apks_tells_no_sign_in_a_refusal_and_no_connection_apart_and_writes_nothing() {
+    let s = Scratch::new("apks-refused");
+    s.apks();
+    let (not_purchased, _) = google(&[1 << 3, 3]);
+    let (offering, _) = google(&offered());
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    for (google, seed, reason) in [
+        (
+            offering.url(),
+            "",
+            "sign in to Google first: bmac imports APKs only once Google Play confirms that the signed-in account may \
+             download their version (Google Play setup failed: not signed in)",
+        ),
+        (
+            not_purchased.url(),
+            SEED,
+            "Google Play offers no download of this version to this account: the account does not own the game, or \
+             this version is not offered to it (status 3)",
+        ),
+        (
+            format!("http://{closed}"),
+            SEED,
+            "no connection to Google Play, which has to confirm that the signed-in account may download this version \
+             (Google Play setup failed: could not reach Google: could not connect to the server)",
+        ),
+    ] {
+        assert_eq!(
+            s.import(&google, seed, &["base.apk", "split.apk"]),
+            (Some(1), String::new(), format!("bmac: {reason}\n"))
+        );
+        assert!(!s.0.join("data").exists());
+    }
+}
+
+#[test]
+fn versions_import_of_apks_without_the_arm64_split_names_it_and_leaves_nothing() {
+    let s = Scratch::new("apks-no-split");
+    s.apks();
+    let (server, _) = google(&offered());
+    let refused = |reason: &str| (Some(1), String::new(), format!("bmac: {reason}\n"));
+    assert_eq!(
+        s.import(&server.url(), SEED, &["base.apk"]),
+        refused(
+            "the APKs have no lib/arm64-v8a/libminecraftpe.so; add the arm64-v8a split APK of the same version"
+        )
+    );
+    assert_eq!(fs::read_dir(s.0.join("data/versions")).unwrap().count(), 0);
+    s.game("a folder", GAME_PACKAGES[0], "1.0");
+    assert_eq!(
+        s.import(&server.url(), SEED, &["base.apk", "a folder"]),
+        refused("could not open APK 2: it is not a file")
+    );
+    assert_eq!(s.import(&server.url(), SEED, &[]).0, Some(2));
+}
+
+#[test]
+fn versions_import_of_a_folder_asks_google_nothing() {
+    let s = Scratch::new("folder-offline");
+    s.game("a folder", GAME_PACKAGES[0], "1.26.71.1");
+    let mut server = mockito::Server::new();
+    let silent = ["GET", "POST"].map(|method| server.mock(method, Matcher::Any).expect(0).create());
+    assert_eq!(
+        s.import(&server.url(), "", &["a folder"]),
+        (Some(0), "1.26.71.1\n".to_owned(), String::new())
+    );
+    silent.iter().for_each(Mock::assert);
+}
+
+#[test]
+fn versions_import_of_one_path_that_is_not_there_takes_it_for_neither_a_folder_nor_an_apk() {
+    let s = Scratch::new("missing");
+    for path in ["missing.apk", "missing folder"] {
+        s.assert_refused(
+            path,
+            "could not open the folder or APK: No such file or directory (os error 2)",
+        );
+    }
     assert!(!s.0.join("data").exists());
 }

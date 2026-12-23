@@ -405,7 +405,7 @@ pub(crate) fn free_space(dir: &Path) -> io::Result<u64> {
 }
 
 /// The default limits, with the total capped at the free disk space.
-fn limits_for(free: u64) -> Limits {
+pub(crate) fn limits_for(free: u64) -> Limits {
     let default = Limits::default();
     Limits {
         max_total_bytes: default.max_total_bytes.min(free),

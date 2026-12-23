@@ -35,7 +35,7 @@ impl Item {
 /// What tells a file or folder from another one at its path, and from itself once written to. The kernel sets the
 /// change time, so it moves even when a writer puts the modification time back.
 #[derive(PartialEq, Eq)]
-struct Stamp {
+pub(super) struct Stamp {
     id: (u64, u64),
     len: u64,
     modified: (i64, i64),

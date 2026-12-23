@@ -68,7 +68,7 @@ fn copy_file(
 }
 
 /// Writes all of `from`, which must have the length `item` had, to `to`.
-fn write_copy(
+pub(super) fn write_copy(
     item: &Item,
     mut from: impl Read,
     to: &mut impl Write,

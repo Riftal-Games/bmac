@@ -1,3 +1,7 @@
+// Plain http to a mock server is allowed in debug builds only.
+#[cfg(debug_assertions)]
+mod apks;
+
 use std::collections::BTreeMap;
 use std::fs::{File, Permissions};
 use std::os::macos::fs::MetadataExt as _;
@@ -702,7 +706,10 @@ fn a_copy_lists_as_installed_only_once_it_is_whole() {
     .unwrap();
     assert_eq!(steps.first(), Some(&Step::Planned));
     assert_eq!(steps.iter().filter(|s| **s == Step::FileCopied).count(), 5);
-    assert_eq!(steps[steps.len() - 2..], [Step::AllCopied, Step::Checked]);
+    assert_eq!(
+        steps[steps.len() - 3..],
+        [Step::AllCopied, Step::Checked, Step::Placing]
+    );
     assert_eq!(s.installed(), [VERSION]);
 }
 
@@ -784,6 +791,27 @@ fn of_two_imports_and_a_download_of_one_version_the_first_to_finish_is_kept() {
     assert_eq!(fs::read(library).unwrap(), b"downloaded");
 }
 
+/// The other one finishes after this one has found the version's name free.
+#[test]
+fn an_import_that_loses_the_name_at_the_last_moment_is_refused_as_already_installed() {
+    let s = Scratch::new("lost-rename");
+    let mut inner = None;
+    let outer = s.import_at(Step::Placing, || inner = Some(s.import()));
+    assert_eq!(inner.unwrap().unwrap(), VERSION);
+    assert!(
+        matches!(&outer, Err(ImportError::AlreadyInstalled { version }) if version == VERSION),
+        "{outer:?}"
+    );
+    assert_eq!(s.in_versions(), [VERSION]);
+
+    installed::delete(&s.data(), VERSION).unwrap();
+    let half = s.versions().join(VERSION).join("assets/half");
+    let outer = s.import_at(Step::Placing, || write(&half, b"half"));
+    assert!(matches!(outer, Err(ImportError::Write(_))), "{outer:?}");
+    assert_eq!(s.in_versions(), [VERSION]);
+    assert!(half.exists());
+}
+
 #[test]
 fn a_delete_during_an_import_leaves_its_temp_folder_alone() {
     let s = Scratch::new("beside-delete");
@@ -852,6 +880,37 @@ fn only_files_on_another_volume_count_as_space_needed() {
     source.plan(&Limits::default()).unwrap();
     let volume = fs::metadata(&s.0).unwrap().dev();
     let bytes: usize = tree(&s.folder()).values().flatten().map(Vec::len).sum();
+    let bytes = bytes as u64;
     assert_eq!(source.bytes_off(volume), 0);
-    assert_eq!(source.bytes_off(volume + 1), bytes as u64);
+    assert_eq!(source.bytes_off(volume + 1), bytes);
+
+    refuse_without_space(&source, volume, 0).unwrap();
+    refuse_without_space(&source, volume + 1, bytes).unwrap();
+    let full = refuse_without_space(&source, volume + 1, bytes - 1).unwrap_err();
+    assert!(
+        matches!(&full, ImportError::Write(error) if error.kind() == io::ErrorKind::StorageFull),
+        "{full:?}"
+    );
+}
+
+#[test]
+fn a_byte_copy_takes_exactly_the_length_that_was_looked_at() {
+    let s = Scratch::new("byte-copy");
+    let (mut source, _) = Source::open(s.folder()).unwrap();
+    source.plan(&Limits::default()).unwrap();
+    let library = source.files().iter().find(|file| file.path == GAME_LIBRARY);
+    let copy = |from: &mut dyn io::Read| {
+        let mut to = Vec::new();
+        copy::write_copy(library.unwrap(), from, &mut to, &mut Vec::new()).map(|()| to)
+    };
+    assert_eq!(copy(&mut b"the game".as_slice()).unwrap(), b"the game");
+    let short = copy(&mut b"the gam".as_slice());
+    assert!(matches!(short, Err(ImportError::Changed)), "{short:?}");
+    let long = copy(&mut b"the game!".as_slice());
+    assert!(matches!(long, Err(ImportError::Changed)), "{long:?}");
+    // One that grows as fast as it is read is not read to its end.
+    let mut growing = io::Read::take(io::repeat(0), 64 << 20);
+    let grown = copy(&mut growing);
+    assert!(matches!(grown, Err(ImportError::Changed)), "{grown:?}");
+    assert!(growing.limit() > 0);
 }

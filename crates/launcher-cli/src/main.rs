@@ -314,12 +314,17 @@ enum VersionsCommand {
         /// The version name, for example 1.21.72.01.
         name: String,
     },
-    /// Copy an extracted game version into bmac's versions folder and print its name, which comes from the folder's
-    /// AndroidManifest.xml. Takes AndroidManifest.xml, assets/ and lib/arm64-v8a/ and leaves the folder as it is.
-    /// Refuses a version that is installed, and a symbolic link among the files it takes.
+    /// Import a game version into bmac's versions folder and print its name, which comes from its AndroidManifest.xml.
+    /// Leaves the folder or files it imports as they are, and refuses a version that is installed.
+    ///
+    /// From an extracted version's folder, copies AndroidManifest.xml, assets/ and lib/arm64-v8a/, and refuses a
+    /// symbolic link among the files it takes. From APK files, installs what they hold, once Google Play confirms that
+    /// the signed-in account may download that version; without that, nothing is written. Never accepts Google Play's
+    /// terms, and never prints a download URL, cookie or token.
     Import {
-        /// The folder that holds AndroidManifest.xml.
-        folder: PathBuf,
+        /// The folder that holds AndroidManifest.xml, or the version's base APK and all its split APKs, in any order.
+        #[arg(required = true, value_name = "FOLDER|APK")]
+        paths: Vec<PathBuf>,
     },
     /// Delete an installed game version from the disk and print "deleted". There is no undo, and bmac does not ask
     /// first. Profiles that use the version keep it, and their worlds stay. A name that is not one "bmac versions
@@ -351,7 +356,7 @@ fn main() -> ExitCode {
         Command::Versions(VersionsCommand::Installed { json }) => versions_installed(json),
         Command::Versions(VersionsCommand::Check { name }) => versions_check(&name),
         Command::Versions(VersionsCommand::Download { name }) => versions_download(&name),
-        Command::Versions(VersionsCommand::Import { folder }) => versions_import(&folder),
+        Command::Versions(VersionsCommand::Import { paths }) => versions_import(&paths),
         Command::Versions(VersionsCommand::Delete { name }) => versions_delete(&name),
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
         Command::Google(command) => google(command),
@@ -819,9 +824,24 @@ fn versions_installed(json: bool) -> ExitCode {
     write_stdout(&text)
 }
 
-fn versions_import(folder: &Path) -> ExitCode {
-    let imported =
-        || -> CliResult<String> { Ok(version_import::import_folder(&paths::data_dir()?, folder)?) };
+fn versions_import(picked: &[PathBuf]) -> ExitCode {
+    let imported = || -> CliResult<String> {
+        let data_dir = paths::data_dir()?;
+        if let [path] = picked {
+            let meta = std::fs::metadata(path)
+                .map_err(|error| format!("could not open the folder or APK: {error}"))?;
+            if !meta.is_file() {
+                return Ok(version_import::import_folder(&data_dir, path)?);
+            }
+        }
+        Ok(version_import::import_apks(
+            &Http::new(),
+            &Google::from_env(),
+            &*open_store()?,
+            &data_dir,
+            picked,
+        )?)
+    };
     match imported() {
         Ok(name) => write_stdout(&format!("{name}\n")),
         Err(error) => {
