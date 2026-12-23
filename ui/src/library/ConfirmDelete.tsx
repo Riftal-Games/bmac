@@ -6,12 +6,14 @@ import { DELETE } from "./profileText";
 import { danger, quiet } from "./Sheet";
 
 /**
- * A delete confirmation: the question, Cancel and Delete, nothing else. Open while `question` is a string. While
+ * A delete confirmation: the question, Cancel and Delete, and `warning` under the question when given, which is
+ * also read out with it. Open while `question` is a string. While
  * `deleting` it stays open whatever is pressed. `off` marks Delete unavailable; the owner then ignores `onConfirm`.
  * `onClosed` runs as it closes, to put focus where it belongs.
  */
 export function ConfirmDelete({
   question,
+  warning,
   deleting,
   off = false,
   onConfirm,
@@ -19,6 +21,7 @@ export function ConfirmDelete({
   onClosed,
 }: {
   question: string | null;
+  warning?: string;
   deleting: boolean;
   off?: boolean;
   onConfirm: () => void;
@@ -43,7 +46,6 @@ export function ConfirmDelete({
         </AlertDialog.Overlay>
         <AlertDialog.Content
           asChild
-          aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
             if (deleting) event.preventDefault();
           }}
@@ -53,12 +55,27 @@ export function ConfirmDelete({
           }}
         >
           <motion.div
+            // A click counted past the first that lands here began as a double click elsewhere, or repeats one
+            // already taken. A key's click counts none.
+            onClickCapture={(event) => {
+              if (event.detail <= 1) return;
+              event.preventDefault();
+              event.stopPropagation();
+            }}
             initial={{ opacity: 0, y: 8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.24, ease }}
             className="fixed top-1/2 left-1/2 z-50 flex w-96 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-6 rounded-lg border border-border bg-bg-raised p-6 shadow-[var(--shadow-popover)]"
           >
-            <AlertDialog.Title className="text-xl font-semibold tracking-tight break-words">{question}</AlertDialog.Title>
+            <div className="flex flex-col gap-3">
+              <AlertDialog.Title className="text-xl font-semibold tracking-tight break-words">{question}</AlertDialog.Title>
+              {warning !== undefined && (
+                <AlertDialog.Description className="flex items-baseline gap-2 text-[15px] leading-snug text-warning">
+                  <span aria-hidden className="size-1.5 shrink-0 -translate-y-0.5 rounded-full bg-warning" />
+                  {warning}
+                </AlertDialog.Description>
+              )}
+            </div>
             <div className="flex justify-end gap-2">
               <AlertDialog.Cancel className={quiet} disabled={deleting}>
                 Cancel

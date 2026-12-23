@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   profilesCreate,
-  profilesDelete,
+  profilesDeleteWithData,
   profilesDuplicate,
   profilesList,
   profilesRename,
@@ -45,7 +45,7 @@ describe("profile IPC wrappers", () => {
     expect(invoke).toHaveBeenCalledWith("profiles_create", { name: "Survival", version: null });
   });
 
-  it("renames, sets the version of and deletes a profile by id", async () => {
+  it("renames, sets the version of and deletes a profile by id, asking for its data to go too", async () => {
     invoke.mockResolvedValueOnce({ ...main, name: "Renamed" });
     await expect(profilesRename("p-1", "Renamed")).resolves.toEqual({ ...main, name: "Renamed" });
     expect(invoke).toHaveBeenLastCalledWith("profiles_rename", { id: "p-1", name: "Renamed" });
@@ -55,8 +55,8 @@ describe("profile IPC wrappers", () => {
     expect(invoke).toHaveBeenLastCalledWith("profiles_set_version", { id: "p-1", version: "1.21.80.03" });
 
     invoke.mockResolvedValueOnce(null);
-    await expect(profilesDelete("p-1")).resolves.toBeUndefined();
-    expect(invoke).toHaveBeenLastCalledWith("profiles_delete", { id: "p-1" });
+    await expect(profilesDeleteWithData("p-1")).resolves.toBeUndefined();
+    expect(invoke.mock.lastCall).toStrictEqual(["profiles_delete", { id: "p-1", withData: true }]);
   });
 
   it("duplicates a profile by id, returning only the contract's fields", async () => {
@@ -106,7 +106,7 @@ describe("profile IPC wrappers", () => {
     "rejects with the backend's %s kind",
     async (kind) => {
       invoke.mockRejectedValue(kind);
-      await expect(profilesDelete("p-1")).rejects.toBe(kind);
+      await expect(profilesDeleteWithData("p-1")).rejects.toBe(kind);
     },
   );
 

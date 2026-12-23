@@ -99,6 +99,8 @@ export function useDeleteContent(profileId: string | null, gameId: string | null
     deleting: pending !== null && sent === pending,
     /** Whether a call for the shown profile is still unanswered. */
     running: unanswered.some((target) => target.profileId === profileId),
+    /** As `running`, for any profile. */
+    runningFor: (id: string) => unanswered.some((target) => target.profileId === id),
     failure,
     revision,
     /** Why Delete is off in the shown profile's menus, or null when it is on. */

@@ -21,6 +21,7 @@ import { DeleteProfileDialog, RenameProfileDialog } from "./ProfileOptions";
 import { ProfilePane, type ActionControl, type OptionsControl, type VersionControl } from "./ProfilePane";
 import {
   deleteFailure,
+  deleteLeftover,
   duplicateFailure,
   KEEP_ONE_PROFILE,
   STOP_GAME_FIRST,
@@ -30,6 +31,7 @@ import {
 import { SettingsPane } from "./SettingsPane";
 import { useChooseVersion } from "./useChooseVersion";
 import { useDeleteContent } from "./useDeleteContent";
+import { useDeleteProfile } from "./useDeleteProfile";
 import { useDeleteVersion } from "./useDeleteVersion";
 import { useFileDrop } from "./useFileDrop";
 import { useImport } from "./useImport";
@@ -183,13 +185,12 @@ export function Library() {
     profiles.refetch();
   };
   const [renaming, setRenaming] = useState<Profile | null>(null);
-  const [deleting, setDeleting] = useState<Profile | null>(null);
   const [resizing, setResizing] = useState<Profile | null>(null);
   // The one line under a profile's header for a duplicate or delete of it that failed.
   // `refusedOn` marks a refusal for a running game: it is the game check from before, which the line outlasts.
   const [optionFailure, setOptionFailure] = useState<{ id: string; line: string; refusedOn?: GameCheck } | null>(null);
-  // Counts the duplicates refused for a running game, each of which checks the game again.
-  const [refusedCopies, setRefusedCopies] = useState(0);
+  // Counts the duplicates and profile deletes refused for a running game, each of which checks the game again.
+  const [refusedOptions, setRefusedOptions] = useState(0);
   // The profile a running duplicate copies.
   const [copyingId, setCopyingId] = useState<string | null>(null);
   // A ref as well: two presses can land before the next render.
@@ -243,7 +244,7 @@ export function Library() {
     installedNames?.join(",") ?? "",
     savingVersion ? "saving" : "",
     download.finishes,
-    refusedCopies,
+    refusedOptions,
     versionDeletion.refusals,
   ].join("|");
   const game = useGameSession(profile?.id ?? null, checkKey);
@@ -380,7 +381,7 @@ export function Library() {
         done();
         if (kind === "playing") {
           setOptionFailure({ id, line: duplicateFailure(kind), refusedOn: latestCheck.current });
-          setRefusedCopies((count) => count + 1);
+          setRefusedOptions((count) => count + 1);
           return;
         }
         if (kind !== "unknown_profile") {
@@ -395,6 +396,47 @@ export function Library() {
     );
   };
 
+  // A deleted profile, or one found gone, leaves the list; null selects the first profile left.
+  const removed = (id: string) => {
+    edit({ kind: "deleted", id });
+    setProfileId(null);
+    setPlace("profile");
+    justRemoved.current = true;
+    setRenaming(null);
+    setResizing(null);
+  };
+
+  // `left` is the list read after the failure, or null when it couldn't be read.
+  const deleteFailed = ({ id, name }: Profile, kind: ProfileErrorKind, left: Profile[] | null) => {
+    const first = left?.[0];
+    if (first !== undefined && !left?.some((each) => each.id === id)) {
+      removed(id);
+      setOptionFailure({ id: first.id, line: deleteLeftover(name) });
+    } else if (kind === "playing") {
+      setOptionFailure({ id, line: deleteFailure(kind), refusedOn: latestCheck.current });
+      setRefusedOptions((count) => count + 1);
+    } else {
+      setOptionFailure({ id, line: deleteFailure(kind) });
+    }
+  };
+  // Held by the frame with the other work that can be running.
+  const profileDeletion = useDeleteProfile(
+    view.status === "ready" ? view.profiles : null,
+    profiles.refetch,
+    removed,
+    deleteFailed,
+  );
+  // The profile the last delete confirmation was for.
+  const askedToDelete = useRef<string | null>(null);
+  // Whether that delete was sent, so the list read after it can still fail.
+  const deleteSent = useRef(false);
+  const profilesRetry = () => nav.current?.querySelector<HTMLElement>('[role="group"] [role="alert"] button');
+  // A failed read takes the focused button away with the list.
+  useEffect(() => {
+    if (view.status !== "error" || !deleteSent.current) return;
+    if (document.activeElement === null || document.activeElement === document.body) profilesRetry()?.focus();
+  }, [view.status]);
+
   const options: OptionsControl = {
     // The backend refuses a duplicate while any profile's game runs.
     duplicateOff: game.session.status === "idle" ? null : STOP_GAME_FIRST,
@@ -403,7 +445,8 @@ export function Library() {
     deleteOff:
       view.status !== "ready" || view.profiles.length <= 1
         ? KEEP_ONE_PROFILE
-        : profile !== null && game.session.status !== "idle" && game.session.profileId === profile.id
+        : // The backend removes no profile's data while any game runs.
+          game.session.status !== "idle"
           ? STOP_GAME_FIRST
           : profile !== null && copyingId === profile.id
             ? WAIT_FOR_DUPLICATE
@@ -418,7 +461,10 @@ export function Library() {
     },
     onDelete: () => {
       setOptionFailure(null);
-      setDeleting(profile);
+      if (profile === null) return;
+      askedToDelete.current = profile.id;
+      deleteSent.current = false;
+      profileDeletion.ask(profile);
     },
     failure: profile !== null && optionFailure?.id === profile.id ? optionFailure.line : null,
     triggerRef: optionsButton,
@@ -434,21 +480,22 @@ export function Library() {
     setResizing(null);
   };
 
-  // A deleted profile, or one found gone, leaves the list; null selects the first profile left.
-  const removed = (id: string) => {
-    edit({ kind: "deleted", id });
-    setProfileId(null);
-    setPlace("profile");
-    justRemoved.current = true;
-    setRenaming(null);
-    setDeleting(null);
-    setResizing(null);
-  };
-
   const afterOptions = () => {
     if (justRemoved.current) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
     else optionsButton.current?.focus();
     justRemoved.current = false;
+  };
+
+  const afterDelete = () => {
+    const retry = profilesRetry();
+    if (retry) {
+      justRemoved.current = false;
+      retry.focus();
+      return;
+    }
+    // The confirmation also closes by itself when its profile goes.
+    if (!latestListed.current?.some(({ id }) => id === askedToDelete.current)) justRemoved.current = true;
+    afterOptions();
   };
 
   // The dialog opens by itself, so it may close over another place. Focus then stays on what is showing.
@@ -577,14 +624,18 @@ export function Library() {
         onClosed={afterOptions}
       />
       <DeleteProfileDialog
-        profile={deleting}
-        onCancel={() => setDeleting(null)}
-        onDeleted={removed}
-        onFailed={(id, kind) => {
-          setOptionFailure({ id, line: deleteFailure(kind) });
-          setDeleting(null);
+        profile={profileDeletion.asked}
+        deleting={profileDeletion.running}
+        worldsChanging={
+          profileDeletion.asked !== null &&
+          (imports.busyId === profileDeletion.asked.id || deletions.runningFor(profileDeletion.asked.id))
+        }
+        onConfirm={() => {
+          deleteSent.current = true;
+          profileDeletion.confirm();
         }}
-        onClosed={afterOptions}
+        onCancel={profileDeletion.cancel}
+        onClosed={afterDelete}
       />
     </div>
   );

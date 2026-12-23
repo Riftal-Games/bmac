@@ -145,6 +145,20 @@ describe("Settings' game versions", () => {
     expect(heading()).toHaveFocus();
   });
 
+  it("asks with no description, and raises no console warning for that", async () => {
+    const warned = vi.spyOn(console, "warn");
+    const errored = vi.spyOn(console, "error");
+    await openSettings();
+
+    await userEvent.click(deleteButton(MIDDLE));
+
+    expect(screen.getByRole("alertdialog")).not.toHaveAttribute("aria-describedby");
+    expect(warned).not.toHaveBeenCalled();
+    expect(errored).not.toHaveBeenCalled();
+    warned.mockRestore();
+    errored.mockRestore();
+  });
+
   it("asks first, and Cancel deletes nothing and returns focus to the row", async () => {
     await openSettings();
     await userEvent.click(deleteButton(MIDDLE));

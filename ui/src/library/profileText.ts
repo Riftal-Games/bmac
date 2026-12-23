@@ -87,10 +87,7 @@ export function windowFailure(kind: ProfileErrorKind): string {
 
 /** Why Delete is off in the options menu: the backend's `last_profile` rule, checked before the player meets it. */
 export const KEEP_ONE_PROFILE = "Keep at least one profile";
-/**
- * Why an options item is off while a game is starting, running or stopping: Delete for that game's profile, which
- * alone can stop it, and Duplicate for every profile.
- */
+/** Why Duplicate and Delete are off in every profile while a game is starting, running or stopping. */
 export const STOP_GAME_FIRST = "Stop the game first";
 
 /** The delete confirmation's whole question. */
@@ -110,9 +107,34 @@ export function renameFailure(kind: ProfileErrorKind): string {
   }
 }
 
-/** The profile header's one line when deleting fails. A profile already gone counts as deleted, so has no line. */
+/**
+ * The line under the profile delete's question. `worlds` is how many the profile has, or null when that isn't known;
+ * no number is given for none.
+ */
+export function deleteProfileWarning(worlds: number | null): string {
+  if (worlds === null || worlds === 0) return "Its worlds and packs are deleted too.";
+  return `Its ${worlds} ${worlds === 1 ? "world" : "worlds"} and its packs are deleted too.`;
+}
+
+/** The profile header's one line when deleting fails and the profile is still there. */
 export function deleteFailure(kind: ProfileErrorKind): string {
-  return kind === "last_profile" ? `${KEEP_ONE_PROFILE}.` : "Couldn't delete the profile. Try again.";
+  switch (kind) {
+    case "last_profile":
+      return `${KEEP_ONE_PROFILE}.`;
+    case "playing":
+      return `${STOP_GAME_FIRST}.`;
+    case "no_space":
+      return "Not enough space to delete. Free some up and try again.";
+    case "folder_unwritable":
+      return "Couldn't delete the profile. Restart your Mac and try again.";
+    default:
+      return "Couldn't delete the profile. Try again.";
+  }
+}
+
+/** The line when the profile `name` is deleted but some of its files are still on this Mac. */
+export function deleteLeftover(name: string): string {
+  return `Couldn't remove all of ${name}'s files.`;
 }
 
 const duplicateTryAgain = "Couldn't duplicate the profile. Try again.";

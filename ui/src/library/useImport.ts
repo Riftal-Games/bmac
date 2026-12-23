@@ -104,7 +104,7 @@ export function useImport(profileId: string | null, playingId: string | null) {
   // Whether the running import is for the selected profile.
   const importing = busy && busyId === profileId;
 
-  return { tab, setTab, busy, importing, failure, revision, start, startDropped };
+  return { tab, setTab, busy, busyId, importing, failure, revision, start, startDropped };
 }
 
 export type ImportControl = ReturnType<typeof useImport>;

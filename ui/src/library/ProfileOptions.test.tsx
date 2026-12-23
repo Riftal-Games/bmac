@@ -250,13 +250,13 @@ describe("The profile options menu", () => {
   });
 
   describe("Delete", () => {
-    it("asks only the question, with Cancel and Delete, and Cancel deletes nothing", async () => {
+    it("asks the question and says what goes too, with Cancel and Delete, and Cancel deletes nothing", async () => {
       backend();
       render(<Library />);
       await choose("Delete");
 
       const confirm = await screen.findByRole("alertdialog", { name: "Delete Survival?" });
-      expect(confirm).toHaveTextContent(/^Delete Survival\?CancelDelete$/);
+      expect(confirm).toHaveTextContent(/^Delete Survival\?Its worlds and packs are deleted too\.CancelDelete$/);
       expect(within(confirm).getAllByRole("button").map((button) => button.textContent)).toEqual([
         "Cancel",
         "Delete",
@@ -277,7 +277,7 @@ describe("The profile options menu", () => {
       await userEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
 
       await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-      expect(calls("profiles_delete")).toEqual([["profiles_delete", { id: "p1" }]]);
+      expect(calls("profiles_delete")).toEqual([["profiles_delete", { id: "p1", withData: true }]]);
       expect(within(nav()).queryByRole("button", { name: "Survival" })).toBeNull();
       const first = within(nav()).getByRole("button", { name: "Fresh" });
       expect(first).toHaveAttribute("aria-current", "page");
@@ -328,7 +328,7 @@ describe("The profile options menu", () => {
       expect(calls("profiles_delete")).toHaveLength(0);
     });
 
-    it("is off for the profile whose game runs, saying why, and on again once the game ends", async () => {
+    it("is off for every profile while a game runs, saying why, and on again once the game ends", async () => {
       backend();
       render(<Library />);
       await within(nav()).findByRole("button", { name: "Survival" });
@@ -346,10 +346,10 @@ describe("The profile options menu", () => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
       await userEvent.keyboard("{Escape}");
 
-      // Another profile's Delete stays on: only the running game's own profile can stop it.
+      // The backend removes no profile's data while any game runs.
       await userEvent.click(within(nav()).getByRole("button", { name: "Fresh" }));
       menu = await openMenu();
-      expect(within(menu).getByRole("menuitem", { name: "Delete" })).not.toHaveAttribute("aria-disabled");
+      expect(within(menu).getByRole("menuitem", { name: "Delete" })).toHaveAccessibleDescription("Stop the game first");
       await userEvent.keyboard("{Escape}");
 
       await userEvent.click(within(nav()).getByRole("button", { name: "Survival" }));

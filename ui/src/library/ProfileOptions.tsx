@@ -1,12 +1,14 @@
 import { Dialog, DropdownMenu } from "radix-ui";
-import { useId, useRef, useState, type FormEvent, type Ref, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type Ref, type RefObject } from "react";
 import { Spinner } from "../google/Spinner";
-import { profilesDelete, profilesRename, type Profile, type ProfileErrorKind } from "../ipc/profiles";
+import { contentWorlds } from "../ipc/content";
+import { profilesRename, type Profile, type ProfileErrorKind } from "../ipc/profiles";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { MenuContent, MenuItem, menuTrigger } from "./menu";
 import { DuplicateIcon, MoreIcon, PencilIcon, TrashIcon, WindowIcon } from "./icons";
 import {
   DELETE,
+  deleteProfileWarning,
   deleteQuestion,
   DUPLICATE,
   nameProblem,
@@ -228,53 +230,56 @@ export function RenameProfileDialog({
 }
 
 /**
- * The delete confirmation: the question, Cancel and Delete, nothing else. It stays open while the call runs; the
- * frame says how it went.
+ * How many worlds the profile `id` has, read afresh each time `id` is set, or null while that isn't known: no `id`,
+ * not read yet, or unreadable.
+ */
+function useWorldCount(id: string | null): number | null {
+  const [read, setRead] = useState<{ id: string; count: number } | null>(null);
+  // Forgotten while rendering, so asking about the same profile again never draws the count from before.
+  if (read !== null && read.id !== id) setRead(null);
+  useEffect(() => {
+    if (id === null) return;
+    let overtaken = false;
+    contentWorlds(id).then(
+      (worlds) => {
+        if (!overtaken) setRead({ id, count: worlds.length });
+      },
+      () => {},
+    );
+    return () => {
+      overtaken = true;
+    };
+  }, [id]);
+  return read !== null && read.id === id ? read.count : null;
+}
+
+/**
+ * The profile delete's confirmation, with how many worlds go with the profile. It stays open while the delete runs.
  */
 export function DeleteProfileDialog({
   profile,
+  deleting,
+  worldsChanging,
+  onConfirm,
   onCancel,
-  onDeleted,
-  onFailed,
   onClosed,
 }: {
-  /** The profile to delete; the confirmation is open while this is set. */
+  /** The profile to delete, as it was when asked; the confirmation is open while this is set. */
   profile: Profile | null;
+  deleting: boolean;
+  /** Whether an import or a delete in this profile is unanswered, so a count of its worlds could be out of date. */
+  worldsChanging: boolean;
+  onConfirm: () => void;
   onCancel: () => void;
-  onDeleted: (id: string) => void;
-  onFailed: (id: string, kind: ProfileErrorKind) => void;
   onClosed: () => void;
 }) {
-  const [deleting, setDeleting] = useState(false);
-  const busy = useRef(false);
-
-  const confirm = () => {
-    if (!profile || busy.current) return;
-    const { id } = profile;
-    busy.current = true;
-    setDeleting(true);
-    const done = () => {
-      busy.current = false;
-      setDeleting(false);
-    };
-    profilesDelete(id).then(
-      () => {
-        done();
-        onDeleted(id);
-      },
-      (kind: ProfileErrorKind) => {
-        done();
-        if (kind === "unknown_profile") onDeleted(id);
-        else onFailed(id, kind);
-      },
-    );
-  };
-
+  const worlds = useWorldCount(profile === null || worldsChanging ? null : profile.id);
   return (
     <ConfirmDelete
       question={profile && deleteQuestion(profile.name)}
+      warning={deleteProfileWarning(worlds)}
       deleting={deleting}
-      onConfirm={confirm}
+      onConfirm={onConfirm}
       onCancel={onCancel}
       onClosed={onClosed}
     />

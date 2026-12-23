@@ -24,7 +24,7 @@ export const versionDir = (name: string) => path.join(versionsDir(), name);
 const made = new Set<string>();
 
 /** Throws unless the data folder is the temporary one wdio.conf.ts makes for a run. */
-function requireTemporaryData() {
+export function requireTemporaryData() {
   const prefix = path.join(realpathSync(os.tmpdir()), "bmac-e2e-");
   if (!dataDir.startsWith(prefix) || realpathSync(dataDir) !== dataDir) {
     throw new Error("the data folder is not this run's temporary one, so nothing is deleted");
