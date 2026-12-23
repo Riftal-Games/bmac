@@ -263,7 +263,7 @@ Default: `~/Library/Application Support/mcpelauncher/` (Apple `NSApplicationSupp
 | `games/com.mojang/` | Game | Android "storage directory": `minecraftpe/options.txt`, `minecraftWorlds/`, `resource_packs/` | [cli] `src/main.cpp:103-105`, `src/jni/jni_support.cpp:243`, `src/jni/main_activity.h:171-185`; [wiki] `/faq/` |
 | `games/com.mojang/resource_packs/<folder>/` | Game, or the user | One installed resource pack per folder, each with a `manifest.json` (`header.name`, `header.uuid`, `header.version`), often `pack_icon.png` and `texts/en_US.lang`. bmac lists them (`bmac content packs`) | Folder name: plain string `resource_packs` in 1.26.71.1's `lib/arm64-v8a/libminecraftpe.so` (string search, 2026-12-21, next to `system_resource_packs`, `development_resource_packs`, `minecraftWorlds/`); not yet seen on disk, as no pack has been imported into a profile here |
 | `games/com.mojang/behavior_packs/<folder>/` | Game, or the user | One installed behaviour pack per folder, laid out as a resource pack. bmac lists them (`bmac content packs`) | Folder name: plain string `behavior_packs` in the same library (same search, next to `system_behavior_packs`, `development_behavior_packs`); not yet seen on disk |
-| `mcpelauncher-client-settings.txt` | Client | Client settings (ImGui, HUD, fullscreen, vsync, ...) | [cli] `src/settings.cpp:42-64` |
+| `mcpelauncher-client-settings.txt` | Client | Client settings (ImGui, HUD, fullscreen, vsync, ...); see "Graphics settings" below | [cli] `src/settings.cpp:42-64` |
 | `imgui.ini` | Client | ImGui window state | [cli] `src/imgui_ui.cpp:432` |
 | `mods/` | User | Mods loaded at start (skipped with `--free-only`) | [cli] `src/main.cpp:496-500` |
 | `proc/cpuinfo`, `sys/devices/system/cpu/{present,possible}` | Client | Fake Linux files the game reads; `/proc` and `/sys` are redirected here on macOS | [cli] `src/main.cpp:302-371,388-392` |
@@ -275,6 +275,34 @@ The game's `/data/data/...` paths are redirected into the data dir. [cli] `src/m
 
 The upstream UI keeps its own state under the same root: `versions/` (with `versions.ini`), `profiles/profiles.ini`,
 `apks/`. [ui] `versionmanager.cpp:13,21`, `profilemanager.cpp:7,15`, `googleapkdownloadtask.cpp:84`
+
+### Graphics settings
+
+Checked with 1.26.71.1 on bmac-core `8e235c1` (S-18). Measurements and what bmac offers are in ADR-018; line numbers
+here are that commit's client.
+
+`mcpelauncher-client-settings.txt` is `key=value`, read once at start (`src/main.cpp:298`). Missing keys get their
+default, so a file with one line is enough. The client writes the whole file when F11 is pressed
+(`WindowCallbacks::setFullscreen`) or something in its menu bar is chosen, and keeps keys it does not know.
+
+| Key | Default | Effect |
+|---|---|---|
+| `fullscreen` | `false` | Fullscreen from the start, by switching the screen to a mode without Retina: 1920 x 1200 on a 1800 x 1169 point screen |
+| `videoMode` | empty | The mode for `fullscreen`, written `3024x1964 @ 120`. It must be one macOS lists by default; any other value is ignored |
+| `vsync` | `true` | `false` lets the game draw more frames than the screen shows |
+| `scale` | `1` | Size of the client's own overlays. Also the pixel density told to the game, which does not react to it |
+| `enable_fps_hud` | `0` | `1` shows a frame counter, `2` only while the pointer is captured. `fps_hud_x` and `fps_hud_y` place it, from 0 to 1 |
+| `enable_keystroke_hud` | `0` | A second overlay, for pressed keys, placed with `keystroke_hud_x` and `keystroke_hud_y`. Read in the source, not tried |
+
+`games/com.mojang/minecraftpe/options.txt` is `key:value`. The game writes it after each start and on leaving its
+settings screen.
+
+| Key | Values | In the game's Video settings |
+|---|---|---|
+| `graphics_mode` | `0` Simple, `1` Fancy; the client turns any other value into `1` | Mode |
+| `gfx_max_framerate` | Frames per second, `0` for unlimited | Framerate Limit |
+| `gfx_viewdistance` | Blocks, 16 per chunk | Render Distance |
+| `gfx_vsync`, `gfx_fullscreen` | `0`, `1` | Not shown, no effect |
 
 ## Cache folder (`-dc`)
 
