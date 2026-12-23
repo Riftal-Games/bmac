@@ -31,5 +31,9 @@ The Import button in Settings also takes APK files.
   task; if it lands later, it does its own check of the menu against T-154's list.
 - Not verified before this task: that a real `split_install_pack.apk` names itself `install_pack` in its manifest. If it
   does not, every real APK import is refused as incomplete. `bmac apk info` on a real file settles it.
+- Open for Nasir: an APK import checks that the account may download the version the files claim to be, not that the
+  files are genuine, so a changed APK's code would run at the next launch. Two ways to close it in launcher-core: check
+  the APKs' signature against the game's known signing certificate (also right for files made for another device), or
+  compare them with the sizes and digests in Google's offer (refuses those). Ask before this button is merged.
 
 ## Log
