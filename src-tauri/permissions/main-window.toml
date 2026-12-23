@@ -17,6 +17,7 @@ permissions = [
   "allow-profiles-create",
   "allow-profiles-rename",
   "allow-profiles-set-version",
+  "allow-profiles-set-window",
   "allow-profiles-delete",
   "allow-game-check",
   "allow-game-launch",

@@ -9,7 +9,7 @@ use launcher_core::google::play::PlayError;
 use launcher_core::google::signin::WINDOW_LABEL;
 use launcher_core::installed::InstalledError;
 use launcher_core::keychain::{self, Backend, Key, Secret};
-use launcher_core::profiles::ProfileError;
+use launcher_core::profiles::{BadWindowSize, ProfileError};
 use launcher_core::versiondb::VersionDbError;
 use serde_json::json;
 
@@ -70,6 +70,7 @@ fn error_kinds_are_fixed_snake_case_strings() {
             ErrorKind::from(ProfileError::UnknownId { id: "p9".into() }),
             "unknown_profile",
         ),
+        (ErrorKind::from(BadWindowSize), "bad_window_size"),
         (ErrorKind::UnknownItem, "unknown_item"),
         (ErrorKind::from(ProfileError::LastProfile), "last_profile"),
         (ErrorKind::TimedOut, "timed_out"),
@@ -238,8 +239,16 @@ const SOURCES: [(&str, &str); 6] = [
     ("content.rs", include_str!("../content.rs")),
 ];
 
-/// Each `#[tauri::command]` function's name and the first line of its body.
-fn commands() -> Vec<(String, String)> {
+struct Command {
+    name: String,
+    /// The parameter holding the window that called.
+    caller: String,
+    /// The first line of the body.
+    first: String,
+}
+
+/// Every `#[tauri::command]` function.
+fn commands() -> Vec<Command> {
     let mut found = Vec::new();
     for (file, source) in SOURCES {
         for item in source.split("#[tauri::command]\n").skip(1) {
@@ -248,12 +257,19 @@ fn commands() -> Vec<(String, String)> {
                 .nth(1)
                 .and_then(|rest| rest.split('(').next())
                 .unwrap_or_else(|| panic!("no fn after a command attribute in {file}"));
-            let body = item
+            let (signature, body) = item
                 .split_once(" {\n")
-                .map(|(_, body)| body)
                 .unwrap_or_else(|| panic!("no body for {name} in {file}"));
+            let caller = signature
+                .split_once(": WebviewWindow")
+                .and_then(|(before, _)| before.rsplit(['(', ' ']).next())
+                .unwrap_or_else(|| panic!("no calling window for {name} in {file}"));
             let first = body.lines().next().unwrap_or_default().trim();
-            found.push((name.to_owned(), first.to_owned()));
+            found.push(Command {
+                name: name.to_owned(),
+                caller: caller.to_owned(),
+                first: first.to_owned(),
+            });
         }
     }
     found
@@ -275,10 +291,15 @@ fn names_between<'a>(text: &'a str, start: &str, end: &str) -> Vec<&'a str> {
 #[test]
 fn every_command_checks_the_window_before_anything_else() {
     let commands = commands();
-    assert!(commands.len() >= 16, "{commands:?}");
-    for (name, first) in &commands {
+    assert!(commands.len() >= 16, "{} commands", commands.len());
+    for Command {
+        name,
+        caller,
+        first,
+    } in &commands
+    {
         assert!(
-            first.starts_with("ipc::main_only(window.label())"),
+            first.starts_with(&format!("ipc::main_only({caller}.label())")),
             "{name} starts with {first:?}"
         );
     }
@@ -286,7 +307,7 @@ fn every_command_checks_the_window_before_anything_else() {
 
 #[test]
 fn build_rs_permissions_and_the_handler_list_name_the_same_commands() {
-    let mut defined: Vec<String> = commands().into_iter().map(|(name, _)| name).collect();
+    let mut defined: Vec<String> = commands().into_iter().map(|command| command.name).collect();
     defined.sort();
     let lib = include_str!("../lib.rs");
     let mut handled: Vec<&str> = names_between(lib, "generate_handler![", "]")

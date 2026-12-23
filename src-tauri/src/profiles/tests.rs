@@ -10,8 +10,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{
-    profiles_create_from, profiles_delete_from, profiles_list_from, profiles_rename_from,
-    profiles_set_version_from,
+    Sides, profiles_create_from, profiles_delete_from, profiles_list_from, profiles_rename_from,
+    profiles_set_version_from, profiles_set_window_from,
 };
 use crate::ipc::ErrorKind;
 
@@ -48,6 +48,11 @@ fn value(result: Result<impl Serialize, ErrorKind>) -> Value {
 
 fn name(text: &str) -> String {
     text.to_owned()
+}
+
+/// The `window` argument as Tauri reads it from the UI's JSON.
+fn window(json: Value) -> Option<Sides> {
+    serde_json::from_value(json).unwrap()
 }
 
 #[test]
@@ -117,6 +122,80 @@ fn create_rename_set_version_and_delete_return_the_profile_or_null() {
 }
 
 #[test]
+fn a_saved_window_size_is_in_the_list_and_null_clears_it() {
+    let dir = scratch("window");
+    run(profiles_create_from(dir.clone(), name("Wide"), None)).unwrap();
+    let wide = json!({
+        "id": "p2",
+        "name": "Wide",
+        "version": null,
+        "window": {"width": 1600, "height": 900},
+    });
+    assert_eq!(
+        value(run(profiles_set_window_from(
+            dir.clone(),
+            name("p2"),
+            window(json!({"width": 1600, "height": 900})),
+        ))),
+        wide
+    );
+    let default = json!({"id": "p1", "name": "Default", "version": null, "window": null});
+    assert_eq!(
+        value(run(profiles_list_from(dir.clone()))),
+        json!([default, wide])
+    );
+
+    let cleared = json!({"id": "p2", "name": "Wide", "version": null, "window": null});
+    assert_eq!(
+        value(run(profiles_set_window_from(
+            dir.clone(),
+            name("p2"),
+            window(Value::Null),
+        ))),
+        cleared
+    );
+    assert_eq!(
+        value(run(profiles_list_from(dir.clone()))),
+        json!([default, cleared])
+    );
+}
+
+#[test]
+fn a_window_size_outside_the_limits_is_bad_window_size_and_changes_nothing() {
+    let dir = scratch("bad-window");
+    let saved = run(profiles_set_window_from(
+        dir.clone(),
+        name("p1"),
+        window(json!({"width": 640, "height": 360})),
+    ));
+    assert!(saved.is_ok(), "{saved:?}");
+    // The last width is 640 when cut to 32 bits.
+    for (width, height) in [
+        (639, 360),
+        (640, 359),
+        (7681, 4320),
+        (7680, 4321),
+        (0, 0),
+        (-640, 360),
+        (4_294_967_936_i64, 360),
+    ] {
+        assert_eq!(
+            value(run(profiles_set_window_from(
+                dir.clone(),
+                name("p1"),
+                window(json!({"width": width, "height": height})),
+            ))),
+            json!({"error": "bad_window_size"}),
+            "{width}x{height}"
+        );
+    }
+    assert_eq!(
+        value(run(profiles_list_from(dir.clone())))[0]["window"],
+        json!({"width": 640, "height": 360})
+    );
+}
+
+#[test]
 fn a_bad_profile_name_is_bad_profile_name() {
     let dir = scratch("bad-profile-name");
     let long = "x".repeat(41);
@@ -178,6 +257,17 @@ fn an_id_no_profile_has_is_unknown_profile() {
         .unwrap_err(),
         ErrorKind::UnknownProfile
     );
+    for size in [json!({"width": 1600, "height": 900}), Value::Null] {
+        assert_eq!(
+            run(profiles_set_window_from(
+                dir.clone(),
+                name("p9"),
+                window(size)
+            ))
+            .unwrap_err(),
+            ErrorKind::UnknownProfile
+        );
+    }
     assert_eq!(
         run(profiles_delete_from(dir.clone(), name("p9"))).unwrap_err(),
         ErrorKind::UnknownProfile
@@ -238,6 +328,15 @@ fn an_unreadable_or_linked_file_is_disk() {
         run(profiles_list_from(linked.clone())).unwrap_err(),
         ErrorKind::Disk
     );
+    assert_eq!(
+        run(profiles_set_window_from(
+            linked,
+            name("p1"),
+            window(json!({"width": 1600, "height": 900})),
+        ))
+        .unwrap_err(),
+        ErrorKind::Disk
+    );
 }
 
 #[test]
@@ -260,6 +359,16 @@ fn no_output_or_error_holds_the_data_folders_path() {
             dir.clone(),
             name("p2"),
             name("1.21.70.03"),
+        ))),
+        value(run(profiles_set_window_from(
+            dir.clone(),
+            name("p2"),
+            window(json!({"width": 1600, "height": 900})),
+        ))),
+        value(run(profiles_set_window_from(
+            dir.clone(),
+            name("p2"),
+            window(json!({"width": 1, "height": 1})),
         ))),
         value(run(profiles_delete_from(dir.clone(), name("p2")))),
         value(run(profiles_create_from(dir.clone(), name(""), None))),

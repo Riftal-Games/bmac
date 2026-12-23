@@ -17,7 +17,7 @@ use launcher_core::google::signin;
 use launcher_core::install::{InstallError, ReadyError};
 use launcher_core::keychain::{self, Backend, KeychainStore, MemoryStore, TokenStore};
 use launcher_core::launch_files::FetchError;
-use launcher_core::profiles::ProfileError;
+use launcher_core::profiles::{BadWindowSize, ProfileError};
 use launcher_core::versiondb::VersionDbError;
 use serde::Serialize;
 
@@ -55,6 +55,8 @@ pub enum ErrorKind {
     BadName,
     /// A profile name is empty after trimming, too long, or holds characters that draw nothing.
     BadProfileName,
+    /// A window size is smaller or larger than bmac saves.
+    BadWindowSize,
     /// No profile has the id, as when another bmac deleted it.
     UnknownProfile,
     /// No world or pack has the id, as when it was deleted elsewhere, or the kind asked for is not one bmac knows.
@@ -228,6 +230,12 @@ impl From<ProfileError> for ErrorKind {
             | ProfileError::Versions(_) => Self::Disk,
             ProfileError::Invalid(_) | ProfileError::NewerSchema { .. } => Self::Unusable,
         }
+    }
+}
+
+impl From<BadWindowSize> for ErrorKind {
+    fn from(_: BadWindowSize) -> Self {
+        Self::BadWindowSize
     }
 }
 

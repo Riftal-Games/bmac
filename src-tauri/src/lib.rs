@@ -107,6 +107,7 @@ pub fn run() {
             profiles::profiles_create,
             profiles::profiles_rename,
             profiles::profiles_set_version,
+            profiles::profiles_set_window,
             profiles::profiles_delete,
             game::game_check,
             game::game_launch,

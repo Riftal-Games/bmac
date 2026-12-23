@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use launcher_core::paths;
-use launcher_core::profiles::{self, Profile};
+use launcher_core::profiles::{self, BadWindowSize, Profile, WindowSize};
+use serde::Deserialize;
 use tauri::WebviewWindow;
 
 use crate::ipc::{self, ErrorKind};
@@ -51,6 +52,33 @@ pub async fn profiles_set_version(
     profiles_set_version_from(data_dir()?, id, version).await
 }
 
+/// A window size as the UI sends it. Signed and wide, so that a negative or huge side is `bad_window_size` rather than
+/// an argument Tauri cannot read.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Sides {
+    width: i64,
+    height: i64,
+}
+
+impl Sides {
+    fn checked(self) -> Result<WindowSize, BadWindowSize> {
+        let side = |points| u32::try_from(points).map_err(|_| BadWindowSize);
+        WindowSize::new(side(self.width)?, side(self.height)?)
+    }
+}
+
+/// `window` is the size the profile's game opens at, or `null` for the default. The UI names each argument as it is
+/// named here, so the calling window is `caller`.
+#[tauri::command]
+pub async fn profiles_set_window(
+    caller: WebviewWindow,
+    id: String,
+    window: Option<Sides>,
+) -> Result<Profile, ErrorKind> {
+    ipc::main_only(caller.label())?;
+    profiles_set_window_from(data_dir()?, id, window).await
+}
+
 #[tauri::command]
 pub async fn profiles_delete(window: WebviewWindow, id: String) -> Result<(), ErrorKind> {
     ipc::main_only(window.label())?;
@@ -87,6 +115,18 @@ async fn profiles_set_version_from(
     version: String,
 ) -> Result<Profile, ErrorKind> {
     ipc::blocking(move || Ok(profiles::set_version(&data_dir, &id, &version)?)).await
+}
+
+async fn profiles_set_window_from(
+    data_dir: PathBuf,
+    id: String,
+    window: Option<Sides>,
+) -> Result<Profile, ErrorKind> {
+    ipc::blocking(move || {
+        let window = window.map(Sides::checked).transpose()?;
+        Ok(profiles::set_window(&data_dir, &id, window)?)
+    })
+    .await
 }
 
 async fn profiles_delete_from(data_dir: PathBuf, id: String) -> Result<(), ErrorKind> {

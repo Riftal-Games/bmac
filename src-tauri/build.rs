@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "profiles_create",
     "profiles_rename",
     "profiles_set_version",
+    "profiles_set_window",
     "profiles_delete",
     "game_check",
     "game_launch",
