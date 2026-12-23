@@ -3,7 +3,7 @@ id: T-130
 title: Check a new game version's files against the engine with one script
 milestone: M1
 area: infra
-status: todo
+status: in_progress
 depends_on: [T-156]
 e2e: false
 paths:
@@ -33,7 +33,9 @@ cover, without starting the game.
 - ADR-013 follow-up 7 and "What breaks per release"; ADR-011 for the PlayFab export set; T-156's new-release.md.
 - The script only reads: it takes the version folder and the launch-files folder as arguments, changes neither, and
   prints symbol names only. Nothing from them goes into the repo (hard rule 1).
-- Not checked: whether the `nm` in Xcode reads these Android libraries' dynamic symbols. If it does not, stop and say
-  which tool would be needed.
+- Xcode's `xcrun nm` and `xcrun objdump` read these libraries (T-156). new-release.md step 4 has tested commands for
+  each check and what a good answer is on 1.26.71.1: reuse them.
+- Step 4a (a protected library) and 4e (system functions the engine lacks) stop a release too, so the script covers them
+  as well. 4f compares two versions and stays on the page.
 
 ## Log
