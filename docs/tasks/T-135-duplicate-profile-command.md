@@ -3,7 +3,7 @@ id: T-135
 title: Expose duplicating a profile as a Tauri command
 milestone: M2
 area: backend
-status: in_progress
+status: done
 depends_on: [T-157]
 e2e: false
 paths:
@@ -37,3 +37,5 @@ The app can duplicate a profile through a thin `profiles_duplicate` command.
   only the source's.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, 14 mutations caught, every error tried for real. Known: a disk that fills up only while profiles.json is written answers disk, not no_space, as profiles_create does.

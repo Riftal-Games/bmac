@@ -10,6 +10,7 @@ paths:
   - ui/src/ipc/profiles.ts
   - ui/src/ipc/profiles.test.ts
   - ui/src/library/**
+  - e2e/**
 ---
 
 ## Goal
@@ -20,6 +21,8 @@ The profile's options menu has Duplicate, which makes the copy and selects it.
 - [ ] Duplicate sits between Rename and Delete. It calls at once, with no dialog; the new profile appears in the
       sidebar and is selected, with focus on its options button. A second press while the call runs does nothing. Tests.
 - [ ] While any profile's game runs, Duplicate is off with "Stop the game first", as Delete is. Tests.
+- [ ] While a duplicate runs, Play is off in every profile, with a reason the player can see: the backend would start the
+      game only after the copy, without saying why it waits. Tests.
 - [ ] A failure shows one line in the profile header saying what to do; a profile already gone is dropped from the
       list. Tests.
 - [ ] `scripts/gate.sh fast` passes. E2E: a profile with a made-up world is duplicated and the copy lists that world.
@@ -31,7 +34,9 @@ The profile's options menu has Duplicate, which makes the copy and selects it.
 - After T-133 because both change ProfileOptions.tsx. The header's failure line for Delete is the pattern
   (`deleteFailure` in profileText.ts).
 - A large profile takes seconds (5 GB in 32,505 files: 6 to 8 s), so the menu item needs a busy state the player can see.
-- `changed` means try again; `uncopyable` means a world or pack in the profile is a link, which bmac cannot copy.
+- `ProfileErrorKind` in ui/src/ipc/profiles.ts needs `playing`, `folder_unwritable`, `no_space`, `changed` and
+  `uncopyable`; `unusable` can come back too, as from every profile command. `changed` means try again. `uncopyable`
+  means that the profile's data, or a folder or file in it, is a link or a special file; do not name worlds or packs.
 - The core refuses a duplicate while any profile's game runs (T-157), unlike Delete.
 
 ## Log
