@@ -29,5 +29,7 @@ The Import button in Settings also takes APK files.
 ## Context
 - Blocked with T-149 on Nasir's answer to ADR-002 question 2. The design pass (T-152 to T-154) does not wait for this
   task; if it lands later, it does its own check of the menu against T-154's list.
+- Not verified before this task: that a real `split_install_pack.apk` names itself `install_pack` in its manifest. If it
+  does not, every real APK import is refused as incomplete. `bmac apk info` on a real file settles it.
 
 ## Log
