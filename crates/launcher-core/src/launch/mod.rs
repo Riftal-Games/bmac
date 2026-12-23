@@ -121,7 +121,7 @@ pub const STRAY_PATCHES: &str = "mods/patches/v1.26.0.2";
 pub const SOCKET_PATH_MAX: usize = 103;
 
 /// Folders under the data folder.
-const RUN_DIR: &str = "game-run";
+pub(crate) const RUN_DIR: &str = "game-run";
 const GAME_CACHE_DIR: &str = "game-cache";
 const XDG_DATA: &str = "game-xdg/data";
 const XDG_CACHE: &str = "game-xdg/cache";

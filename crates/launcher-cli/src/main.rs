@@ -301,6 +301,13 @@ enum VersionsCommand {
         /// The version name, for example 1.21.72.01.
         name: String,
     },
+    /// Delete an installed game version from the disk and print "deleted". There is no undo, and bmac does not ask
+    /// first. Profiles that use the version keep it, and their worlds stay. A name that is not one "bmac versions
+    /// installed" lists exits 1. Refused while a game runs.
+    Delete {
+        /// The version name, as "bmac versions installed" prints it.
+        name: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -324,6 +331,7 @@ fn main() -> ExitCode {
         Command::Versions(VersionsCommand::Installed { json }) => versions_installed(json),
         Command::Versions(VersionsCommand::Check { name }) => versions_check(&name),
         Command::Versions(VersionsCommand::Download { name }) => versions_download(&name),
+        Command::Versions(VersionsCommand::Delete { name }) => versions_delete(&name),
         Command::Apk(ApkCommand::Info { file }) => apk_info(&file),
         Command::Google(command) => google(command),
         Command::Profiles(command) => profiles(command),
@@ -788,6 +796,17 @@ fn versions_installed(json: bool) -> ExitCode {
             .collect()
     };
     write_stdout(&text)
+}
+
+fn versions_delete(name: &str) -> ExitCode {
+    let deleted = || -> CliResult<()> { Ok(installed::delete(&paths::data_dir()?, name)?) };
+    match deleted() {
+        Ok(()) => write_stdout("deleted\n"),
+        Err(error) => {
+            eprintln!("bmac: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn profiles(command: ProfilesCommand) -> ExitCode {

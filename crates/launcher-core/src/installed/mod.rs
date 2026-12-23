@@ -1,12 +1,15 @@
-//! The game versions installed in `<data dir>/versions/`, by name only, newest first.
+//! The game versions installed in `<data dir>/versions/`, by name only, newest first, and deleting one ([`delete`]).
 //!
 //! A version counts as installed when its folder is a real folder with a plain name and holds the manifest and
 //! the arm64 game library ([`is_complete`]). `apk::extract` renames a folder into place only once every file is
 //! written, so these two checks skip only folders made by hand or copied in half; downloading that version
 //! replaces such a folder. Its `.extract-*` temp folders start with a dot, which no plain name does.
 
+mod delete;
 #[cfg(test)]
 mod tests;
+
+pub use delete::{DeleteError, delete};
 
 use std::cmp::Ordering;
 use std::fmt;

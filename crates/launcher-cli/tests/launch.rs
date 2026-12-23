@@ -961,6 +961,53 @@ fn a_second_launch_while_a_game_runs_is_refused_naming_the_profile() {
 }
 
 #[test]
+fn a_version_is_not_deleted_while_a_game_runs() {
+    let s = setup_binary("delete-playing", STOPPED_BY_BMAC);
+    install(&s.data, "1.26.0.2");
+    let mut game = launch_in_background(&s);
+    wait_for_record(&s);
+    let before = listing(&paths::versions_dir(&s.data));
+    for version in ["1.26.71.1", "1.26.0.2"] {
+        let output = bmac(&s, &["versions", "delete", version]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            "bmac: a game is running for the profile \"p2\"; \"bmac stop\" stops it\n"
+        );
+    }
+    assert_eq!(listing(&paths::versions_dir(&s.data)), before);
+    assert!(s.data.join("game-run/1.26.71.1").is_dir());
+    assert!(running(game.client), "the refused delete ended the game");
+    assert!(bmac(&s, &["stop"]).status.success());
+    assert_eq!(finish(&mut game).0.code(), Some(0));
+}
+
+/// The test holds the claim a delete holds, and takes the version away as the delete does.
+#[test]
+fn a_launch_that_waited_for_a_delete_of_its_version_starts_nothing() {
+    let s = setup_with("delete-waited", "touch started\n");
+    let claim = launch::claim(&s.data).unwrap();
+    let stderr = s.data.with_file_name("bmac-stderr");
+    let mut launched = bmac_command(&s, &["launch", "p2"])
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&stderr).unwrap())
+        .spawn()
+        .expect("run bmac");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !fs::read_to_string(&stderr).unwrap().contains("waiting") {
+        assert!(Instant::now() < deadline, "the launch did not wait");
+        thread::sleep(Duration::from_millis(10));
+    }
+    fs::remove_dir_all(paths::versions_dir(&s.data).join("1.26.71.1")).unwrap();
+    drop(claim);
+    assert_eq!(launched.wait().unwrap().code(), Some(1));
+    assert!(!client_dir(&s).join("started").exists());
+    assert!(!record_path(&s).exists());
+    assert!(!s.data.join("game-run/1.26.71.1").exists());
+}
+
+#[test]
 fn check_while_a_game_runs_names_its_profile_for_any_profile() {
     let s = setup_binary("check-playing", STOPPED_BY_BMAC);
     let mut game = launch_in_background(&s);

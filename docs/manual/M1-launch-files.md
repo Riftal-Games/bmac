@@ -151,8 +151,8 @@ name first.
   after a fetch, empty or holding an interrupted zip's `.part`. For a trial with `BMAC_DATA_DIR`, move that whole
   folder to the Trash instead.
 - A profile and version made in step 4: delete the profile with `just bmac profiles delete <id>` (the last profile
-  is never deleted), and move `<data dir>/versions/1.26.71.1` to the Trash. bmac has no command that removes a
-  version.
+  is never deleted), and the version with `just bmac versions delete 1.26.71.1`. That deletes its 1.2 GB for good,
+  not to the Trash, and is refused while a game runs.
 - The engine build: only if step 1 built it for this page, move `~/Library/Caches/bmac/core/<commit>/` to the
   Trash. Other worktrees on the same Mac share that cache.
 - Only if you signed in for this page: `just bmac google sign-out`, which deletes every Google item bmac keeps in

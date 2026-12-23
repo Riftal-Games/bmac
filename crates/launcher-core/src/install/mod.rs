@@ -193,11 +193,7 @@ fn install_planned(
 }
 
 /// Refuses a complete or linked `versions/<name>`, and moves anything else there aside and deletes it, so the
-/// extraction finds the name free.
-///
-/// The aside name has the form of `apk::extract`'s temp folders, `.extract-<name>-<pid>-<n>`, so a folder that
-/// cannot be deleted now is removed by [`remove_stale_extractions`] in a later process. A failed delete is not an
-/// error, as the version's own name is already free.
+/// extraction finds the name free. A failed delete is not an error, as the version's own name is already free.
 fn make_room(versions: &Path, name: &str) -> Result<(), InstallError> {
     make_room_with(versions, name, &|_| {})
 }
@@ -209,7 +205,6 @@ fn make_room_with(
     name: &str,
     before_rename: &dyn Fn(&Path),
 ) -> Result<(), InstallError> {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let target = versions.join(name);
     let Ok(meta) = fs::symlink_metadata(&target) else {
         return Ok(());
@@ -222,15 +217,7 @@ fn make_room_with(
             version: name.to_owned(),
         });
     }
-    let pid = std::process::id();
-    let aside = loop {
-        let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let aside = versions.join(format!("{EXTRACT_PREFIX}{name}-{pid}-{count}"));
-        // rename(2) would replace an empty folder of that name, which may be a running extraction's.
-        if fs::symlink_metadata(&aside).is_err() {
-            break aside;
-        }
-    };
+    let aside = aside_path(versions, name);
     let write_error = |error| InstallError::Extract(ExtractError::Write(error));
     before_rename(&target);
     match fs::rename(&target, &aside) {
@@ -253,6 +240,22 @@ fn make_room_with(
         fs::remove_file(&aside)
     };
     Ok(())
+}
+
+/// A free path in `versions` to move the version folder `name` to before deleting it. It has the form of
+/// `apk::extract`'s temp folders, `.extract-<name>-<pid>-<n>`, so a folder that cannot be deleted now is removed by
+/// [`remove_stale_extractions`] in a later process.
+pub(crate) fn aside_path(versions: &Path, name: &str) -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let pid = std::process::id();
+    loop {
+        let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let aside = versions.join(format!("{EXTRACT_PREFIX}{name}-{pid}-{count}"));
+        // rename(2) would replace an empty folder of that name, which may be a running extraction's.
+        if fs::symlink_metadata(&aside).is_err() {
+            return aside;
+        }
+    }
 }
 
 fn part(apk: &Path) -> PathBuf {
