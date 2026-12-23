@@ -116,12 +116,10 @@ trysmoke() { in_work env BMAC_SMOKE_PROFILE="$1" scripts/smoke-launch.sh; }
 last_log() { ls -t "$WORK/data/logs/$1"/*.log | head -1; }
 
 exports() { xcrun nm -D --defined-only --just-symbol-name "$1" | sed 's/@.*//' | sort -u; }
-imports() { xcrun nm -D --undefined-only "$1" | awk '$1 == "U" { sub(/@.*/, "", $2); print $2 }' | sort -u; }
 signatures() { strings -a "$1" | grep -xE '\(([ZBCSIJFD[]|L[A-Za-z0-9_/$]+;)*\)\[*([VZBCSIJFD]|L[A-Za-z0-9_/$]+;)'; }
 gl_names() { strings -a "$1" | grep -xE 'gl[A-Z][A-Za-z0-9]+'; }
 each() { for lib in "$2"/lib/arm64-v8a/*.so; do "$1" "$lib" | sed "s|^|$(basename "$lib") |"; done | sort -u; }
 names() { cut -d' ' -f2 "$1" | sort -u; }
-quoted() { grep -rhoE '"[A-Za-z_][A-Za-z0-9_]*"' "$@" | tr -d '"' | sort -u; }
 END
 ```
 
@@ -155,127 +153,116 @@ ls "$ENGINE"
 
 ## 4. Check the files
 
-Run this once, then the checks. Each check prints only names, and a check that finds nothing prints nothing. After a
-`command not found` or another error, an empty answer means nothing.
-
 ```sh
 . ~/bmac-new/env.sh
-for kind in exports imports signatures gl_names; do
-  each $kind "$OLD" > "$WORK/out/old.$kind"
-  each $kind "$NEW" > "$WORK/out/new.$kind"
-done
-wc -l "$WORK"/out/old.* "$WORK"/out/new.*
+in_work scripts/check-release.sh "$NEW" "$FILES"
 ```
 
-**Good:** no count is 0. 1.26.71.1 has 111144 exports, 1897 imports, 339 signatures and 207 GL names.
+It takes about ten seconds, changes neither folder, and prints one line for each check from 4a to 4e: `OK`, `MISSING`
+with the names, or `NOT CHECKED` with the reason. 4f is a comparison to run by hand. Each run leaves its lists of names,
+about 40 MB, in a new folder under `$TMPDIR` and prints the path. Delete it when you no longer need the lists.
+
+- **Good:** `PASS check-release`. 1.26.71.1 gives:
+
+  ```
+  OK protected libraries: every library declares its imports
+  OK PlayFab: all 26 names the game takes from it
+  OK PlayFab exports: all 98 names the game's own copy exports
+  OK libmaesdk: all 26 names the game takes from it
+  OK names the engine replaces or calls: the game has all 75
+  OK system functions: the engine has all 566
+  OK libraries the game loads: the version, bmac or the engine has all 15
+  PASS check-release: nothing in 1.26.71.1 is missing, by its files
+  ```
+
+- **Exit code:** 0 only for that. 1 when a name is missing, 2 when a check could not run: an unreadable library, a
+  missing tool, no engine source, or no room for the lists. Code 2 says nothing about the release. Fix the
+  cause and run it again.
+- **The engine it reads** is the commit in `core.lock`, from the work folder because of `in_work`. It refuses a source
+  with changes in it, so after an engine fix, commit it, pin it and run `in_work scripts/fetch-core.sh` first.
+- **`PASS` is about names.** That the engine names a function does not prove that it works; steps 7 and 8 do.
 
 ### 4a. Protected libraries
 
-```sh
-. ~/bmac-new/env.sh
-for lib in "$NEW"/lib/arm64-v8a/*.so "$FILES"/mods/patches/*.so "$FILES"/substitutes/*/*.so; do
-  xcrun objdump -p "$lib" | grep -q 'NEEDED *libpairipcore.so' || continue
-  xcrun objdump -h "$lib" | awk '$2 == ".got.plt" { slots = $3 } $2 == ".rela.plt" { declared = $3 }
-    END { print slots, declared }' | while read -r slots declared; do
-    echo "$(basename "$lib"): $((0x$slots / 8 - 3 - 0x$declared / 24)) undeclared"
-  done
-done
-```
+Google Play's PairIP protection fills in some imports of the libraries it wraps, and the engine cannot load a library
+that leaves any for it. The line names each such library with the number it leaves, as in `libmaesdk.so(189)`. The
+game's own `libPlayFabMultiplayer.so` and `libmaesdk.so`, which bmac replaces, and `libMallocRedirect.so`, which the
+engine replaces, are not counted: the game never loads them.
 
-It lists the libraries Google Play's PairIP protection wraps, with the number of imports each leaves for the protection
-to fill in. The engine cannot load a library that leaves any.
-
-- **Good:** as on 1.26.71.1: `libPlayFabMultiplayer.so` 134, `libmaesdk.so` 188, `libminecraftpe.so` -1, and the
-  substitute `libmaesdk.so` -1. 0 or -1 means that none is missing. Other counts for the first two are fine, as bmac
-  replaces both.
-- **Blocker:** any count above 0 for `libminecraftpe.so`, the substitute, or a library that is not one of these. bmac
-  has no replacement for it, and filling the imports in itself is ruled out. Stop and take it to Nasir.
+- **If it names the substitute `libmaesdk.so`:** take another one, as in 4c.
+- **Blocker:** any other library. bmac has no replacement for it, and filling the imports in itself is ruled out. Stop
+  and take it to Nasir.
 - From: [ADR-012](../decisions/ADR-012-own-protected-libraries.md) "What to recheck per release" and option C.
 
 ### 4b. PlayFab
 
-```sh
-. ~/bmac-new/env.sh
-comm -23 <(exports "$NEW/lib/arm64-v8a/libPlayFabMultiplayer.so") \
-  <(exports "$FILES/mods/patches/libPlayFabMultiplayer.so")
-```
+Two lines compare the game's own `libPlayFabMultiplayer.so` with bmac's copy, Microsoft's PlayFab 1.9.5. `PlayFab` is
+about the names the game imports from it, `PlayFab exports` about every name the game's copy exports. The second is
+needed because 1.9.0 has all the imported ones and still crashed 1.26.71.1 on its first HTTP call: it lacks the ten
+`PFPubSub*` names, which the game does not import.
 
-- **Good:** nothing. Microsoft's PlayFab 1.9.5 exports all 98 names of 1.26.71.1's own copy.
-- **If it prints names:** 1.9.5 is too old, and the game would crash without a clear error. Find a newer release with
-  `git ls-remote --tags https://github.com/PlayFab/PlayFabMultiplayer` (1.9.8 on 2026-12-23), put its
+- **If either prints names:** 1.9.5 is too old, and the game would crash without a clear error. Find a newer release
+  with `git ls-remote --tags https://github.com/PlayFab/PlayFabMultiplayer` (1.9.8 on 2026-12-23), put its
   `bin/arm64-v8a/libPlayFabMultiplayer.so` in place of the one in `$FILES`, and run the check again.
 - From: [ADR-011](../decisions/ADR-011-latest-release-run.md) "What works",
   [latest-release-run.md](latest-release-run.md).
 
 ### 4c. libmaesdk
 
-```sh
-. ~/bmac-new/env.sh
-comm -12 <(names "$WORK/out/new.imports") <(exports "$NEW/lib/arm64-v8a/libmaesdk.so") > "$WORK/out/maesdk"
-wc -l < "$WORK/out/maesdk"
-comm -23 "$WORK/out/maesdk" <(exports "$FILES/substitutes/1.26.0.2/libmaesdk.so")
-```
+What the game imports from its own `libmaesdk.so` and 1.26.0.2's copy, the substitute, does not export. The rest of the
+exports is not compared: the substitute lacks thousands of the C++ names in 1.26.71.1's copy, and the game plays.
 
-- **Good:** a count, 26 for 1.26.71.1, and nothing after it: 1.26.0.2's copy has every name the game uses.
 - **If it prints names:** the substitute is too old. The next candidate is the newest older version whose copy passes
   both this check and 4a. Only 1.26.0.2 is known to pass, and 1.26.33.1 and later are reported not to. Each candidate
-  is a download of about 1 GB, by Nasir.
+  is a download of about 1 GB, by Nasir. Put its library in place of the one in `$FILES/substitutes`: the script
+  refuses to choose between two.
 - From: [ADR-013](../decisions/ADR-013-libmaesdk-substitute.md) decisions 1 and 2.
 
-### 4d. Names the engine hooks
+### 4d. Names the engine replaces or calls
 
-```sh
-. ~/bmac-new/env.sh
-quoted "$ENGINE"/mcpelauncher-core/src "$ENGINE"/mcpelauncher-client/src > "$WORK/out/engine.names"
-sort -u "$WORK/out/old.exports" "$WORK/out/old.imports" > "$WORK/out/old.all"
-sort -u "$WORK/out/new.exports" "$WORK/out/new.imports" > "$WORK/out/new.all"
-comm -23 "$WORK/out/old.all" "$WORK/out/new.all" |
-  awk 'NR == FNR { hooked[$1]; next } $2 in hooked || $2 ~ /^Java_/' "$WORK/out/engine.names" -
-```
+The names the engine looks for in the game and does not find, or finds only in another library. The engine drops such a
+hook without an error. `JNI_OnLoad` stands with its library, as in `JNI_OnLoad(libPlayFabMultiplayer.so)`: the engine
+calls it in PlayFab, FMOD and the game's main library, and goes on without a word when it is not there.
 
-It lists each name that the engine looks for and that 1.26.71.1 has but the new version lacks, or has in another
-library. The engine drops such a hook without an error.
-
-- **Good:** nothing.
-- **If it prints names:** look for the new spelling with `grep getifaddrs "$WORK/out/new.exports"`, for example, and add
-  it in the engine beside the old one. The ones that stopped 1.26.71.1 were the `getifaddrs` pair, which moved from
-  `rtc::` to `webrtc::`, and the `Java_com_xbox_httpclient_*` names, which have to come from
-  `libHttpClient.Android.so`. Without either, no world loads.
+- **If it prints names:** look for the new spelling, for example with
+  `exports "$NEW/lib/arm64-v8a/libminecraftpe.so" | grep getifaddrs`, and add it in the engine beside the old one. Then
+  add the old one to `not_expected` in the script, which lists the names the engine looks for that 1.26.71.1 plays
+  without.
+- The ones that stopped 1.26.71.1 were the `getifaddrs` pair, which moved from `rtc::` to `webrtc::`, and the
+  `Java_com_xbox_httpclient_*` names. No world loads without the pair, or without those names in
+  `libHttpClient.Android.so` or `libminecraftpe.so`. PlayFab's copies of them do not count.
 - `Found hook:` lines in a game's log prove nothing: they appear for names the game does not have.
 - From: ADR-013 "What breaks per release", [ADR-014](../decisions/ADR-014-local-world-join.md) "The cause".
 
-### 4e. System functions
+### 4e. System functions and libraries
 
-```sh
-. ~/bmac-new/env.sh
-quoted "$ENGINE"/libc-shim/src "$ENGINE"/mcpelauncher-core "$ENGINE"/mcpelauncher-client \
-  "$ENGINE"/minecraft-imported-symbols > "$WORK/out/engine.provides"
-comm -23 <(names "$WORK/out/new.imports") <(names "$WORK/out/new.exports") | comm -23 - "$WORK/out/engine.provides"
-```
+The functions the game, or a library bmac puts in, takes from Android and the engine does not provide, and the libraries
+they load that nobody has. Names that the engine's source holds only in a comment or for Linux count as missing.
 
-It lists the functions the game takes from Android that the engine does not name as one it provides.
-
-- **Good:** these five and no other: `dl_iterate_phdr`, `dlclose`, `dlerror`, `dlopen`, `dlsym`. The engine's linker
-  provides them itself. The other 545 of the 550 functions 1.26.71.1 takes from Android are named. That a name is there
-  does not prove that it works; step 7 does.
-- **Leave `mcpelauncher-linker` out of the search.** It holds Android's own list of every libc function, so a function
-  that the engine lacks would look provided.
-- **If it prints another name,** first see whether it is Android's at all: a name also appears here when one of the
-  game's own libraries stopped exporting it. `grep -w NAME "$WORK/out/old.exports"` shows which library had it, and 4b
-  and 4c check the two that bmac replaces.
+- **If it prints a function,** first see whether it is Android's at all: a name also appears here when one of the
+  game's own libraries stopped exporting it. `each exports "$OLD" | grep -w NAME` shows which library had it. A game
+  library that the engine replaces, such as `libMallocRedirect.so`, does not count as having it.
 - **If it is Android's,** the game stops at start with `cannot locate symbol`, as 1.26.71.1 did on `pthread_sigmask`.
   Look in upstream's libc-shim first (step 2).
+- **If it prints a library:** when `$OLD` has it, the download may be incomplete. Otherwise it is one of Android's that
+  the engine lacks.
 - From: [latest-release.md](latest-release.md) "Builds tried", ADR-010 "Consequences".
 
 ### 4f. Java calls and GL functions
 
 ```sh
 . ~/bmac-new/env.sh
+for kind in signatures gl_names; do
+  each $kind "$OLD" > "$WORK/out/old.$kind"
+  each $kind "$NEW" > "$WORK/out/new.$kind"
+done
+wc -l "$WORK"/out/old.* "$WORK"/out/new.*
 comm -13 "$WORK/out/old.signatures" "$WORK/out/new.signatures"
 comm -13 <(names "$WORK/out/old.gl_names") <(names "$WORK/out/new.gl_names")
 ```
 
-- **Good:** nothing from either.
+- **Good:** no count is 0, and nothing after them. 1.26.71.1 has 339 signatures and 207 GL names. After a
+  `command not found` or another error, an empty answer means nothing.
 - **A new Java signature** is a hint, not a blocker. Expect `(JJ)V` or similar in `libHttpClient.Android.so`: the 1.27
   betas call `doRequestAsync` with a second number, and the engine already has that form. A new method that uses an old
   signature does not show here. Step 9 finds those.
@@ -507,7 +494,7 @@ file existed to try.
 | 1 | `versions remote --all` | `check` and `download`: they need Nasir's account. Last run in S-10 |
 | 2 | All | |
 | 3 | All, from a test folder in place of the real data folder, with the engine's source copied from the shared cache first. Also a second run, a clean start, and `trybmac` and `trysmoke` in a shell without `env.sh` | |
-| 4 | All, with 1.26.71.1 as both the old and the new version. 4b to 4f were also run on copies with changed names, and reported each one | A comparison of two different versions. 4a on a `libminecraftpe.so` that leaves imports open |
+| 4 | All, with 1.26.71.1 as both the old and the new version. The script was also run on 2026-12-24 on copies with one fault each: a swapped library, a changed name, imports left open, a missing or damaged file, no engine source, no room for the lists. It reported each one | Two different versions |
 | 5 | All, with the code of 1.27.0.22. Without the `sed` line the build gives `bmac-1`'s sha256 | The game with that mod |
 | 6 | All, with 1.26.71.1's files under another version's name | |
 | 7, 8 | The `grep` lines, on the log of an earlier 1.26.71.1 run, and `content worlds` | The launches. The smoke launch and a world last passed on 1.26.71.1 in T-129 |
