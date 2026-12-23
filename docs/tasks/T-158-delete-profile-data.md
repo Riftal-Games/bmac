@@ -3,7 +3,7 @@ id: T-158
 title: Delete a profile's worlds and game data when asked to
 milestone: M2
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
