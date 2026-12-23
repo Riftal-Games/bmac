@@ -3,7 +3,7 @@ id: T-136
 title: Duplicate a profile from its options menu
 milestone: M2
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-135, T-133]
 e2e: true
 paths:

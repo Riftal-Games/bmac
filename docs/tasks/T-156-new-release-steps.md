@@ -3,7 +3,7 @@ id: T-156
 title: Write down the steps for adding a new Minecraft release
 milestone: M1
 area: docs
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -37,3 +37,5 @@ docs/upstream/new-release.md lists, in order, what it takes to make bmac play a 
   (ADR-017).
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, then PASS again after a second commit that corrected the system function check and keeps every step from 3 on away from the real data folder. The main session then moved the work folder from /tmp to the home folder and added how to resume; its first block was tried in zsh and bash. Steps that launch a new version are untested until 1.27 is out.
