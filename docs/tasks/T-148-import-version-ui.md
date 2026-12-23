@@ -3,7 +3,7 @@ id: T-148
 title: Import a game version folder from Settings
 milestone: M3b
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-147, T-139]
 e2e: true
 paths:

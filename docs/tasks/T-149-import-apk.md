@@ -3,7 +3,7 @@ id: T-149
 title: Import a game version from APK files with bmac versions import
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-146]
 e2e: false
 paths:
