@@ -30,5 +30,7 @@ The Worlds, Add-ons and Resource packs tabs pass T-152's design and keyboard che
 - The check is in T-152's Context. After T-152 because both can change the shared styles and menu parts.
 - Screenshots come from the E2E WebDriver into e2e/screenshots, not from screen recording (T-152's Context).
 - Files: ContentTabs.tsx, WorldsTable.tsx, PackList.tsx, RowMenu.tsx, contentParts.tsx.
+- From T-139: at 1100x720 the sidebar cuts a profile's state off, as in "99.0.9.01 · Not downloa…". A real version name
+  is as long.
 
 ## Log

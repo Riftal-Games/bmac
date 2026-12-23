@@ -3,7 +3,7 @@ id: T-139
 title: Delete installed game versions from Settings
 milestone: M5
 area: ui
-status: in_progress
+status: done
 depends_on: [T-138, T-160]
 e2e: true
 paths:
@@ -45,3 +45,5 @@ The player can delete a game version from this Mac in Settings.
 - A delete can wait: up to 30 seconds for another bmac, and for as long as a profile copy runs.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): PASS twice. E2E: real deletes of made-up versions passed in 9 of 9 runs. One of those runs failed in content.e2e.ts, because a window of another run took the focus and closed a menu (T-162). Not covered end to end: Delete, Download and Play while a download or a delete runs.
