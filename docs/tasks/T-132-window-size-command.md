@@ -3,7 +3,7 @@ id: T-132
 title: Expose a profile's window size as a Tauri command
 milestone: M2
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-131]
 e2e: false
 paths:
@@ -31,5 +31,7 @@ The app can save or clear a profile's window size through a thin `profiles_set_w
 
 ## Context
 - Shape as `profiles_set_version` in src-tauri/src/profiles.rs and its `*_from` function.
+- An out-of-range size is its own error, `BadWindowSize` from `WindowSize::new`, not a `ProfileError`: take raw numbers,
+  build the size, and map that error to its kind.
 
 ## Log

@@ -35,5 +35,7 @@ The profile's options menu has "Window size", which opens a sheet to pick the si
   profileText.ts and says only what the player acts on.
 - A running game keeps its size, so the item stays on while the game runs.
 - Radix menus open on pointerdown; the E2E spec opens them with the keyboard (T-048 Context).
+- A window larger than the screen opens partly off it (seen at 1600x900 on a 1512-point-wide display). Offer only the
+  sizes that fit the screen the app is on, in points, plus the default and a size already saved.
 
 ## Log

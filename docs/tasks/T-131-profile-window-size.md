@@ -3,7 +3,7 @@ id: T-131
 title: Open a profile's game at the window size saved in the profile
 milestone: M2
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -55,3 +55,5 @@ A profile can hold a window size, set with `bmac profiles set-window`, that its 
   game runs from the real data folder, or set `BMAC_CORE_CACHE` to a scratch copy of the engine.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, no blocking findings. A profile set to 1600x900 opened a 1600x900 content area, one without a size 1280x720. A copy of a real schema 1 file kept every id, name, version, order and `next_id`; an older build refuses a schema 2 file and leaves it as it is. Full gate PASS.
