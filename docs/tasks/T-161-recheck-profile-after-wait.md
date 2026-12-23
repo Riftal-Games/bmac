@@ -9,6 +9,7 @@ e2e: false
 paths:
   - crates/launcher-core/src/launch/**
   - crates/launcher-core/src/content/**
+  - crates/launcher-core/src/profiles/**
   - crates/launcher-cli/tests/**
 ---
 
@@ -22,6 +23,8 @@ A launch or an import that overlaps a profile's delete never starts that profile
 - [ ] An import that overlaps a delete of its profile either finishes before the delete or is refused, and leaves no
       folder of the deleted profile. Tests.
 - [ ] A launch or import that overlaps nothing behaves as before.
+- [ ] A delete with data ends after a fixed number of permission rounds, does not remove anything on another volume
+      mounted inside the profile, and treats a leftover that Finder gave a `.DS_Store` file as a leftover. Tests.
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Out of scope
@@ -35,5 +38,7 @@ A launch or an import that overlaps a profile's delete never starts that profile
   `profile-data/<id>` again for a profile deleted meanwhile.
 - launch/mod.rs has its own `"game-cache"` beside `paths::GAME_CACHE_DIR`; use the one in paths.rs.
 - Lock order: the claim first, then the profiles lock.
+- From T-158's second review: the permission loop in profiles/delete.rs has no upper bound (a mutation made it spin with
+  the claim held), and a volume mounted inside the profile's folder is emptied.
 
 ## Log

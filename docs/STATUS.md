@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-136 (Duplicate in a profile's options menu)
-In progress: T-130, T-139, T-158. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Last merged: T-158 (bmac can delete a profile with its worlds; the app does not yet)
+In progress: T-130, T-139. T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-161 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -259,7 +259,7 @@ whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
 | T-140 | Set a profile's graphics options with bmac profiles set-graphics | backend | S-18, T-131 | todo |
 | T-141 | Expose a profile's graphics options as Tauri commands | backend | T-140 | todo |
 | T-142 | Choose a profile's graphics options beside its window size | ui | T-141, T-133 | todo |
-| T-158 | Delete a profile's worlds and game data when asked to | backend | - | in_progress |
+| T-158 | Delete a profile's worlds and game data when asked to | backend | - | done |
 | T-159 | Warn that deleting a profile deletes its worlds | ui | T-158, T-136 | todo |
 | T-161 | Look for the profile again after a launch or import has waited | backend | T-158 | todo |
 

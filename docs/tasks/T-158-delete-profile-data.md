@@ -3,7 +3,7 @@ id: T-158
 title: Delete a profile's worlds and game data when asked to
 milestone: M2
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -48,3 +48,5 @@ Deleting a profile can also remove everything bmac keeps for that profile on dis
   them for a duplicate's temp folder. `aside-*` folders that T-157 sets aside stay out of reach.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS twice; 612 random kills, no listed profile lost a file. The app still keeps the data until T-159. A kill in the moment between the list and the moves leaves files that nothing removes. The rest is in T-161.
