@@ -3,7 +3,7 @@ id: T-159
 title: Warn that deleting a profile deletes its worlds
 milestone: M2
 area: ui
-status: in_progress
+status: done
 depends_on: [T-158, T-136, T-161]
 e2e: true
 paths:
@@ -43,3 +43,5 @@ Deleting a profile in the app says that its worlds go with it, and removes them.
   that says what is running.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): PASS twice; E2E: PASS, four full runs in a row on the committed code. A confirmed delete removed the profile's three folders and left everything else byte for byte. After a delete the focus is on the selected profile's sidebar row, as T-045 says. Not covered in the real app: files left behind, a full disk, an unreadable world list, a double click. Known: if the profile is gone with files left and the list cannot be read either, no line says so after Retry; a world added from outside bmac while the dialog is open leaves the number old.
