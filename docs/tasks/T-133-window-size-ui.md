@@ -3,7 +3,7 @@ id: T-133
 title: Choose a profile's window size from its options menu
 milestone: M2
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-132]
 e2e: true
 paths:

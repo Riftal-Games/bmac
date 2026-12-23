@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-131 (window size saved in the profile)
-In progress: S-17, S-19, T-132. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Last merged: T-132 (window size command)
+In progress: S-17, S-19, T-133, T-137. T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-159 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 0f6d546); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -242,13 +242,13 @@ Decided (Nasir, 2026-12-23):
 | id | title | area | depends on | status |
 |---|---|---|---|---|
 | T-131 | Open a profile's game at the window size saved in the profile | backend | - | done |
-| T-132 | Expose a profile's window size as a Tauri command | backend | T-131 | in_progress |
-| T-133 | Choose a profile's window size from its options menu | ui | T-132 | todo |
+| T-132 | Expose a profile's window size as a Tauri command | backend | T-131 | done |
+| T-133 | Choose a profile's window size from its options menu | ui | T-132 | in_progress |
 | T-134 | Duplicate a profile's settings with bmac profiles duplicate | backend | T-131 | todo |
 | T-157 | Copy a profile's worlds, packs and game options into its duplicate | backend | T-134 | todo |
 | T-135 | Expose duplicating a profile as a Tauri command | backend | T-157 | todo |
 | T-136 | Duplicate a profile from its options menu | ui | T-135, T-133 | todo |
-| T-137 | Delete an installed game version with bmac versions delete | backend | - | todo |
+| T-137 | Delete an installed game version with bmac versions delete | backend | - | in_progress |
 | T-138 | Expose deleting an installed game version as a Tauri command | backend | T-137 | todo |
 | T-139 | Delete installed game versions from Settings | ui | T-138 | todo |
 | S-18 | Find which graphics options change 1.26.71.1 when bmac sets them (ADR-018) | docs | - | todo |

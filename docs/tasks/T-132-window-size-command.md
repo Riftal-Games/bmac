@@ -3,7 +3,7 @@ id: T-132
 title: Expose a profile's window size as a Tauri command
 milestone: M2
 area: backend
-status: in_progress
+status: done
 depends_on: [T-131]
 e2e: false
 paths:
@@ -35,3 +35,5 @@ The app can save or clear a profile's window size through a thin `profiles_set_w
   build the size, and map that error to its kind.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, no blocking findings. The changed guard test is as strict as before, shown by mutations. The command has not been called from a real web view yet; T-133's E2E does that. Full gate PASS.

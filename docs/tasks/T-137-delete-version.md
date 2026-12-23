@@ -3,7 +3,7 @@ id: T-137
 title: Delete an installed game version with bmac versions delete
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
