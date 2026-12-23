@@ -37,8 +37,8 @@ Deleting a profile can also remove everything bmac keeps for that profile on dis
 ## Context
 - Decided (Nasir, 2026-12-23): deleting a profile deletes its worlds too, with a clear warning first. The app must not
   delete worlds before that warning exists, so the default stays as it is until T-159.
-- Order: rename the data aside under a name no profile uses, write the profile list, then delete what was set aside.
-  A crash halfway must not leave a listed profile without its worlds; say in the report what each crash point leaves.
+- A crash halfway must not leave a listed profile without its worlds, so the profile list is written before the data is
+  set aside and removed. Say in the report what each crash point leaves.
 - `launch::claim` gives the running-game rule. Paths: `paths::profile_data_dir` and its neighbours in paths.rs.
 - Run `bmac` from this task only as a debug build with `BMAC_DATA_DIR` set to a test data folder with made-up data.
 - Since T-157 every change to `profiles.json` runs under the profiles lock, and a duplicate holds `launch::claim` while
