@@ -3,7 +3,7 @@ id: T-157
 title: Copy a profile's worlds, packs and game options into its duplicate
 milestone: M2
 area: backend
-status: in_progress
+status: done
 depends_on: [T-134]
 e2e: false
 paths:
@@ -57,3 +57,5 @@ A profile made with `bmac profiles duplicate` starts with the source's worlds, p
 - Answered (Nasir, 2026-12-23): a duplicate copies the worlds, packs and game options, not the Xbox sign-in.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, then PASS again after a second commit for locked files, a folder that cannot be moved aside, a 10 second limit on the profiles lock, development packs and four more sign-in lines. A real world opens from the duplicate in 1.26.71.1. A duplicate's first start shows Minecraft's sign-in page. Not checked with a signed-in profile or a Marketplace world. Accepted: a hard link that someone puts into a hidden .duplicate-* folder can lose its Finder lock.
