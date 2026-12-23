@@ -32,9 +32,12 @@ default branch `ng`.
 | mcpelauncher-client | `1c13731` | `src/jni/jni_support.cpp` | Upstream `08d61112`. The newer text input is set up only from 1.26.50 on, because upstream saw it break typing on 1.26.33.1. 1.26.71.1 does the same as before and logs `using textinput connection`. No conflict: the T-071 exit handling is elsewhere in the file (T-128; ADR-017) |
 | mcpelauncher-client | `7cfad0b` | `src/jni/main_activity.cpp` | Upstream `c96e2b86`, the `main_activity.cpp` part only. Removes a debugging dump of all Java classes, about 8 ms each time the game releases the mouse pointer. Conflict in `src/window_callbacks.cpp`, where it edits a line of the scrolling commit `74a53e84`: settled with bmac's code, because that commit is not taken, so the file is unchanged and the saving window close (T-072) with it (T-128; ADR-017) |
 | mcpelauncher-core | `bc95ecb` | `src/minecraft_utils.cpp` | 1.26.71.1 renamed `rtc::` to `webrtc::`; the `getifaddrs`/`freeifaddrs` replacement goes by mangled name and was dropped without an error. ADR-013 |
+| mcpelauncher-core | `95101f7` | `src/crash_handler.cpp`, `src/minecraft_utils.cpp` | Upstream `6a5eccf0`. On macOS arm64 the 26.70 start-up fault repair runs for signal 11 (SIGSEGV) only, not for every caught signal; 1.26.71.1's fault arrives as 11. Adds the same repair for Linux x86_64, which bmac does not build. If a later release stops at start, check the signal number first. No conflict: `bc95ecb` is elsewhere in `minecraft_utils.cpp` (T-129; ADR-017) |
+| mcpelauncher-core | `d779b3b` | `src/crash_handler.cpp`, `src/minecraft_utils.cpp` | Upstream `b6ae1d93`. Moves the Linux arm64 repair into the crash handler and removes the old one. The macOS arm64 objects are byte-identical; taken so that upstream's next start-up repair applies without a conflict (T-129; ADR-017) |
+| mcpelauncher-core | `d68285f` | `src/crash_handler.cpp` | Upstream `4fc11a6b`. Registers that Linux arm64 repair. The macOS arm64 objects are byte-identical (T-129; ADR-017) |
 | libc-shim | `89cbdd5` | `src/pthreads.cpp` | macOS has no `pthread_condattr_setclock`: a `CLOCK_MONOTONIC` condition variable compared its deadline with the wall clock, so every bounded wait returned at once. Affects every game version on macOS. ADR-013 |
 
-Each `bmac` branch, and the default branch of every other repository, also ends in one commit that adds the
+Each `bmac` branch, and the default branch of every other repository, also carries one commit that adds the
 README note about where the repository comes from.
 
 ## Changes in bmac-core
@@ -74,6 +77,8 @@ README note about where the repository comes from.
 | `0f6d546` | bmac-core | `README.md` | Lists that fix among the client's changes (T-121) |
 | `7b0626f` | bmac-core (submodule pin) | `mcpelauncher-client` to `7cfad0b` | The three upstream commits taken before Minecraft 1.27 above (T-128) |
 | `8e235c1` | bmac-core | `README.md` | Lists them among the client's changes (T-128) |
+| `4af7e09` | bmac-core (submodule pin) | `mcpelauncher-core` to `d68285f` | The three upstream commits taken before Minecraft 1.27 above (T-129) |
+| `04160fe` | bmac-core | `README.md` | Lists them among the core's changes (T-129) |
 
 The rows from `1ae00fa` to `47d4314` that name `bmac-prepare.sh` or a file under `patches/` are the history of
 those changes as patch files; `65d4b9f` removes both.
