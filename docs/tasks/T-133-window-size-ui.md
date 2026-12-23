@@ -37,5 +37,7 @@ The profile's options menu has "Window size", which opens a sheet to pick the si
 - Radix menus open on pointerdown; the E2E spec opens them with the keyboard (T-048 Context).
 - A window larger than the screen opens partly off it (seen at 1600x900 on a 1512-point-wide display). Offer only the
   sizes that fit the screen the app is on, in points, plus the default and a size already saved.
+- `profiles_set_window` takes `window` as `{width, height}` in whole numbers, or null. Leaving `window` out clears the
+  size, so always send it. An out-of-range size rejects as `bad_window_size`. This task's E2E is the first real call.
 
 ## Log
