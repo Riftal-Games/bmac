@@ -3,7 +3,7 @@ id: T-161
 title: Look for the profile again after a launch or import has waited
 milestone: M2
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-158]
 e2e: false
 paths:

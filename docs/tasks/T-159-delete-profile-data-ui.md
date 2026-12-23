@@ -4,7 +4,7 @@ title: Warn that deleting a profile deletes its worlds
 milestone: M2
 area: ui
 status: todo
-depends_on: [T-158, T-136]
+depends_on: [T-158, T-136, T-161]
 e2e: true
 paths:
   - ui/src/ipc/profiles.ts
