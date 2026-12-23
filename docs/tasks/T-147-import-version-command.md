@@ -3,7 +3,7 @@ id: T-147
 title: Import a game version folder picked in a native panel through a Tauri command
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-146]
 e2e: false
 paths:
