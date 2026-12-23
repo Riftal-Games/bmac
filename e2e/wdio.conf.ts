@@ -21,8 +21,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // The specs share one data folder and one mock, so each starts from what the ones before it left. google-download
 // installs the newest version that play, content and library use. content removes what it imports, and library signs
-// out, so it runs last.
-const specOrder = ["app-version", "google-download", "play", "content", "library"].map((name) => `${name}.e2e.ts`);
+// out. the app quits after window-size, which loses the in-memory sign-in, so it and window-size-relaunch run last.
+const specOrder = [
+  "app-version",
+  "google-download",
+  "play",
+  "content",
+  "library",
+  "window-size",
+  "window-size-relaunch",
+].map((name) => `${name}.e2e.ts`);
 // Recursive, so a spec in a subfolder shows up as unordered instead of never running.
 const specFiles = readdirSync(path.join(root, "e2e/specs"), { recursive: true, encoding: "utf8" }).filter((file) =>
   file.endsWith(".e2e.ts"),
@@ -38,6 +46,9 @@ const logs = path.join(root, "e2e/logs");
 const mockBinary = path.join(root, "target/debug/examples/mock_google");
 // The stand-in game client (T-061), built below.
 const fakeGame = path.join(root, "target/debug/examples/fake_game");
+// Built by `pnpm run build-app`.
+const appBinary = path.join(root, "target/debug/bmac-app");
+const port = Number(process.env.BMAC_WDIO_PORT ?? 4445);
 
 // The app's environment is fixed for the whole run, and fake_game reads `FAKE_GAME_EXIT` from it. So the app's
 // `BMAC_GAME_CLIENT` is a link the play spec points at fake_game itself or at this program, which starts fake_game
@@ -59,6 +70,26 @@ fn main() {
 function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
   const done = spawnSync(command, args, { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] });
   if (done.status !== 0) throw new Error(`${command} ${args.join(" ")} failed with ${done.status ?? done.signal}`);
+}
+
+/** Quits the app serving `port`, which must be this checkout's, and writes its pid to `record`. */
+async function quitApp(port: number, record: string) {
+  const output = (command: string, args: string[]) => spawnSync(command, args, { encoding: "utf8" }).stdout.trim();
+  const pid = Number(output("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]));
+  const command = output("ps", ["-o", "command=", "-p", String(pid)]);
+  if (command !== appBinary) throw new Error(`port ${port} is served by "${command}", not ${appBinary}`);
+  process.kill(pid, "SIGTERM");
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      break;
+    }
+    if (Date.now() > deadline) throw new Error(`the app, ${pid}, did not quit`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  writeFileSync(record, String(pid));
 }
 
 let mock: ChildProcess | undefined;
@@ -140,10 +171,10 @@ export const config: WebdriverIO.Config = {
     [
       "tauri",
       {
-        // Built by `pnpm run build-app`: a debug build with the `e2e` feature and embedded UI.
-        appBinaryPath: path.join(root, "target/debug/bmac-app"),
+        // A debug build with the `e2e` feature and embedded UI.
+        appBinaryPath: appBinary,
         driverProvider: "embedded",
-        embeddedPort: Number(process.env.BMAC_WDIO_PORT ?? 4445),
+        embeddedPort: port,
         // The app's own environment: the service spawns it with `{ ...process.env, ...env }`, so this wins over
         // the shell. The in-memory token store keeps E2E runs away from the real macOS Keychain, and the endpoint
         // overrides send every request to the local mock (debug builds only).
@@ -175,6 +206,13 @@ export const config: WebdriverIO.Config = {
   logLevel: "warn",
   outputDir: path.join(root, "e2e/logs"),
   mochaOpts: { ui: "bdd", timeout: 60_000, rootHooks: { beforeEach: requireDrawing } },
+  // The relaunch for window-size-relaunch: after the session, which needs the app to end, and before the next spec
+  // file, for which the Tauri service starts an app that no longer answers.
+  afterSession: async (_config, _capabilities, specs) => {
+    if (specs.some((spec) => spec.endsWith("/window-size.e2e.ts"))) {
+      await quitApp(port, path.join(dataDir, "e2e-quit-pid"));
+    }
+  },
   onComplete: () => {
     mock?.stdin?.end();
     if (mock) {

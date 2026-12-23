@@ -6,8 +6,8 @@ import { useProfiles } from "./useProfiles";
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
-const first = [{ id: "p1", name: "Default", version: null }];
-const second = [...first, { id: "p2", name: "Survival", version: "1.21.72.01" }];
+const first = [{ id: "p1", name: "Default", version: null, window: null }];
+const second = [...first, { id: "p2", name: "Survival", version: "1.21.72.01", window: null }];
 
 describe("useProfiles", () => {
   beforeEach(() => {

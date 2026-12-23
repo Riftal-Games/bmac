@@ -4,7 +4,7 @@ import { Spinner } from "../google/Spinner";
 import { profilesDelete, profilesRename, type Profile, type ProfileErrorKind } from "../ipc/profiles";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { MenuContent, MenuItem, menuTrigger } from "./menu";
-import { MoreIcon, PencilIcon, TrashIcon } from "./icons";
+import { MoreIcon, PencilIcon, TrashIcon, WindowIcon } from "./icons";
 import {
   DELETE,
   deleteQuestion,
@@ -12,23 +12,26 @@ import {
   PROFILE_OPTIONS,
   RENAME,
   renameFailure,
+  WINDOW_SIZE,
 } from "./profileText";
 import { FailureLine, NameField, primary, quiet, Sheet } from "./Sheet";
 
 /**
- * The "…" button right of the profile's name, with Rename and Delete. Delete is off, saying why, when the frame
- * gives a reason.
+ * The "…" button right of the profile's name, with Rename, Window size and Delete. Delete is off, saying
+ * why, when the frame gives a reason.
  * The dialogs belong to the frame, which outlives this header.
  */
 export function ProfileOptions({
   deleteOff,
   onRename,
+  onWindowSize,
   onDelete,
   triggerRef,
 }: {
   /** Why Delete is off, or null when it is on. */
   deleteOff: string | null;
   onRename: () => void;
+  onWindowSize: () => void;
   onDelete: () => void;
   triggerRef?: Ref<HTMLButtonElement>;
 }) {
@@ -59,6 +62,7 @@ export function ProfileOptions({
         }}
       >
         <MenuItem icon={<PencilIcon />} label={RENAME} onSelect={choose(onRename)} />
+        <MenuItem icon={<WindowIcon />} label={WINDOW_SIZE} onSelect={choose(onWindowSize)} />
         <MenuItem
           icon={<TrashIcon />}
           label={DELETE}

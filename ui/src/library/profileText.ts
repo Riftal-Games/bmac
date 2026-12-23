@@ -1,5 +1,5 @@
 import type { GameErrorKind, GameOutcome, GameState } from "../ipc/game";
-import type { ProfileErrorKind } from "../ipc/profiles";
+import type { ProfileErrorKind, WindowSize } from "../ipc/profiles";
 import type { DownloadErrorKind } from "../ipc/versions";
 
 export const NOT_DOWNLOADED = "Not downloaded";
@@ -59,6 +59,26 @@ export function createFailure(kind: ProfileErrorKind): string {
 export const PROFILE_OPTIONS = "Profile options";
 export const RENAME = "Rename";
 export const DELETE = "Delete";
+export const WINDOW_SIZE = "Window size";
+export const DEFAULT_SIZE = "Default";
+export const SAVE = "Save";
+
+export function sizeLabel({ width, height }: WindowSize): string {
+  return `${width} × ${height}`;
+}
+
+/** The Window size sheet's one line when saving fails. A profile already gone closes the sheet instead. */
+export function windowFailure(kind: ProfileErrorKind): string {
+  switch (kind) {
+    case "bad_window_size":
+      return "Choose another size.";
+    case "disk":
+      return "Couldn't save the size. Check your Mac's free space, then try again.";
+    default:
+      return "Couldn't save the size. Try again.";
+  }
+}
+
 /** Why Delete is off in the options menu: the backend's `last_profile` rule, checked before the player meets it. */
 export const KEEP_ONE_PROFILE = "Keep at least one profile";
 /** Why Delete is off for the profile whose game is starting, running or stopping, which only that profile can stop. */

@@ -5,12 +5,13 @@ import {
   profilesList,
   profilesRename,
   profilesSetVersion,
+  profilesSetWindow,
 } from "./profiles";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
-const main = { id: "p-1", name: "Main", version: "1.21.72.01" };
+const main = { id: "p-1", name: "Main", version: "1.21.72.01", window: null };
 
 describe("profile IPC wrappers", () => {
   beforeEach(() => {
@@ -20,20 +21,26 @@ describe("profile IPC wrappers", () => {
   it("lists the profiles with only the contract's fields", async () => {
     invoke.mockResolvedValue([
       { ...main, path: "/Users/someone/Library/Application Support/bmac" },
-      { id: "p-2", name: "Fresh", version: null },
+      {
+        id: "p-2",
+        name: "Fresh",
+        version: null,
+        window: { width: 1600, height: 900, path: "/Users/someone" },
+      },
     ]);
 
     const profiles = await profilesList();
 
     expect(invoke).toHaveBeenCalledWith("profiles_list");
-    expect(profiles).toEqual([main, { id: "p-2", name: "Fresh", version: null }]);
+    expect(profiles).toEqual([main, { id: "p-2", name: "Fresh", version: null, window: { width: 1600, height: 900 } }]);
     expect(JSON.stringify(profiles)).not.toContain("someone");
   });
 
   it("creates a profile with the backend's argument names, a null version included", async () => {
-    invoke.mockResolvedValue({ id: "p-3", name: "Survival", version: null });
+    const made = { id: "p-3", name: "Survival", version: null, window: null };
+    invoke.mockResolvedValue(made);
 
-    await expect(profilesCreate("Survival", null)).resolves.toEqual({ id: "p-3", name: "Survival", version: null });
+    await expect(profilesCreate("Survival", null)).resolves.toEqual(made);
     expect(invoke).toHaveBeenCalledWith("profiles_create", { name: "Survival", version: null });
   });
 
@@ -51,7 +58,20 @@ describe("profile IPC wrappers", () => {
     expect(invoke).toHaveBeenLastCalledWith("profiles_delete", { id: "p-1" });
   });
 
+  it("saves a window size, sending null as itself so the default is stored", async () => {
+    const size = { width: 1920, height: 1080 };
+    invoke.mockResolvedValueOnce({ ...main, window: size });
+    await expect(profilesSetWindow("p-1", size)).resolves.toEqual({ ...main, window: size });
+    expect(invoke).toHaveBeenLastCalledWith("profiles_set_window", { id: "p-1", window: size });
+
+    invoke.mockResolvedValueOnce(main);
+    await expect(profilesSetWindow("p-1", null)).resolves.toEqual(main);
+    expect(invoke.mock.lastCall?.[1]).toStrictEqual({ id: "p-1", window: null });
+  });
+
   it.each([
+    ["a window missing a side", () => profilesSetWindow("p-1", null), { ...main, window: { width: 1600 } }],
+    ["a window that is a string", () => profilesSetWindow("p-1", null), { ...main, window: "1600x900" }],
     ["a list that is not an array", () => profilesList(), { profiles: [main] }],
     ["a list with one entry missing its id", () => profilesList(), [main, { name: "No id", version: null }]],
     ["a profile whose version is a number", () => profilesCreate("Main", null), { ...main, version: 12172 }],
@@ -62,7 +82,9 @@ describe("profile IPC wrappers", () => {
     await expect(call()).rejects.toBe("unknown");
   });
 
-  it.each(["bad_profile_name", "unknown_profile", "last_profile", "bad_name", "disk", "unusable", "forbidden"])(
+  const kinds = ["bad_profile_name", "unknown_profile", "last_profile", "bad_name", "bad_window_size"];
+
+  it.each([...kinds, "disk", "unusable", "forbidden"])(
     "rejects with the backend's %s kind",
     async (kind) => {
       invoke.mockRejectedValue(kind);

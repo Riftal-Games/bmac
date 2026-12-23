@@ -121,6 +121,15 @@ export function PencilIcon() {
   );
 }
 
+export function WindowIcon() {
+  return (
+    <Icon size={16}>
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="M3 10h18" />
+    </Icon>
+  );
+}
+
 export function TrashIcon() {
   return (
     <Icon size={16}>

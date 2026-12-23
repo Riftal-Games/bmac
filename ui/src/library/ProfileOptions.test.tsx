@@ -109,13 +109,17 @@ describe("The profile options menu", () => {
     channels.length = 0;
   });
 
-  it("sits right of the profile's name and offers Rename and Delete", async () => {
+  it("sits right of the profile's name and offers Rename, Window size and Delete", async () => {
     backend();
     render(<Library />);
     const menu = await openMenu();
 
     expect(heading()?.nextElementSibling).toBe(optionsButton());
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Rename", "Delete"]);
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Rename",
+      "Window size",
+      "Delete",
+    ]);
     expect(within(menu).getByRole("menuitem", { name: "Delete" })).not.toHaveAttribute("aria-disabled");
   });
 

@@ -1,13 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 
-/** One launcher profile. `version` is `null` until the profile has a game version. It holds no path. */
-export type Profile = { id: string; name: string; version: string | null };
+/** A game window's content size, in points. */
+export type WindowSize = { width: number; height: number };
+
+/**
+ * One launcher profile. `version` is `null` until the profile has a game version; `window` is `null` while its game
+ * opens at the default size. It holds no path.
+ */
+export type Profile = { id: string; name: string; version: string | null; window: WindowSize | null };
 
 /**
  * Why a profile command failed: the backend's `ErrorKind` for profiles, or `unknown` for anything outside that
  * contract. The backend's own text is never passed on. `bad_profile_name` is a name that is empty, too long or
  * draws nothing; `bad_name` is a version that is not a plain version name; `unknown_profile` is an id no profile
- * has, as when another bmac deleted it; `last_profile` refuses deleting the only profile.
+ * has, as when another bmac deleted it; `last_profile` refuses deleting the only profile; `bad_window_size` is a
+ * window size outside the backend's limits.
  */
 export type ProfileErrorKind = (typeof profileKinds)[number] | "unknown";
 
@@ -16,6 +23,7 @@ const profileKinds = [
   "unknown_profile",
   "last_profile",
   "bad_name",
+  "bad_window_size",
   "disk",
   "unusable",
   "forbidden",
@@ -25,12 +33,20 @@ function toKind(error: unknown): ProfileErrorKind {
   return profileKinds.find((kind) => kind === error) ?? "unknown";
 }
 
-// Builds a fresh profile from the three known fields, so nothing else the backend sends reaches a component.
+// An absent size is the default one, as `null` is.
+function toWindowSize(wire: unknown): WindowSize | null {
+  if (wire === null || wire === undefined) return null;
+  const { width, height } = wire as Record<string, unknown>;
+  if (!Number.isInteger(width) || !Number.isInteger(height)) throw "unknown" satisfies ProfileErrorKind;
+  return { width: width as number, height: height as number };
+}
+
+// Builds a fresh profile from the four known fields, so nothing else the backend sends reaches a component.
 function toProfile(wire: unknown): Profile {
-  const { id, name, version } = (wire ?? {}) as Record<string, unknown>;
+  const { id, name, version, window } = (wire ?? {}) as Record<string, unknown>;
   if (typeof id !== "string" || typeof name !== "string") throw "unknown" satisfies ProfileErrorKind;
   if (version !== null && typeof version !== "string") throw "unknown" satisfies ProfileErrorKind;
-  return { id, name, version };
+  return { id, name, version, window: toWindowSize(window) };
 }
 
 async function call(command: string, args?: Record<string, unknown>): Promise<unknown> {
@@ -64,6 +80,14 @@ export async function profilesRename(id: string, name: string): Promise<Profile>
 /** Sets the game version of the profile `id`. Rejects with a {@link ProfileErrorKind}. */
 export async function profilesSetVersion(id: string, version: string): Promise<Profile> {
   return toProfile(await call("profiles_set_version", { id, version }));
+}
+
+/**
+ * Saves the size the game of the profile `id` opens at; `null` is the default. Rejects with a
+ * {@link ProfileErrorKind}.
+ */
+export async function profilesSetWindow(id: string, window: WindowSize | null): Promise<Profile> {
+  return toProfile(await call("profiles_set_window", { id, window }));
 }
 
 /** Deletes the profile `id`; `last_profile` when it is the only one. Rejects with a {@link ProfileErrorKind}. */

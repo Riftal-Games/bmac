@@ -73,6 +73,7 @@ export type OptionsControl = {
   /** Why Delete is off, or null when it is on. */
   deleteOff: string | null;
   onRename: () => void;
+  onWindowSize: () => void;
   onDelete: () => void;
   failure: string | null;
   triggerRef?: Ref<HTMLButtonElement>;
@@ -245,6 +246,7 @@ function Header({
           <ProfileOptions
             deleteOff={options.deleteOff}
             onRename={options.onRename}
+            onWindowSize={options.onWindowSize}
             onDelete={options.onDelete}
             triggerRef={options.triggerRef}
           />

@@ -30,10 +30,11 @@ import { useLibraryDownload } from "./useLibraryDownload";
 import { modalOpen, useModalOpen } from "./useModalOpen";
 import { useProfiles } from "./useProfiles";
 import { versionChoices } from "./versionChoices";
+import { WindowSizeDialog } from "./WindowSize";
 
 type Place = "profile" | "settings";
 
-type Change = { kind: "created" | "renamed"; profile: Profile } | { kind: "deleted"; id: string };
+type Change = { kind: "created" | "renamed" | "resized"; profile: Profile } | { kind: "deleted"; id: string };
 // A change made here, drawn over the list it was made on until the list read after it lands, which holds it.
 type Edit = { base: Profile[] | null } & Change;
 
@@ -45,6 +46,10 @@ function withEdits(list: Profile[], edits: Edit[]): Profile[] {
       case "renamed":
         return drawn.map((profile) =>
           profile.id === edit.profile.id ? { ...profile, name: edit.profile.name } : profile,
+        );
+      case "resized":
+        return drawn.map((profile) =>
+          profile.id === edit.profile.id ? { ...profile, window: edit.profile.window } : profile,
         );
       case "deleted":
         return drawn.filter(({ id }) => id !== edit.id);
@@ -157,6 +162,7 @@ export function Library() {
   };
   const [renaming, setRenaming] = useState<Profile | null>(null);
   const [deleting, setDeleting] = useState<Profile | null>(null);
+  const [resizing, setResizing] = useState<Profile | null>(null);
   const [deleteFailed, setDeleteFailed] = useState<{ id: string; line: string } | null>(null);
   const optionsButton = useRef<HTMLButtonElement>(null);
   // Whether a sheet last closed on a profile that left the list, so focus goes to the profile selected in its place.
@@ -288,6 +294,10 @@ export function Library() {
       setDeleteFailed(null);
       setRenaming(profile);
     },
+    onWindowSize: () => {
+      setDeleteFailed(null);
+      setResizing(profile);
+    },
     onDelete: () => {
       setDeleteFailed(null);
       setDeleting(profile);
@@ -301,6 +311,11 @@ export function Library() {
     setRenaming(null);
   };
 
+  const onResized = (resized: Profile) => {
+    edit({ kind: "resized", profile: resized });
+    setResizing(null);
+  };
+
   // A deleted profile, or one found gone, leaves the list; null selects the first profile left.
   const removed = (id: string) => {
     edit({ kind: "deleted", id });
@@ -309,6 +324,7 @@ export function Library() {
     justRemoved.current = true;
     setRenaming(null);
     setDeleting(null);
+    setResizing(null);
   };
 
   const afterOptions = () => {
@@ -416,6 +432,13 @@ export function Library() {
         profile={renaming}
         onCancel={() => setRenaming(null)}
         onRenamed={onRenamed}
+        onGone={removed}
+        onClosed={afterOptions}
+      />
+      <WindowSizeDialog
+        profile={resizing}
+        onCancel={() => setResizing(null)}
+        onSaved={onResized}
         onGone={removed}
         onClosed={afterOptions}
       />
