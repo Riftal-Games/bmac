@@ -1,12 +1,12 @@
 import { LayoutGroup, motion } from "motion/react";
-import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { gameView, playingProfile } from "../game/gameView";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { gameView, playingProfile, type GameCheck } from "../game/gameView";
 import { useGameSession } from "../game/useGameSession";
 import { AccountCorner } from "../google/AccountCorner";
 import { PlayTermsDialog } from "../google/PlayTerms";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
 import { useGoogleTerms } from "../google/useGoogleTerms";
-import type { Profile } from "../ipc/profiles";
+import { profilesDuplicate, type Profile, type ProfileErrorKind } from "../ipc/profiles";
 import { downloadBlock } from "../versions/downloadBlock";
 import { downloadAnnouncement } from "../versions/downloadText";
 import type { DownloadState } from "../versions/useDownload";
@@ -19,7 +19,14 @@ import { NewProfileDialog } from "./NewProfile";
 import { ProfileList, type ProfilesView } from "./ProfileList";
 import { DeleteProfileDialog, RenameProfileDialog } from "./ProfileOptions";
 import { ProfilePane, type ActionControl, type OptionsControl, type VersionControl } from "./ProfilePane";
-import { deleteFailure, KEEP_ONE_PROFILE, STOP_GAME_FIRST, versionFailure } from "./profileText";
+import {
+  deleteFailure,
+  duplicateFailure,
+  KEEP_ONE_PROFILE,
+  STOP_GAME_FIRST,
+  versionFailure,
+  WAIT_FOR_DUPLICATE,
+} from "./profileText";
 import { SettingsPane } from "./SettingsPane";
 import { useChooseVersion } from "./useChooseVersion";
 import { useDeleteContent } from "./useDeleteContent";
@@ -163,7 +170,17 @@ export function Library() {
   const [renaming, setRenaming] = useState<Profile | null>(null);
   const [deleting, setDeleting] = useState<Profile | null>(null);
   const [resizing, setResizing] = useState<Profile | null>(null);
-  const [deleteFailed, setDeleteFailed] = useState<{ id: string; line: string } | null>(null);
+  // The one line under a profile's header for a duplicate or delete of it that failed.
+  // `refusedOn` marks a refusal for a running game: it is the game check from before, which the line outlasts.
+  const [optionFailure, setOptionFailure] = useState<{ id: string; line: string; refusedOn?: GameCheck } | null>(null);
+  // Counts the duplicates refused for a running game, each of which checks the game again.
+  const [refusedCopies, setRefusedCopies] = useState(0);
+  // The profile a running duplicate copies.
+  const [copyingId, setCopyingId] = useState<string | null>(null);
+  // A ref as well: two presses can land before the next render.
+  const copying = useRef(false);
+  // Where focus goes once a duplicate's answer is drawn.
+  const focusAfterCopy = useRef<"options" | "nav" | null>(null);
   const optionsButton = useRef<HTMLButtonElement>(null);
   // Whether a sheet last closed on a profile that left the list, so focus goes to the profile selected in its place.
   const justRemoved = useRef(false);
@@ -184,6 +201,18 @@ export function Library() {
   const profile =
     view.status === "ready" ? (view.profiles.find(({ id }) => id === profileId) ?? view.profiles[0] ?? null) : null;
   const selectedProfileId = place === "profile" ? (profile?.id ?? null) : null;
+  // A duplicate answers seconds after it was asked, so it reads what is shown then.
+  const shownNow = useRef(selectedProfileId);
+  useLayoutEffect(() => {
+    shownNow.current = selectedProfileId;
+  }, [selectedProfileId]);
+  useEffect(() => {
+    const target = focusAfterCopy.current;
+    if (target === null) return;
+    focusAfterCopy.current = null;
+    if (target === "options") optionsButton.current?.focus();
+    else nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+  });
 
   const installedNames = installed.state.status === "ready" ? installed.state.value : null;
   const savingVersion = profile !== null && chooser.savingId === profile.id;
@@ -196,8 +225,23 @@ export function Library() {
     installedNames?.join(",") ?? "",
     savingVersion ? "saving" : "",
     download.finishes,
+    refusedCopies,
   ].join("|");
   const game = useGameSession(profile?.id ?? null, checkKey);
+  const latestCheck = useRef(game.check);
+  useLayoutEffect(() => {
+    latestCheck.current = game.check;
+  }, [game.check]);
+  // A newer check that finds no game ends a line saying to stop one.
+  if (
+    optionFailure?.refusedOn !== undefined &&
+    game.session.status === "idle" &&
+    game.check !== optionFailure.refusedOn &&
+    game.check.status === "ready" &&
+    game.check.state.state !== "playing"
+  ) {
+    setOptionFailure(null);
+  }
   const version: VersionControl = {
     choices: versionChoices(installedNames, remote.state.status === "ready" ? remote.state.versions : null),
     loading: remote.state.status === "loading",
@@ -227,15 +271,19 @@ export function Library() {
     // Asked of the page itself, which can be ahead of the last render.
     if (takesDrop && !modalOpen()) imports.startDropped();
   });
+  const action = mainAction({
+    account: account.state,
+    terms,
+    download: download.state,
+    version: profile?.version ?? null,
+    installed: installedNames,
+    game: profile ? gameView(profile.id, game.session, game.check, checkKey) : { status: "checking" },
+  });
   const control: ActionControl = {
-    action: mainAction({
-      account: account.state,
-      terms,
-      download: download.state,
-      version: profile?.version ?? null,
-      installed: installedNames,
-      game: profile ? gameView(profile.id, game.session, game.check, checkKey) : { status: "checking" },
-    }),
+    action:
+      copyingId !== null && action.kind === "play" && action.state === "on"
+        ? { kind: "play", state: "off", reason: WAIT_FOR_DUPLICATE }
+        : action,
     running: running && profile !== null && running.name === profile.version ? running : null,
     onSignIn: account.signIn,
     onDownload: () => {
@@ -283,26 +331,72 @@ export function Library() {
     justCreated.current = false;
   };
 
+  // The copy takes the selection only from a player still on its source with no sheet open; otherwise it just
+  // joins the list.
+  const duplicate = (id: string) => {
+    if (copying.current) return null;
+    copying.current = true;
+    setCopyingId(id);
+    setOptionFailure(null);
+    const stillThere = () => shownNow.current === id && !modalOpen();
+    const done = () => {
+      copying.current = false;
+      setCopyingId(null);
+      setPlayNotice((notice) => (notice?.reason === WAIT_FOR_DUPLICATE ? null : notice));
+    };
+    return profilesDuplicate(id).then(
+      (copy) => {
+        done();
+        edit({ kind: "created", profile: copy });
+        if (!stillThere()) return;
+        setProfileId(copy.id);
+        focusAfterCopy.current = "options";
+      },
+      (kind: ProfileErrorKind) => {
+        done();
+        if (kind === "playing") {
+          setOptionFailure({ id, line: duplicateFailure(kind), refusedOn: latestCheck.current });
+          setRefusedCopies((count) => count + 1);
+          return;
+        }
+        if (kind !== "unknown_profile") {
+          setOptionFailure({ id, line: duplicateFailure(kind) });
+          return;
+        }
+        edit({ kind: "deleted", id });
+        if (!stillThere()) return;
+        setProfileId(null);
+        focusAfterCopy.current = "nav";
+      },
+    );
+  };
+
   const options: OptionsControl = {
+    // The backend refuses a duplicate while any profile's game runs.
+    duplicateOff: game.session.status === "idle" ? null : STOP_GAME_FIRST,
+    duplicating: copyingId !== null,
+    onDuplicate: () => (profile ? duplicate(profile.id) : null),
     deleteOff:
       view.status !== "ready" || view.profiles.length <= 1
         ? KEEP_ONE_PROFILE
         : profile !== null && game.session.status !== "idle" && game.session.profileId === profile.id
           ? STOP_GAME_FIRST
-          : null,
+          : profile !== null && copyingId === profile.id
+            ? WAIT_FOR_DUPLICATE
+            : null,
     onRename: () => {
-      setDeleteFailed(null);
+      setOptionFailure(null);
       setRenaming(profile);
     },
     onWindowSize: () => {
-      setDeleteFailed(null);
+      setOptionFailure(null);
       setResizing(profile);
     },
     onDelete: () => {
-      setDeleteFailed(null);
+      setOptionFailure(null);
       setDeleting(profile);
     },
-    failure: profile !== null && deleteFailed?.id === profile.id ? deleteFailed.line : null,
+    failure: profile !== null && optionFailure?.id === profile.id ? optionFailure.line : null,
     triggerRef: optionsButton,
   };
 
@@ -447,7 +541,7 @@ export function Library() {
         onCancel={() => setDeleting(null)}
         onDeleted={removed}
         onFailed={(id, kind) => {
-          setDeleteFailed({ id, line: deleteFailure(kind) });
+          setOptionFailure({ id, line: deleteFailure(kind) });
           setDeleting(null);
         }}
         onClosed={afterOptions}

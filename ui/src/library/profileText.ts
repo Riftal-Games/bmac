@@ -58,6 +58,12 @@ export function createFailure(kind: ProfileErrorKind): string {
 
 export const PROFILE_OPTIONS = "Profile options";
 export const RENAME = "Rename";
+export const DUPLICATE = "Duplicate";
+/**
+ * Why Play is off in every profile while a duplicate runs, as the backend would start the game only after the copy,
+ * and why Delete is off for the profile being copied, as the copy fails without it.
+ */
+export const WAIT_FOR_DUPLICATE = "Wait for the duplicate to finish";
 export const DELETE = "Delete";
 export const WINDOW_SIZE = "Window size";
 export const DEFAULT_SIZE = "Default";
@@ -81,7 +87,10 @@ export function windowFailure(kind: ProfileErrorKind): string {
 
 /** Why Delete is off in the options menu: the backend's `last_profile` rule, checked before the player meets it. */
 export const KEEP_ONE_PROFILE = "Keep at least one profile";
-/** Why Delete is off for the profile whose game is starting, running or stopping, which only that profile can stop. */
+/**
+ * Why an options item is off while a game is starting, running or stopping: Delete for that game's profile, which
+ * alone can stop it, and Duplicate for every profile.
+ */
 export const STOP_GAME_FIRST = "Stop the game first";
 
 /** The delete confirmation's whole question. */
@@ -104,6 +113,24 @@ export function renameFailure(kind: ProfileErrorKind): string {
 /** The profile header's one line when deleting fails. A profile already gone counts as deleted, so has no line. */
 export function deleteFailure(kind: ProfileErrorKind): string {
   return kind === "last_profile" ? `${KEEP_ONE_PROFILE}.` : "Couldn't delete the profile. Try again.";
+}
+
+const duplicateTryAgain = "Couldn't duplicate the profile. Try again.";
+
+/** The profile header's one line when duplicating fails. A profile already gone is dropped instead. */
+export function duplicateFailure(kind: ProfileErrorKind): string {
+  switch (kind) {
+    case "playing":
+      return `${STOP_GAME_FIRST}.`;
+    case "no_space":
+      return "Not enough space to duplicate. Free some up and try again.";
+    case "folder_unwritable":
+      return "Couldn't duplicate the profile. Restart your Mac and try again.";
+    case "uncopyable":
+      return "This profile has a link or special file. Remove it, then try again.";
+    default:
+      return duplicateTryAgain;
+  }
 }
 
 export const VERSIONS_FAILED = "Couldn't load versions";

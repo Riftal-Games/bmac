@@ -1,13 +1,14 @@
 import { motion } from "motion/react";
 import { DropdownMenu } from "radix-ui";
 import { useId, type ReactNode } from "react";
+import { Spinner } from "../google/Spinner";
 import { ease, focusRing } from "./motion";
 
 /** The classes of a "…" button that opens a menu. */
 export const menuTrigger = `flex size-(--control-height) shrink-0 items-center justify-center rounded-sm text-text-muted transition-[background-color,color,scale] duration-(--duration-fast) ease-(--ease-out) hover:bg-surface/60 hover:text-text active:scale-[0.94] data-[state=open]:bg-surface data-[state=open]:text-text ${focusRing}`;
 
 const item =
-  "group flex min-h-(--control-height) cursor-default items-center gap-2.5 rounded-sm px-3 text-sm text-text outline-none transition-colors duration-(--duration-fast) ease-(--ease-out) data-highlighted:bg-surface-strong aria-disabled:text-text-muted";
+  "group flex min-h-(--control-height) cursor-default items-center gap-2.5 rounded-sm px-3 text-sm text-text outline-none transition-colors duration-(--duration-fast) ease-(--ease-out) data-highlighted:bg-surface-strong aria-disabled:text-text-muted aria-busy:cursor-progress";
 
 /** A menu's raised panel, under or over its trigger. */
 export function MenuContent({
@@ -42,6 +43,8 @@ export function MenuItem({
   tone = "normal",
   disabled = false,
   focusableWhenOff = false,
+  busy = false,
+  keepOpen = false,
   onSelect,
 }: {
   icon: ReactNode;
@@ -55,28 +58,40 @@ export function MenuItem({
    * nothing else to focus.
    */
   focusableWhenOff?: boolean;
+  /** The item's call is running: it spins, takes no press and stays in the keyboard's reach. */
+  busy?: boolean;
+  /** Leaves the menu open after the item is chosen. */
+  keepOpen?: boolean;
   onSelect: () => void;
 }) {
   const id = useId();
-  const held = disabled && focusableWhenOff;
+  const off = disabled || busy;
+  const held = busy || (disabled && focusableWhenOff);
   return (
     <DropdownMenu.Item
-      disabled={disabled && !focusableWhenOff}
-      aria-disabled={disabled || undefined}
+      disabled={off && !held}
+      aria-disabled={off || undefined}
+      aria-busy={busy || undefined}
       onSelect={(event) => {
-        if (held) event.preventDefault();
-        else onSelect();
+        if (held || keepOpen) event.preventDefault();
+        if (!held) onSelect();
       }}
       aria-labelledby={`${id}-label`}
       aria-describedby={reason ? `${id}-reason` : undefined}
-      className={`${item} ${tone === "danger" && !disabled ? "data-highlighted:text-danger" : ""}`}
+      className={`${item} ${tone === "danger" && !off ? "data-highlighted:text-danger" : ""}`}
     >
       <span
         className={`flex transition-colors duration-(--duration-fast) ease-(--ease-out) ${
-          disabled ? "text-text-faint" : "text-text-muted group-data-highlighted:text-current"
+          off ? "text-text-faint" : "text-text-muted group-data-highlighted:text-current"
         }`}
       >
-        {icon}
+        {busy ? (
+          <span className="flex size-4 items-center justify-center">
+            <Spinner />
+          </span>
+        ) : (
+          icon
+        )}
       </span>
       <span className="flex min-w-0 flex-col py-2">
         <span id={`${id}-label`}>{label}</span>

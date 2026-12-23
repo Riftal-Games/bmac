@@ -68,12 +68,16 @@ export type VersionControl = {
   failure: string | null;
 };
 
-/** What the header's options menu needs, and the line saying why deleting this profile failed, if it did. */
+/** What the header's options menu needs, and the line saying why duplicating or deleting this profile failed. */
 export type OptionsControl = {
+  /** Why Duplicate is off, or null when it is on. */
+  duplicateOff: string | null;
+  duplicating: boolean;
   /** Why Delete is off, or null when it is on. */
   deleteOff: string | null;
   onRename: () => void;
   onWindowSize: () => void;
+  onDuplicate: () => Promise<void> | null;
   onDelete: () => void;
   failure: string | null;
   triggerRef?: Ref<HTMLButtonElement>;
@@ -244,6 +248,9 @@ function Header({
             {profile.name}
           </h1>
           <ProfileOptions
+            duplicateOff={options.duplicateOff}
+            duplicating={options.duplicating}
+            onDuplicate={options.onDuplicate}
             deleteOff={options.deleteOff}
             onRename={options.onRename}
             onWindowSize={options.onWindowSize}

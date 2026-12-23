@@ -4,10 +4,11 @@ import { Spinner } from "../google/Spinner";
 import { profilesDelete, profilesRename, type Profile, type ProfileErrorKind } from "../ipc/profiles";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { MenuContent, MenuItem, menuTrigger } from "./menu";
-import { MoreIcon, PencilIcon, TrashIcon, WindowIcon } from "./icons";
+import { DuplicateIcon, MoreIcon, PencilIcon, TrashIcon, WindowIcon } from "./icons";
 import {
   DELETE,
   deleteQuestion,
+  DUPLICATE,
   nameProblem,
   PROFILE_OPTIONS,
   RENAME,
@@ -17,32 +18,42 @@ import {
 import { FailureLine, NameField, primary, quiet, Sheet } from "./Sheet";
 
 /**
- * The "…" button right of the profile's name, with Rename, Window size and Delete. Delete is off, saying
- * why, when the frame gives a reason.
+ * The "…" button right of the profile's name, with Rename, Window size, Duplicate and Delete. Duplicate and Delete
+ * are off, saying why, when the frame gives a reason. Duplicate keeps the menu open, spinning, until its call ends.
  * The dialogs belong to the frame, which outlives this header.
  */
 export function ProfileOptions({
+  duplicateOff,
+  duplicating,
   deleteOff,
   onRename,
   onWindowSize,
+  onDuplicate,
   onDelete,
   triggerRef,
 }: {
+  /** Why Duplicate is off, or null when it is on. */
+  duplicateOff: string | null;
+  /** Whether a duplicate runs, of this profile or another. */
+  duplicating: boolean;
   /** Why Delete is off, or null when it is on. */
   deleteOff: string | null;
   onRename: () => void;
   onWindowSize: () => void;
+  /** Settles when the call ends; null when no call was made. */
+  onDuplicate: () => Promise<void> | null;
   onDelete: () => void;
   triggerRef?: Ref<HTMLButtonElement>;
 }) {
   // Set when an item opens a dialog, which then holds focus; the menu would otherwise hand it back to the trigger.
   const chose = useRef(false);
-  const choose = (open: () => void) => () => {
+  const [open, setOpen] = useState(false);
+  const choose = (show: () => void) => () => {
     chose.current = true;
-    open();
+    show();
   };
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root open={open} onOpenChange={setOpen}>
       {/* A plain button: motion's tap gesture sends its own pointerdown on Enter, so the menu would toggle twice. */}
       <DropdownMenu.Trigger asChild>
         <button
@@ -63,6 +74,15 @@ export function ProfileOptions({
       >
         <MenuItem icon={<PencilIcon />} label={RENAME} onSelect={choose(onRename)} />
         <MenuItem icon={<WindowIcon />} label={WINDOW_SIZE} onSelect={choose(onWindowSize)} />
+        <MenuItem
+          icon={<DuplicateIcon />}
+          label={DUPLICATE}
+          busy={duplicating}
+          keepOpen
+          disabled={duplicateOff !== null}
+          reason={duplicating ? undefined : (duplicateOff ?? undefined)}
+          onSelect={() => void onDuplicate()?.then(() => setOpen(false))}
+        />
         <MenuItem
           icon={<TrashIcon />}
           label={DELETE}

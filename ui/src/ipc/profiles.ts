@@ -14,7 +14,9 @@ export type Profile = { id: string; name: string; version: string | null; window
  * contract. The backend's own text is never passed on. `bad_profile_name` is a name that is empty, too long or
  * draws nothing; `bad_name` is a version that is not a plain version name; `unknown_profile` is an id no profile
  * has, as when another bmac deleted it; `last_profile` refuses deleting the only profile; `bad_window_size` is a
- * window size outside the backend's limits.
+ * window size outside the backend's limits. `playing` refuses a duplicate while any profile's game runs; a failed
+ * copy is `folder_unwritable`, `no_space`, `changed` when the source changed while it was copied, or `uncopyable`
+ * when it is, or holds, a link or a special file.
  */
 export type ProfileErrorKind = (typeof profileKinds)[number] | "unknown";
 
@@ -24,6 +26,11 @@ const profileKinds = [
   "last_profile",
   "bad_name",
   "bad_window_size",
+  "playing",
+  "folder_unwritable",
+  "no_space",
+  "changed",
+  "uncopyable",
   "disk",
   "unusable",
   "forbidden",
@@ -88,6 +95,14 @@ export async function profilesSetVersion(id: string, version: string): Promise<P
  */
 export async function profilesSetWindow(id: string, window: WindowSize | null): Promise<Profile> {
   return toProfile(await call("profiles_set_window", { id, window }));
+}
+
+/**
+ * Makes a new profile from the profile `id`, with its worlds, packs and game options; it takes seconds for a large
+ * one. Rejects with a {@link ProfileErrorKind}.
+ */
+export async function profilesDuplicate(id: string): Promise<Profile> {
+  return toProfile(await call("profiles_duplicate", { id }));
 }
 
 /** Deletes the profile `id`; `last_profile` when it is the only one. Rejects with a {@link ProfileErrorKind}. */

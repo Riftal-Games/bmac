@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   profilesCreate,
   profilesDelete,
+  profilesDuplicate,
   profilesList,
   profilesRename,
   profilesSetVersion,
@@ -58,6 +59,21 @@ describe("profile IPC wrappers", () => {
     expect(invoke).toHaveBeenLastCalledWith("profiles_delete", { id: "p-1" });
   });
 
+  it("duplicates a profile by id, returning only the contract's fields", async () => {
+    invoke.mockResolvedValue({ ...main, id: "p-4", name: "Main copy", path: "/Users/someone" });
+
+    await expect(profilesDuplicate("p-1")).resolves.toStrictEqual({ ...main, id: "p-4", name: "Main copy" });
+    expect(invoke).toHaveBeenCalledWith("profiles_duplicate", { id: "p-1" });
+  });
+
+  it("rejects a duplicate with the backend's kind, or unknown for an answer that is no profile", async () => {
+    invoke.mockRejectedValueOnce("uncopyable");
+    await expect(profilesDuplicate("p-1")).rejects.toBe("uncopyable");
+
+    invoke.mockResolvedValueOnce(null);
+    await expect(profilesDuplicate("p-1")).rejects.toBe("unknown");
+  });
+
   it("saves a window size, sending null as itself so the default is stored", async () => {
     const size = { width: 1920, height: 1080 };
     invoke.mockResolvedValueOnce({ ...main, window: size });
@@ -84,7 +100,9 @@ describe("profile IPC wrappers", () => {
 
   const kinds = ["bad_profile_name", "unknown_profile", "last_profile", "bad_name", "bad_window_size"];
 
-  it.each([...kinds, "disk", "unusable", "forbidden"])(
+  const copyKinds = ["playing", "folder_unwritable", "no_space", "changed", "uncopyable"];
+
+  it.each([...kinds, ...copyKinds, "disk", "unusable", "forbidden"])(
     "rejects with the backend's %s kind",
     async (kind) => {
       invoke.mockRejectedValue(kind);

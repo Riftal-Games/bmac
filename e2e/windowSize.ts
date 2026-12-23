@@ -50,7 +50,7 @@ const focusedName = () =>
     return (label ? document.getElementById(label)?.textContent : focused?.textContent) ?? "";
   });
 
-const waitForFocus = (name: string) =>
+export const waitForFocus = (name: string) =>
   browser.waitUntil(async () => (await focusedName()) === name, {
     timeout: 5_000,
     timeoutMsg: `${name} never took focus`,
