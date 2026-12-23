@@ -3,7 +3,7 @@ id: S-18
 title: Find which graphics options change 1.26.71.1 when bmac sets them (ADR-018)
 milestone: M2
 area: docs
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -53,3 +53,5 @@ Time box: one sitting. No product code.
   game runs from the real data folder, or set `BMAC_CORE_CACHE` to a scratch copy of the engine.
 
 ## Log
+
+Spike (Opus 5.6), review (Fable 5.2): PASS. ADR-018 recommends offering no graphics option: the useful ones are in the game's own settings, and turning vsync off shows no more frames. After the review the ADR also names a sharp full screen that needs no engine change, and the keys that were not tried.

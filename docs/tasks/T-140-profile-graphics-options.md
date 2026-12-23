@@ -42,5 +42,7 @@ paths:
   Leave `HOME` alone: the engine cache is found through it.
 - A launch from a test data folder repoints a link in the shared engine cache (`link_angle`). Do not run one while a
   game runs from the real data folder, or set `BMAC_CORE_CACHE` to a scratch copy of the engine.
+- ADR-018 leaves only full screen to offer, and that is Nasir's decision (its question 1, asked 2026-12-23). Do not start
+  before his answer; with option A, T-140 to T-142 are dropped and T-152 no longer depends on T-142.
 
 ## Log
