@@ -3,7 +3,7 @@ id: T-149
 title: Import a game version from APK files with bmac versions import
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-146]
 e2e: false
 paths:
@@ -41,3 +41,5 @@ the rule Nasir sets for ADR-002's question 2.
   byte copy, and the already-installed answer after a lost rename. Add them here, since this task changes that code.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS twice, then one condition the reviewer asked for, checked by the main session. The answer it follows: APKs import only behind a Play licence check (ADR-002 question 2); test: without_google_plays_offer_nothing_is_written_and_the_reason_is_named. The check shows that the account may download the version code the manifest claims, not that the files are Google's: a changed APK passes. The offer has sizes and digests that could be compared; not built. versionCodeMajor is ignored. Not verified: real Google, a real APK, and that a real install_pack names itself so.

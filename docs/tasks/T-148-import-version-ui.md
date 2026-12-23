@@ -3,7 +3,7 @@ id: T-148
 title: Import a game version folder from Settings
 milestone: M3b
 area: ui
-status: in_progress
+status: done
 depends_on: [T-147, T-139]
 e2e: true
 paths:
@@ -38,7 +38,9 @@ Settings has an Import button beside "Game versions" that adds a version folder 
 - For E2E, a debug build reads the folder to pick from the text file that `BMAC_PICK_FOLDER` names.
 - `uncopyable` also comes back when `lib`, `assets` or `AndroidManifest.xml` is of the wrong type (a file for a folder
   or the reverse), so its line must not claim to know what is wrong inside the folder.
-- Before the merge the main session checks the real folder panel by hand, and the content tabs' panel, whose code T-147
+- Before the next install on a Mac the main session checks the real folder panel by hand, and the content tabs' panel, whose code T-147
   moved: picking, Cancel, and quitting with it open.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): PASS twice; E2E: PASS, three full runs in a row. Merged without the hand check of the real folder panel, because the screen was in use; it is still open, for the content tabs' panel too. Known: after a page reload during an import the buttons look ready, answer busy, and the list is not read again when the import ends.

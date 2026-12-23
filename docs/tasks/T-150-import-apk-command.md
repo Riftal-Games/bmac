@@ -38,7 +38,7 @@ The app can ask the player for APK files and import them through a thin `version
   `Apks(ExtractError)` (`NoGameLibrary` is the missing arm64 split), `OtherApp`, `MissingSplit { split, file }`,
   `BadVersionCode`, `Licence(DeliveryError)` and `Import(ImportError)`. A 401 from Google Play means "sign in"; today's
   `From<PlayError>` in ipc.rs answers `network` for it.
-- The panel code to extend is content/panel.rs, and its debug stand-in content/panel/stand_in.rs. The app's one place for
-  version work is `start_import` in download.rs. All three come from T-147.
+- The panel code to extend is content/panel.rs, and its debug stand-in content/panel/stand_in.rs. The app's one place
+  for version work is `start_import` in download.rs. All three come from T-147.
 
 ## Log
