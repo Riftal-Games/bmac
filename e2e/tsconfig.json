@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": ["node", "mocha", "@wdio/globals/types", "@wdio/tauri-service"]
   },
-  "include": ["specs", "drawing.ts", "header.ts", "keychain.ts", "versions.ts", "windowSize.ts", "wdio.conf.ts"]
+  "include": ["specs", "drawing.ts", "header.ts", "keychain.ts", "versions.ts", "windowBlur.ts", "windowSize.ts", "wdio.conf.ts"]
 }

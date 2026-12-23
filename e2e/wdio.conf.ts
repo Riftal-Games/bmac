@@ -16,6 +16,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { explainStall, requireDrawing } from "./drawing";
 import { keychainState, UNREADABLE } from "./keychain";
+import { ignoreWindowBlur } from "./windowBlur";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -26,6 +27,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // quits after window-size, which loses the in-memory sign-in, so it and window-size-relaunch run last.
 const specOrder = [
   "app-version",
+  "window-blur",
   "versions-last",
   "google-download",
   "play",
@@ -210,7 +212,12 @@ export const config: WebdriverIO.Config = {
   reporters: ["spec"],
   logLevel: "warn",
   outputDir: path.join(root, "e2e/logs"),
-  mochaOpts: { ui: "bdd", timeout: 60_000, rootHooks: { beforeEach: requireDrawing } },
+  mochaOpts: {
+    ui: "bdd",
+    timeout: 60_000,
+    // Before a spec's own hooks, which open menus too, and before each test, in case the page is a new one.
+    rootHooks: { beforeAll: ignoreWindowBlur, beforeEach: [requireDrawing, ignoreWindowBlur] },
+  },
   // The relaunch for window-size-relaunch: after the session, which needs the app to end, and before the next spec
   // file, for which the Tauri service starts an app that no longer answers.
   afterSession: async (_config, _capabilities, specs) => {

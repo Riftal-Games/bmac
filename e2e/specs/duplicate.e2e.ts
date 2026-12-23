@@ -12,6 +12,7 @@ import {
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { browser, $, expect } from "@wdio/globals";
+import { reloadPage } from "../windowBlur";
 import {
   dataDir,
   optionsButton,
@@ -266,7 +267,7 @@ describe("Duplicate in the profile's options menu", () => {
       for (const folder of dataFolders()) {
         if (!foldersBefore.includes(folder)) rmSync(dataOf(folder), { recursive: true, force: true });
       }
-      await browser.execute(() => location.reload());
+      await reloadPage();
     }
   });
 

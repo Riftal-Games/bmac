@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { browser, $, expect } from "@wdio/globals";
+import { sendWindowBlur } from "./windowBlur";
 
 export const dataDir = process.env.BMAC_E2E_DATA_DIR ?? "";
 
@@ -67,14 +68,31 @@ export const radios = () =>
 
 export const checked = async () => (await radios()).filter((radio) => radio.checked).map((radio) => radio.label);
 
-/** Opens the Window size sheet by keyboard alone, and waits until the chosen radio has focus. */
-export async function openSheet() {
+/** Opens the profile's options menu by keyboard alone, and waits until its first item has focus. */
+export async function openOptions() {
   await browser.execute(() =>
     document.querySelector<HTMLElement>('main button[aria-label="Profile options"]')?.focus(),
   );
   await browser.keys("Enter");
   await $('[role="menu"]').waitForDisplayed({ timeout: 5_000 });
   await waitForFocus("Rename");
+}
+
+/** Opens the options menu, sends the window a blur and checks that the menu stays, then closes it. */
+export async function expectMenuOutlivesBlur() {
+  await openOptions();
+  await sendWindowBlur();
+  // Longer than a closed menu takes to leave the page.
+  await browser.pause(500);
+  await expect($('[role="menu"]')).toBeDisplayed();
+  await browser.keys("Escape");
+  await $('[role="menu"]').waitForExist({ reverse: true, timeout: 5_000 });
+  await expect(optionsButton()).toBeFocused();
+}
+
+/** Opens the Window size sheet by keyboard alone, and waits until the chosen radio has focus. */
+export async function openSheet() {
+  await openOptions();
   await browser.keys("ArrowDown");
   await waitForFocus("Window size");
   await browser.keys("Enter");

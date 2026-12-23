@@ -3,6 +3,7 @@ import { browser, expect } from "@wdio/globals";
 import {
   checked,
   expectClosed,
+  expectMenuOutlivesBlur,
   handover,
   openSheet,
   profilesText,
@@ -33,4 +34,6 @@ describe("The window size after a relaunch", () => {
     await expectClosed();
     expect(profilesText()).toBe(file);
   });
+
+  it("window blur: leaves an open menu open in the app started again", expectMenuOutlivesBlur);
 });

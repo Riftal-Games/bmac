@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { browser, $, expect } from "@wdio/globals";
+import { reloadPage } from "./windowBlur";
 import { dataDir } from "./windowSize";
 
 export const versionsDir = () => path.join(dataDir, "versions");
@@ -134,25 +135,7 @@ export async function openSettings() {
 
 /** Reloads the page, which reads the installed versions and the profiles again, and opens Settings. */
 export async function reloadToSettings() {
-  // The mark is gone once the new page is there.
-  await browser.execute(() => {
-    (window as unknown as { beforeReload?: boolean }).beforeReload = true;
-    location.reload();
-  });
-  await browser.waitUntil(
-    async () => {
-      try {
-        return await browser.execute(
-          () =>
-            !(window as unknown as { beforeReload?: boolean }).beforeReload &&
-            document.querySelector('nav[aria-label="Library"] [role="group"] button') !== null,
-        );
-      } catch {
-        return false;
-      }
-    },
-    { timeout: 30_000, timeoutMsg: "the page never came back after a reload" },
-  );
+  await reloadPage();
   await openSettings();
 }
 

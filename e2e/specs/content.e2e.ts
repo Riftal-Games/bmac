@@ -25,6 +25,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { browser, $, expect } from "@wdio/globals";
 import { keychainState, UNREADABLE } from "../keychain";
+import { reloadPage } from "../windowBlur";
 
 // Set by wdio.conf.ts, which starts the mock, makes the data folder and builds the stand-in game client.
 const mockUrl = process.env.BMAC_E2E_MOCK_URL ?? "";
@@ -625,7 +626,7 @@ describe("Import: a world and a pack through the Import button", () => {
     removeImported();
     if (fixtures) rmSync(fixtures, { recursive: true, force: true });
     // A failed test can leave a dialog, a menu or a profile that is gone on screen.
-    if (failed) await browser.execute(() => location.reload());
+    if (failed) await reloadPage();
   });
 
   it("content: offers Import beside the tabs, on and with no line", async () => {
