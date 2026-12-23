@@ -16,8 +16,9 @@ function action({
   version = "1.21.80.03" as string | null,
   installed = ["1.21.72.01"] as readonly string[] | null,
   game = { status: "ready" } as GameView,
+  importing = false,
 } = {}) {
-  return mainAction({ account, terms, download, version, installed, game });
+  return mainAction({ account, terms, download, version, installed, game, importing });
 }
 
 const play = { kind: "play", state: "on", reason: null };
@@ -45,6 +46,21 @@ describe("mainAction", () => {
     const checking = { state: { status: "checking", changed: false }, termsRequired: false, ready: false } as Terms;
     expect(action({ terms: checking })).toMatchObject({ kind: "download", off: true, busy: true, reason: null });
     expect(action({ account: { status: "loading" } })).toEqual({ kind: "checking" });
+  });
+
+  it("says to wait for an import only once no account or terms reason holds Download off", () => {
+    const waiting = { reason: { text: "Wait for the import to finish" } };
+    expect(action({ importing: true })).toMatchObject(waiting);
+
+    const required = { state: { status: "required" }, termsRequired: true, ready: false } as Terms;
+    expect(action({ importing: true, terms: required })).toMatchObject({
+      off: true,
+      reason: { text: "Accept Google Play's terms to download", action: "review" },
+    });
+    expect(action({ importing: true, account: { status: "error" } as GoogleAccountState })).toMatchObject({
+      off: true,
+      reason: { text: "Couldn't check the Google account. Retry it in the sidebar." },
+    });
   });
 
   it("names the other version downloading in one muted line", () => {

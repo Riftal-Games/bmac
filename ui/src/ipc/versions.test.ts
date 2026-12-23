@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { versionsDelete, versionsDownload, versionsDownloadCancel, versionsInstalled, type DownloadEvent } from "./versions";
+import {
+  versionsDelete,
+  versionsDownload,
+  versionsDownloadCancel,
+  versionsImport,
+  versionsInstalled,
+  type DownloadEvent,
+} from "./versions";
 
 const { invoke, channels } = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -154,5 +161,50 @@ describe("versionsDelete", () => {
   it("reads anything outside the contract as unknown, never passing its text on", async () => {
     invoke.mockRejectedValue("could not delete /data/bmac/versions/1.21.72.01");
     await expect(versionsDelete("1.21.72.01")).rejects.toBe("unknown");
+  });
+});
+
+describe("versionsImport", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("sends no arguments and resolves to the imported version's name", async () => {
+    invoke.mockResolvedValue({ name: "1.21.72.01", path: "/somewhere" });
+
+    await expect(versionsImport()).resolves.toBe("1.21.72.01");
+    expect(invoke.mock.calls).toEqual([["versions_import"]]);
+  });
+
+  it("resolves to null for a cancelled panel", async () => {
+    invoke.mockResolvedValue(null);
+
+    await expect(versionsImport()).resolves.toBeNull();
+  });
+
+  it.each([
+    "forbidden",
+    "busy",
+    "not_a_version",
+    "already_installed",
+    "no_space",
+    "folder_unwritable",
+    "disk",
+    "changed",
+    "uncopyable",
+    "too_large",
+    "own_folder",
+    "internal",
+  ])("rejects with %s", async (kind) => {
+    invoke.mockRejectedValue(kind);
+
+    await expect(versionsImport()).rejects.toBe(kind);
+  });
+
+  it("rejects with unknown for anything else, a malformed answer included", async () => {
+    invoke.mockRejectedValueOnce("could not read /Users/someone").mockResolvedValueOnce({});
+
+    await expect(versionsImport()).rejects.toBe("unknown");
+    await expect(versionsImport()).rejects.toBe("unknown");
   });
 });

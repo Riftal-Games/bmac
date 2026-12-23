@@ -44,7 +44,7 @@ function VersionLine({ state, onRetry }: { state: VersionState; onRetry: () => v
   );
 }
 
-/** Settings names the launcher's version and lists the game versions, each of which can be deleted. */
+/** Settings names the launcher's version and lists the game versions, which it imports and deletes. */
 export function SettingsPane({ versions }: { versions: VersionsControl }) {
   const { state, retry } = useAppVersion();
   const heading = useRef<HTMLHeadingElement>(null);

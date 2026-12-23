@@ -5,12 +5,15 @@ import type { GameCheck } from "../game/gameView";
 import type { InstalledErrorKind } from "../ipc/versions";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { LoadFailed, Tile } from "./contentParts";
+import { ImportButton } from "./ImportButton";
+import { IMPORT } from "./importText";
 import { CheckIcon, TrashIcon } from "./icons";
 import { ease } from "./motion";
 import { PacksOutline } from "./PackList";
 import { DELETE, deleteQuestion, STOP_GAME_FIRST, VERSIONS_FAILED } from "./profileText";
 import { Note, quiet } from "./Sheet";
 import type { VersionDeletion } from "./useDeleteVersion";
+import type { VersionImport } from "./useImportVersion";
 import type { Loaded } from "./useLoad";
 import {
   DELETING,
@@ -18,11 +21,13 @@ import {
   deleteVersionLabel,
   deletingVersionLabel,
   GAME_VERSIONS,
+  IMPORTING,
+  importVersionFailures,
 } from "./versionText";
 
 const deleteButton = `${quiet} gap-2 aria-busy:cursor-progress aria-disabled:cursor-not-allowed aria-disabled:active:scale-100 aria-disabled:hover:border-border aria-disabled:hover:bg-transparent [&[aria-disabled]:not([aria-busy])]:opacity-60`;
 
-/** What Settings needs to list the installed versions and delete one. */
+/** What Settings needs to list the installed versions, import one and delete one. */
 export type VersionsControl = {
   installed: Loaded<string[], InstalledErrorKind>;
   onRetry: () => void;
@@ -31,11 +36,14 @@ export type VersionsControl = {
   off: string | null;
   /** The game check as it is when a delete is answered. */
   check: RefObject<GameCheck>;
+  importing: VersionImport;
+  /** Why Import is off while it is not itself running, or null. */
+  importOff: string | null;
 };
 
 /**
- * Settings' list of the game versions on this Mac, newest first, each with Delete. With none installed there is no
- * section. `headingRef` takes focus when no row can.
+ * Settings' list of the game versions on this Mac, newest first, each with Delete, under Import. With none installed
+ * there is no list. `headingRef` takes focus when no row can.
  */
 export function SettingsVersions({
   installed,
@@ -43,10 +51,14 @@ export function SettingsVersions({
   deletion,
   off,
   check,
+  importing,
+  importOff,
   headingRef,
 }: VersionsControl & { headingRef: RefObject<HTMLHeadingElement | null> }) {
   const titleId = useId();
   const reasonId = useId();
+  const importReasonId = useId();
+  const importButton = useRef<HTMLButtonElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const { asked, running, failure } = deletion;
   const names = installed.status === "ready" ? installed.value : [];
@@ -70,6 +82,17 @@ export function SettingsVersions({
     (next ?? headingRef.current)?.focus();
   });
 
+  // An import can end with focus on nothing, as after the panel; focus the player has since put elsewhere stays.
+  const wasImporting = useRef(importing.running);
+  useLayoutEffect(() => {
+    const ended = wasImporting.current && !importing.running;
+    wasImporting.current = importing.running;
+    if (ended && (document.activeElement === null || document.activeElement === document.body)) {
+      // The player may have scrolled down the list while the import ran.
+      importButton.current?.focus({ preventScroll: true });
+    }
+  });
+
   const onClosed = () => {
     const row = lastAsked.current === null ? undefined : buttons.current.get(lastAsked.current);
     if (row) row.focus();
@@ -82,75 +105,109 @@ export function SettingsVersions({
       ? null
       : deleteVersionFailure(failure.kind, failure.name);
 
+  // The line under the heading says why every Delete is off, and serves Import too when the reason is the same.
+  const note = names.length > 0 ? off : null;
+  const importOffBeside = importOff !== null && importOff !== note ? importOff : null;
+
   return (
     <>
-      {(installed.status !== "ready" || names.length > 0) && (
-        <section aria-labelledby={titleId} className="flex flex-col gap-2">
-          <h2 id={titleId} className="text-base font-semibold tracking-tight">
+      <section aria-labelledby={titleId} className="flex flex-col gap-2">
+        <div className="flex min-h-(--control-height) items-center gap-3">
+          <h2 id={titleId} className="shrink-0 text-base font-semibold tracking-tight">
             {GAME_VERSIONS}
           </h2>
-          {installed.status === "loading" && <PacksOutline label="Loading versions" />}
-          {installed.status === "error" && (
-            <LoadFailed
-              onRetry={() => {
-                // Retry goes once the list loads.
-                headingRef.current?.focus();
-                onRetry();
-              }}
-            >
-              {VERSIONS_FAILED}
-            </LoadFailed>
-          )}
-          {names.length > 0 && off !== null && (
-            <Note id={reasonId} tone="muted">
-              {off}
-            </Note>
-          )}
-          {names.length > 0 && (
-            <ul className="flex flex-col">
-              {names.map((name, index) => {
-                const working = running === name;
-                const unavailable = !working && (off !== null || running !== null);
-                return (
-                  <motion.li
-                    key={name}
-                    layout="position"
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.22, ease, delay: Math.min(index, 8) * 0.03 }}
-                    className="group flex h-16 items-center gap-3 border-b border-border/60 px-3 transition-colors duration-(--duration-fast) ease-(--ease-out) hover:bg-surface/40"
+          <span className="flex min-w-0 flex-1 justify-end text-right">
+            {importOffBeside !== null && (
+              <Note id={importReasonId} tone="muted">
+                {importOffBeside}
+              </Note>
+            )}
+          </span>
+          <ImportButton
+            label={importing.running ? IMPORTING : IMPORT}
+            busy={importing.running}
+            off={importing.running || importOff !== null}
+            describedBy={importOff === null ? undefined : importOffBeside === null ? reasonId : importReasonId}
+            buttonRef={importButton}
+            onPress={() => {
+              if (importing.running || importOff !== null) return;
+              // WebKit does not focus a button on click, and focus has to have somewhere to return to.
+              importButton.current?.focus();
+              // A delete's line would stand beside the import's, or outlast what it says.
+              deletion.clearFailure();
+              importing.start();
+            }}
+          />
+        </div>
+        {importing.failure !== null && (
+          <div role="alert" className="flex justify-end">
+            <Note tone="danger">{importVersionFailures[importing.failure]}</Note>
+          </div>
+        )}
+        {installed.status === "loading" && <PacksOutline label="Loading versions" />}
+        {installed.status === "error" && (
+          <LoadFailed
+            onRetry={() => {
+              // Retry goes once the list loads.
+              headingRef.current?.focus();
+              onRetry();
+            }}
+          >
+            {VERSIONS_FAILED}
+          </LoadFailed>
+        )}
+        {note !== null && (
+          <Note id={reasonId} tone="muted">
+            {note}
+          </Note>
+        )}
+        {names.length > 0 && (
+          <ul className="flex flex-col">
+            {names.map((name, index) => {
+              const working = running === name;
+              const unavailable = !working && (off !== null || running !== null);
+              return (
+                <motion.li
+                  key={name}
+                  layout="position"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.22, ease, delay: Math.min(index, 8) * 0.03 }}
+                  className="group flex h-16 items-center gap-3 border-b border-border/60 px-3 transition-colors duration-(--duration-fast) ease-(--ease-out) hover:bg-surface/40"
+                >
+                  <Tile shape="size-9 shrink-0 rounded-sm" testId="version-tile" icon={<CheckIcon />} picture={undefined} />
+                  <span title={name} className="min-w-0 flex-1 truncate text-sm font-semibold text-text tabular-nums">
+                    {name}
+                  </span>
+                  <button
+                    ref={(node) => {
+                      if (node) buttons.current.set(name, node);
+                      return () => {
+                        buttons.current.delete(name);
+                      };
+                    }}
+                    type="button"
+                    aria-label={working ? deletingVersionLabel(name) : deleteVersionLabel(name)}
+                    aria-busy={working || undefined}
+                    aria-disabled={working || unavailable || undefined}
+                    aria-describedby={unavailable && off !== null ? reasonId : undefined}
+                    onClick={() => {
+                      if (working || unavailable) return;
+                      // A delete can make the import's line false, as with a version already installed or a full disk.
+                      importing.clearFailure();
+                      deletion.ask(name);
+                    }}
+                    className={deleteButton}
                   >
-                    <Tile shape="size-9 shrink-0 rounded-sm" testId="version-tile" icon={<CheckIcon />} picture={undefined} />
-                    <span title={name} className="min-w-0 flex-1 truncate text-sm font-semibold text-text tabular-nums">
-                      {name}
-                    </span>
-                    <button
-                      ref={(node) => {
-                        if (node) buttons.current.set(name, node);
-                        return () => {
-                          buttons.current.delete(name);
-                        };
-                      }}
-                      type="button"
-                      aria-label={working ? deletingVersionLabel(name) : deleteVersionLabel(name)}
-                      aria-busy={working || undefined}
-                      aria-disabled={working || unavailable || undefined}
-                      aria-describedby={unavailable && off !== null ? reasonId : undefined}
-                      onClick={() => {
-                        if (!working && !unavailable) deletion.ask(name);
-                      }}
-                      className={deleteButton}
-                    >
-                      {working ? <Spinner /> : <TrashIcon />}
-                      {working ? DELETING : DELETE}
-                    </button>
-                  </motion.li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      )}
+                    {working ? <Spinner /> : <TrashIcon />}
+                    {working ? DELETING : DELETE}
+                  </button>
+                </motion.li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
       {failureLine !== null && (
         <div role="alert">
           <Note tone="danger">{failureLine}</Note>

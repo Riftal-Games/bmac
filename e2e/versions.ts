@@ -42,6 +42,16 @@ export function makeVersion(name: string) {
 }
 
 /**
+ * Counts `name`, which the app is about to import from a made-up folder, among the versions this process made. Refuses
+ * one that is already there.
+ */
+export function claimVersion(name: string) {
+  requireTemporaryData();
+  if (existsSync(versionDir(name))) throw new Error(`versions/${name} is already there, so it is not this spec's`);
+  made.add(name);
+}
+
+/**
  * Takes the made-up versions that are left off the installed list, for the later specs. It moves them aside, inside the
  * data folder, which wdio.conf.ts removes after the run.
  */
@@ -71,7 +81,10 @@ export function snapshot(folder: string): Record<string, string> {
 
 export type Row = { name: string; label: string; off: boolean; busy: boolean; reason: string | null };
 
-/** The rows under "Game versions" as drawn, or null when Settings shows no such section. */
+/**
+ * The rows under "Game versions" as drawn, none when the section has no list, or null when Settings shows no such
+ * section.
+ */
 export const rows = () =>
   browser.execute(() => {
     const heading = [...document.querySelectorAll("main h2")].find((h2) => h2.textContent === "Game versions");
@@ -101,6 +114,27 @@ export async function expectRows(wanted: Row[] | null) {
       },
       { timeout: 15_000 },
     )
+    .catch(() => undefined);
+  expect(last).toEqual(wanted);
+}
+
+/** Waits for the "Game versions" section to have loaded with its Import button and no list. */
+export async function expectNoList() {
+  const drawn = () =>
+    browser.execute(() => {
+      const heading = [...document.querySelectorAll("main h2")].find((h2) => h2.textContent === "Game versions");
+      const section = heading?.closest("section");
+      if (!section) return null;
+      return {
+        buttons: [...section.querySelectorAll("button")].map((button) => button.textContent),
+        lists: section.querySelectorAll("ul").length,
+        loading: section.querySelectorAll('[role="status"]').length,
+      };
+    });
+  const wanted = { buttons: ["Import"], lists: 0, loading: 0 };
+  let last: unknown = null;
+  await browser
+    .waitUntil(async () => isDeepStrictEqual((last = await drawn()), wanted), { timeout: 15_000 })
     .catch(() => undefined);
   expect(last).toEqual(wanted);
 }
@@ -173,7 +207,7 @@ export async function expectDialogGone() {
   await dialog().waitForExist({ reverse: true, timeout: 10_000 });
 }
 
-export async function screenshot(name: string) {
+export async function screenshot(name: string, task = "T-139") {
   await browser
     .waitUntil(
       () =>
@@ -188,5 +222,5 @@ export async function screenshot(name: string) {
     .catch(() => console.log(`versions: the screen was still animating for ${name}`));
   const folder = path.join(import.meta.dirname, "screenshots");
   mkdirSync(folder, { recursive: true });
-  await browser.saveScreenshot(path.join(folder, `T-139-e2e-${name}.png`));
+  await browser.saveScreenshot(path.join(folder, `${task}-e2e-${name}.png`));
 }

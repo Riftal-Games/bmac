@@ -35,15 +35,19 @@ import { useDeleteProfile } from "./useDeleteProfile";
 import { useDeleteVersion } from "./useDeleteVersion";
 import { useFileDrop } from "./useFileDrop";
 import { useImport } from "./useImport";
+import { useImportVersion } from "./useImportVersion";
 import { useInstalledVersions } from "./useInstalledVersions";
 import { useLibraryDownload } from "./useLibraryDownload";
 import { modalOpen, useModalOpen } from "./useModalOpen";
 import { useProfiles } from "./useProfiles";
 import { versionChoices } from "./versionChoices";
-import { WAIT_FOR_DOWNLOAD } from "./versionText";
+import { WAIT_FOR_DOWNLOAD, WAIT_FOR_IMPORT } from "./versionText";
 import { WindowSizeDialog } from "./WindowSize";
 
 type Place = "profile" | "settings";
+
+// Why the other downloads, deletes and imports of a version wait for the one that runs.
+const versionWaits = { download: WAIT_FOR_DOWNLOAD, delete: WAIT_FOR_DELETE, import: WAIT_FOR_IMPORT };
 
 type Change = { kind: "created" | "renamed" | "resized"; profile: Profile } | { kind: "deleted"; id: string };
 // A change made here, drawn over the list it was made on until the list read after it lands, which holds it.
@@ -162,6 +166,16 @@ export function Library() {
     download.state.status === "finished" ? download.state.name : null,
   );
   const deletingVersion = versionDeletion.running !== null;
+  const versionImport = useImportVersion(installed.state, installed.refetch, place === "settings");
+  // The backend runs one download, delete or import of a version at a time and refuses the others as busy.
+  const versionWork =
+    download.state.status === "running"
+      ? "download"
+      : deletingVersion
+        ? "delete"
+        : versionImport.running
+          ? "import"
+          : null;
   const headerReview = useRef<HTMLButtonElement>(null);
   // Set when the header's Review terms opens the terms, so focus lands on the main action once they are accepted.
   const reviewedFromHeader = useRef(false);
@@ -298,6 +312,7 @@ export function Library() {
     installed: installedNames,
     game: profile ? gameView(profile.id, game.session, game.check, checkKey) : { status: "checking" },
     deleting: deletingVersion,
+    importing: versionImport.running,
   });
   // The backend would start a game only after a duplicate or a version delete ends.
   const playWaits = copyingId !== null ? WAIT_FOR_DUPLICATE : deletingVersion ? WAIT_FOR_DELETE : null;
@@ -576,10 +591,12 @@ export function Library() {
                   off:
                     game.session.status !== "idle"
                       ? STOP_GAME_FIRST
-                      : download.state.status === "running"
-                        ? WAIT_FOR_DOWNLOAD
+                      : versionWork !== null && versionWork !== "delete"
+                        ? versionWaits[versionWork]
                         : null,
                   check: latestCheck,
+                  importing: versionImport,
+                  importOff: versionWork !== null && versionWork !== "import" ? versionWaits[versionWork] : null,
                 }}
               />
             </Pane>
@@ -604,7 +621,8 @@ export function Library() {
           loading: version.loading,
           listFailed: version.listFailed,
           onRetryList: remote.retry,
-          canDownload: downloadBlock(account.state, terms, download.state, deletingVersion) === null,
+          canDownload:
+            !versionImport.running && downloadBlock(account.state, terms, download.state, deletingVersion) === null,
         }}
         onCreated={onCreated}
         onClosed={afterNewProfile}

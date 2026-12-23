@@ -21,8 +21,10 @@ import { ignoreWindowBlur } from "./windowBlur";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // The specs share one data folder and one mock, so each starts from what the ones before it left. versions-last deletes
-// every installed version, all made up by itself, so it runs before google-download. google-download installs the
-// newest version that play, content, duplicate, versions and library use. content removes what it imports, duplicate
+// every installed version, all made up by itself, so it runs before version-import, which needs none installed and sets
+// aside the versions it imports and puts the profiles file back as it found it. Both run before google-download, which
+// installs the newest version that play, content, duplicate, versions and library use. content removes what it imports,
+// duplicate
 // removes the profiles it adds, versions removes its profiles and its made-up versions, delete-profile needs the
 // sign-in and the installed version and puts the profiles file back as it found it, and library signs out. The app
 // quits after window-size, which loses the in-memory sign-in, so it and window-size-relaunch run last.
@@ -30,6 +32,7 @@ const specOrder = [
   "app-version",
   "window-blur",
   "versions-last",
+  "version-import",
   "google-download",
   "play",
   "content",
@@ -129,6 +132,8 @@ if (!process.env.BMAC_E2E_MOCK_URL) {
   const pick = realpathSync(mkdtempSync(path.join(os.tmpdir(), "bmac-e2e-pick-")));
   writeFileSync(path.join(pick, "files.txt"), "");
   process.env.BMAC_E2E_PICK_FILES = path.join(pick, "files.txt");
+  writeFileSync(path.join(pick, "folder.txt"), "");
+  process.env.BMAC_E2E_PICK_FOLDER = path.join(pick, "folder.txt");
   const child = spawn(mockBinary, [], { stdio: ["pipe", "pipe", "pipe"] });
   mock = child;
   mkdirSync(logs, { recursive: true });
@@ -164,9 +169,10 @@ const mockUrl = process.env.BMAC_E2E_MOCK_URL;
 const dataDir = process.env.BMAC_E2E_DATA_DIR;
 const gameClient = process.env.BMAC_E2E_GAME_CLIENT;
 const pickFiles = process.env.BMAC_E2E_PICK_FILES;
+const pickFolder = process.env.BMAC_E2E_PICK_FOLDER;
 const launchSources = process.env.BMAC_E2E_LAUNCH_SOURCES;
 const launchHashes = process.env.BMAC_E2E_LAUNCH_HASHES;
-if (!mockUrl || !dataDir || !gameClient || !pickFiles || !launchSources || !launchHashes) {
+if (!mockUrl || !dataDir || !gameClient || !pickFiles || !pickFolder || !launchSources || !launchHashes) {
   throw new Error("the mock's URL, the data folder, the game client, the pick list or the launch sources is unknown");
 }
 
@@ -197,6 +203,8 @@ export const config: WebdriverIO.Config = {
           BMAC_GAME_CLIENT: gameClient,
           // Import reads the picked paths from this file and opens no panel (debug builds only).
           BMAC_PICK_FILES: pickFiles,
+          // The same for a version import, which picks the one folder this file lists (debug builds only).
+          BMAC_PICK_FOLDER: pickFolder,
           // The stand-in's check also refuses missing or wrong launch files, as a real launch does (debug builds
           // only). So the play spec needs the launch files the download spec fetches.
           BMAC_STAND_IN_CHECKS_FILES: "1",

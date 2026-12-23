@@ -7,6 +7,7 @@ import { PLAYING_POLL_MS } from "../game/useGameSession";
 import { Library } from "./Library";
 import { SettingsVersions } from "./SettingsVersions";
 import { useDeleteVersion } from "./useDeleteVersion";
+import { useImportVersion } from "./useImportVersion";
 
 const { invoke, channels } = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -125,12 +126,12 @@ describe("Settings' game versions", () => {
     expect(await screen.findByTestId("app-version")).toHaveTextContent("bmac 1.2.3");
   });
 
-  it("shows no section with none installed", async () => {
+  it("shows the section with Import and no list with none installed", async () => {
     installed = [];
     await openSettings();
 
-    expect(await screen.findByTestId("app-version")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Game versions" })).toBeNull();
+    expect(within(section()).getByRole("button", { name: "Import" })).toBeInTheDocument();
+    expect(within(section()).queryByRole("list")).toBeNull();
   });
 
   it("says the list failed to load, and loads it again on Retry", async () => {
@@ -203,13 +204,13 @@ describe("Settings' game versions", () => {
     );
   });
 
-  it("moves focus to the heading after the last row, and drops the section with it", async () => {
+  it("moves focus to the heading after the last row, and drops the list with it", async () => {
     installed = [MIDDLE];
     await openSettings();
     await confirmDelete(MIDDLE);
     await succeed();
 
-    expect(screen.queryByRole("region", { name: "Game versions" })).toBeNull();
+    expect(within(section()).queryByRole("list")).toBeNull();
     expect(heading()).toHaveFocus();
   });
 
@@ -466,6 +467,7 @@ function Versions({ names, off }: { names: string[]; off: string | null }) {
   const check = useRef<GameCheck>({ status: "loading", profileId: null });
   const installedList = { status: "ready" as const, value: names };
   const deletion = useDeleteVersion(installedList, () => {}, () => {}, true, null);
+  const importing = useImportVersion(installedList, () => {}, true);
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>
@@ -477,6 +479,8 @@ function Versions({ names, off }: { names: string[]; off: string | null }) {
         deletion={deletion}
         off={off}
         check={check}
+        importing={importing}
+        importOff={null}
         headingRef={headingRef}
       />
     </>

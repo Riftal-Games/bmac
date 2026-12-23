@@ -1,12 +1,12 @@
 import { motion } from "motion/react";
 import { Tabs } from "radix-ui";
 import { useId, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { Spinner } from "../google/Spinner";
 import { contentPacks, contentWorlds, type ContentItemKind, type Pack, type PackKind } from "../ipc/content";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { Empty, LoadFailed } from "./contentParts";
+import { ImportButton } from "./ImportButton";
 import { deleteItemFailure } from "./deleteText";
-import { AddOnIcon, ImportIcon, ResourcePackIcon, WorldIcon } from "./icons";
+import { AddOnIcon, ResourcePackIcon, WorldIcon } from "./icons";
 import { IMPORT, importFailure } from "./importText";
 import { ease, focusRing } from "./motion";
 import { PackList, PacksOutline } from "./PackList";
@@ -45,46 +45,6 @@ function TabLine({ id, warning, children }: { id?: string; warning: boolean; chi
       />
       <span className="min-w-0 break-words">{children}</span>
     </motion.p>
-  );
-}
-
-/** The one button that imports into any tab. It stays focusable while it is off. */
-function ImportButton({
-  busy,
-  playing,
-  deleting,
-  describedBy,
-  onPress,
-}: {
-  busy: boolean;
-  playing: boolean;
-  /** A delete for this profile is unanswered, which an import could put another item under. */
-  deleting: boolean;
-  describedBy: string | undefined;
-  onPress: () => void;
-}) {
-  const off = busy || playing || deleting;
-  return (
-    <motion.button
-      type="button"
-      aria-disabled={off || undefined}
-      aria-busy={busy || undefined}
-      aria-describedby={describedBy}
-      onClick={onPress}
-      whileTap={off ? undefined : { scale: 0.97 }}
-      className={`flex h-(--control-height) shrink-0 items-center gap-2 rounded-md border border-border px-4 text-sm font-medium text-text transition-colors duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface aria-disabled:text-text-muted aria-disabled:hover:border-border aria-disabled:hover:bg-transparent ${
-        busy ? "cursor-progress" : "aria-disabled:cursor-not-allowed"
-      } ${focusRing}`}
-    >
-      {busy ? (
-        <span aria-hidden className="flex size-4 items-center justify-center">
-          <Spinner />
-        </span>
-      ) : (
-        <ImportIcon />
-      )}
-      {IMPORT}
-    </motion.button>
   );
 }
 
@@ -279,10 +239,11 @@ export function ContentTabs({
             );
           })}
         </Tabs.List>
+        {/* A delete for this profile is unanswered, which an import could put another item under. */}
         <ImportButton
+          label={IMPORT}
           busy={busy}
-          playing={playing}
-          deleting={deletions.running}
+          off={busy || playing || deletions.running}
           describedBy={failure ? failureId : undefined}
           onPress={() => {
             if (!deletions.running) imports.start();

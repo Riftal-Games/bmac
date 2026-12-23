@@ -3,6 +3,7 @@ import type { GoogleAccountState } from "../google/useGoogleAccount";
 import { downloadBlock, type Terms } from "../versions/downloadBlock";
 import type { DownloadState } from "../versions/useDownload";
 import { CHOOSE_VERSION, downloadFailureLines } from "./profileText";
+import { WAIT_FOR_IMPORT } from "./versionText";
 
 export const SIGN_IN_LINE = "Use the Google account that owns the game.";
 
@@ -79,6 +80,7 @@ export function mainAction({
   installed,
   game,
   deleting = false,
+  importing = false,
 }: {
   account: GoogleAccountState;
   terms: Terms;
@@ -88,6 +90,8 @@ export function mainAction({
   game: GameView;
   /** Whether a game version is being deleted. */
   deleting?: boolean;
+  /** Whether a game version is being imported. */
+  importing?: boolean;
 }): MainAction {
   if (account.status === "loading") return { kind: "checking" };
   // A running game is stopped from here whatever else has changed since it started.
@@ -111,7 +115,10 @@ export function mainAction({
     }
   }
 
-  const block = downloadBlock(account, terms, download, deleting);
+  // An account or terms reason comes first, as it still holds once the import ends.
+  const block =
+    downloadBlock(account, terms, download, deleting) ??
+    (importing ? { text: WAIT_FOR_IMPORT, action: null, waiting: false } : null);
   if (block?.waiting) return downloadAction(true, { busy: true });
   if (block) {
     const reason =

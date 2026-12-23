@@ -123,7 +123,7 @@ function toEvent(wire: unknown): DownloadEvent | null {
 /**
  * Downloads the version `name` from Google Play, sending each event to `onEvent`, and resolves after the last one.
  * Rejects with a {@link DownloadErrorKind} at once, sending no event, when it cannot start: `busy` while another
- * download runs. Retrying a failed download resumes its partly downloaded files.
+ * download, a delete or an import runs. Retrying a failed download resumes its partly downloaded files.
  */
 export async function versionsDownload(name: string, onEvent: (event: DownloadEvent) => void): Promise<void> {
   const channel = new Channel<unknown>();
@@ -166,8 +166,8 @@ const deleteKinds = [
 
 /**
  * Deletes the installed version `name`. It can take long: it waits for a profile copy, and up to 30 seconds for
- * another bmac. Rejects with a {@link VersionDeleteErrorKind}: `busy` while a download or another delete runs. After
- * `disk` the version may be gone with some of its files left.
+ * another bmac. Rejects with a {@link VersionDeleteErrorKind}: `busy` while a download, an import or another delete
+ * runs. After `disk` the version may be gone with some of its files left.
  */
 export async function versionsDelete(name: string): Promise<void> {
   try {
@@ -175,4 +175,40 @@ export async function versionsDelete(name: string): Promise<void> {
   } catch (error) {
     throw deleteKinds.find((kind) => kind === error) ?? ("unknown" satisfies VersionDeleteErrorKind);
   }
+}
+
+/** Why an import failed: the backend's `ErrorKind`, or `unknown` for anything outside that contract. */
+export type VersionImportErrorKind = (typeof importKinds)[number] | "unknown";
+
+const importKinds = [
+  "forbidden",
+  "busy",
+  "not_a_version",
+  "already_installed",
+  "no_space",
+  "folder_unwritable",
+  "disk",
+  "changed",
+  "uncopyable",
+  "too_large",
+  "own_folder",
+  "internal",
+] as const;
+
+/**
+ * Opens a folder panel and installs the game version folder the player picks. Resolves to the version's name, or null
+ * when they cancel. It can take minutes for a big folder. Rejects with a {@link VersionImportErrorKind}: `busy` while
+ * a download, a delete or another import runs.
+ */
+export async function versionsImport(): Promise<string | null> {
+  let wire: unknown;
+  try {
+    wire = await invoke<unknown>("versions_import");
+  } catch (error) {
+    throw importKinds.find((kind) => kind === error) ?? ("unknown" satisfies VersionImportErrorKind);
+  }
+  if (wire === null) return null;
+  const { name } = (wire ?? {}) as Record<string, unknown>;
+  if (typeof name !== "string") throw "unknown" satisfies VersionImportErrorKind;
+  return name;
 }

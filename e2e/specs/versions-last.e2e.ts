@@ -7,13 +7,13 @@ import {
   confirmDelete,
   expectDialogGone,
   expectFocus,
+  expectNoList,
   expectRows,
   headingFocus,
   idle,
   makeVersion,
   openSettings,
   reloadToSettings,
-  rows,
   screenshot,
   setAsideMadeVersions,
   snapshot,
@@ -39,10 +39,10 @@ describe("Deleting game versions in Settings, down to none", () => {
     await expect($("main h1")).toHaveText("Default");
   });
 
-  it("versions: with none installed there is no section", async () => {
+  it("versions: with none installed the section has Import and no list", async () => {
     await openSettings();
     await $('[data-testid="app-version"]').waitForDisplayed({ timeout: 20_000 });
-    expect(await rows()).toBe(null);
+    await expectNoList();
     // Stored before any version folder exists, so Default holds none of the made-up ones.
     expect(storedProfile("Default").version).toBe(null);
   });
@@ -63,7 +63,7 @@ describe("Deleting game versions in Settings, down to none", () => {
     expect(snapshot(versionDir(NEWER))).toEqual(kept);
   });
 
-  it("versions: deleting the last one takes the section away and focuses the heading", async () => {
+  it("versions: deleting the last one takes the list away and focuses the heading", async () => {
     await askToDelete(NEWER);
     await browser.keys("Escape");
     await expectDialogGone();
@@ -73,7 +73,7 @@ describe("Deleting game versions in Settings, down to none", () => {
     await askToDelete(NEWER);
     await confirmDelete(NEWER);
     await expectDialogGone();
-    await expectRows(null);
+    await expectNoList();
     await expectFocus(headingFocus);
     expect(existsSync(versionDir(NEWER))).toBe(false);
     await expect($('[data-testid="app-version"]')).toBeDisplayed();
