@@ -105,6 +105,7 @@ pub fn run() {
             download::versions_download_cancel,
             profiles::profiles_list,
             profiles::profiles_create,
+            profiles::profiles_duplicate,
             profiles::profiles_rename,
             profiles::profiles_set_version,
             profiles::profiles_set_window,

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use launcher_core::apk::extract::ExtractError;
 use launcher_core::apk::remote::RemoteZipError;
-use launcher_core::content::ContentError;
 use launcher_core::content::archive::ArchiveError;
+use launcher_core::content::{ContentError, CopyError};
 use launcher_core::download::DownloadError;
 use launcher_core::google::auth::{AuthError, Refusal};
 use launcher_core::google::checkin::CheckinError;
@@ -16,8 +16,9 @@ use launcher_core::google::play::delivery::DeliveryError;
 use launcher_core::google::signin;
 use launcher_core::install::{InstallError, ReadyError};
 use launcher_core::keychain::{self, Backend, KeychainStore, MemoryStore, TokenStore};
+use launcher_core::launch::LaunchError;
 use launcher_core::launch_files::FetchError;
-use launcher_core::profiles::{BadWindowSize, ProfileError};
+use launcher_core::profiles::{BadWindowSize, DuplicateError, ProfileError};
 use launcher_core::versiondb::VersionDbError;
 use serde::Serialize;
 
@@ -70,6 +71,10 @@ pub enum ErrorKind {
     TooLarge,
     /// The only profile cannot be deleted, so one is always selected.
     LastProfile,
+    /// The profile's worlds, packs or options changed while they were copied. Trying again can help.
+    Changed,
+    /// The profile's worlds, packs or options hold a link, or something else that is neither a file nor a folder.
+    Uncopyable,
     /// A download is running; one runs at a time.
     Busy,
     NoSpace,
@@ -236,6 +241,24 @@ impl From<ProfileError> for ErrorKind {
 impl From<BadWindowSize> for ErrorKind {
     fn from(_: BadWindowSize) -> Self {
         Self::BadWindowSize
+    }
+}
+
+impl From<DuplicateError> for ErrorKind {
+    fn from(error: DuplicateError) -> Self {
+        match error {
+            DuplicateError::Profiles(error) => error.into(),
+            DuplicateError::Claim(LaunchError::Playing { .. }) => Self::Playing,
+            // Any other refused claim could not tell whether a game runs, which is `disk` for an import too.
+            DuplicateError::Claim(_) => Self::Disk,
+            DuplicateError::Copy(error) => match error {
+                CopyError::Changed => Self::Changed,
+                // A link in place of `minecraftWorlds`, say, is no more copyable than one inside it.
+                CopyError::Uncopyable { .. }
+                | CopyError::Content(ContentError::LinkedFolder { .. }) => Self::Uncopyable,
+                CopyError::Content(error) => error.into(),
+            },
+        }
     }
 }
 

@@ -15,6 +15,7 @@ permissions = [
   "allow-versions-download-cancel",
   "allow-profiles-list",
   "allow-profiles-create",
+  "allow-profiles-duplicate",
   "allow-profiles-rename",
   "allow-profiles-set-version",
   "allow-profiles-set-window",

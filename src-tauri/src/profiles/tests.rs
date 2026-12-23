@@ -1,17 +1,25 @@
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::task::{Context, Waker};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use launcher_core::apk::MANIFEST_ENTRY;
 use launcher_core::apk::extract::GAME_LIBRARY;
-use launcher_core::paths;
+use launcher_core::content;
+use launcher_core::content::fixture::FakeGame;
+use launcher_core::launch::{self, RUNNING_FILE};
+use launcher_core::paths::{self, PROFILE_DATA_DIR};
 use launcher_core::profiles::PROFILES_FILE;
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{
-    Sides, profiles_create_from, profiles_delete_from, profiles_list_from, profiles_rename_from,
-    profiles_set_version_from, profiles_set_window_from,
+    Sides, profiles_create_from, profiles_delete_from, profiles_duplicate_from, profiles_list_from,
+    profiles_rename_from, profiles_set_version_from, profiles_set_window_from,
 };
 use crate::ipc::ErrorKind;
 
@@ -195,6 +203,186 @@ fn a_window_size_outside_the_limits_is_bad_window_size_and_changes_nothing() {
     );
 }
 
+fn worlds_dir(data: &Path, id: &str) -> PathBuf {
+    paths::profile_data_dir(data, id).join("games/com.mojang/minecraftWorlds")
+}
+
+/// A data folder whose profile `p2`, "Survival", has the world `w1`.
+fn data_with_world(test: &str) -> PathBuf {
+    let data = scratch(test);
+    run(profiles_create_from(
+        data.clone(),
+        name("Survival"),
+        Some(name("1.26.71.1")),
+    ))
+    .unwrap();
+    let world = worlds_dir(&data, "p2").join("w1");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("levelname.txt"), "World One").unwrap();
+    fs::write(world.join("level.dat"), "level").unwrap();
+    data
+}
+
+fn duplicate(data: &Path, id: &str) -> Value {
+    value(run(profiles_duplicate_from(data.to_owned(), name(id))))
+}
+
+/// The profiles file's text, and the names in the folder of the profiles' game data.
+fn saved(data: &Path) -> (String, Vec<String>) {
+    let mut names: Vec<String> = fs::read_dir(data.join(PROFILE_DATA_DIR))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    (fs::read_to_string(data.join(PROFILES_FILE)).unwrap(), names)
+}
+
+/// Checks that a duplicate of `p2` fails with `kind` and adds no profile and no folder.
+fn assert_refused(data: &Path, kind: &str) {
+    let before = saved(data);
+    assert_eq!(duplicate(data, "p2"), json!({"error": kind}));
+    assert_eq!(saved(data), before);
+}
+
+#[test]
+fn a_duplicate_is_a_new_profile_with_the_sources_settings_and_worlds() {
+    let data = data_with_world("duplicate");
+    run(profiles_set_window_from(
+        data.clone(),
+        name("p2"),
+        window(json!({"width": 1600, "height": 900})),
+    ))
+    .unwrap();
+    let copy = json!({
+        "id": "p3",
+        "name": "Survival copy",
+        "version": "1.26.71.1",
+        "window": {"width": 1600, "height": 900},
+    });
+    assert_eq!(duplicate(&data, "p2"), copy);
+    assert_eq!(value(run(profiles_list_from(data.clone())))[2], copy);
+    let worlds = content::worlds(&data, "p3").unwrap();
+    assert_eq!(worlds.len(), 1);
+    assert_eq!((worlds[0].id(), worlds[0].name()), ("w1", "World One"));
+}
+
+#[test]
+fn a_duplicate_of_an_id_no_profile_has_is_unknown_profile() {
+    let data = data_with_world("duplicate-unknown");
+    let before = saved(&data);
+    for id in ["p9", "", "../p2"] {
+        assert_eq!(
+            duplicate(&data, id),
+            json!({"error": "unknown_profile"}),
+            "{id:?}"
+        );
+    }
+    assert_eq!(saved(&data), before);
+}
+
+#[test]
+fn a_duplicate_while_any_profiles_game_runs_is_playing() {
+    for player in ["p1", "p2"] {
+        let data = data_with_world(&format!("duplicate-playing-{player}"));
+        let game = FakeGame::start(&data, player);
+        assert_refused(&data, "playing");
+        drop(game);
+        assert_eq!(duplicate(&data, "p2")["id"], "p3");
+    }
+}
+
+#[test]
+fn a_duplicate_that_cannot_read_a_file_or_the_running_games_record_is_disk() {
+    let data = data_with_world("duplicate-disk");
+    let level = worlds_dir(&data, "p2").join("w1/level.dat");
+    fs::set_permissions(&level, fs::Permissions::from_mode(0o000)).unwrap();
+    assert_refused(&data, "disk");
+    fs::set_permissions(&level, fs::Permissions::from_mode(0o644)).unwrap();
+
+    fs::write(data.join(RUNNING_FILE), "not json").unwrap();
+    assert_refused(&data, "disk");
+    fs::remove_file(data.join(RUNNING_FILE)).unwrap();
+    assert_eq!(duplicate(&data, "p2")["id"], "p3");
+}
+
+#[test]
+fn a_duplicate_into_a_read_only_folder_is_folder_unwritable() {
+    let data = data_with_world("duplicate-read-only");
+    let all = data.join(PROFILE_DATA_DIR);
+    let before = saved(&data);
+    fs::set_permissions(&all, fs::Permissions::from_mode(0o555)).unwrap();
+    let shown = duplicate(&data, "p2");
+    fs::set_permissions(&all, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(shown, json!({"error": "folder_unwritable"}));
+    assert_eq!(saved(&data), before);
+}
+
+#[test]
+fn a_duplicate_of_a_world_being_written_to_is_changed() {
+    let data = data_with_world("duplicate-changed");
+    let level = worlds_dir(&data, "p2").join("w1/level.dat");
+    let copied = AtomicBool::new(false);
+    let (wrote, written) = mpsc::channel();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            while !copied.load(Ordering::SeqCst) {
+                fs::write(&level, "level").unwrap();
+                let _ = wrote.send(());
+            }
+        });
+        written.recv().unwrap();
+        // On a busy Mac the writer can rest for all of one copy, which then succeeds.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let (shown, before) = loop {
+            let before = saved(&data);
+            let shown = duplicate(&data, "p2");
+            if shown.get("error").is_some() || Instant::now() >= deadline {
+                break (shown, before);
+            }
+        };
+        copied.store(true, Ordering::SeqCst);
+        assert_eq!(shown, json!({"error": "changed"}));
+        assert_eq!(saved(&data), before);
+    });
+}
+
+#[test]
+fn a_duplicate_of_a_profile_with_a_link_is_uncopyable() {
+    let outside = scratch("duplicate-outside");
+    let data = data_with_world("duplicate-link");
+    let link = worlds_dir(&data, "p2").join("w1/linked");
+    symlink(&outside, &link).unwrap();
+    assert_refused(&data, "uncopyable");
+    fs::remove_file(&link).unwrap();
+
+    let worlds = worlds_dir(&data, "p2");
+    let moved = outside.join("minecraftWorlds");
+    fs::rename(&worlds, &moved).unwrap();
+    symlink(&moved, &worlds).unwrap();
+    assert_refused(&data, "uncopyable");
+}
+
+#[test]
+fn a_duplicate_that_waits_does_not_block_the_thread_that_asked() {
+    let data = data_with_world("duplicate-waits");
+    let claim = launch::claim(&data).unwrap();
+    let (polled, first) = mpsc::channel();
+    thread::scope(|scope| {
+        let asking = scope.spawn(|| {
+            let mut copying = Box::pin(profiles_duplicate_from(data.clone(), name("p2")));
+            let answer = copying
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()));
+            polled.send(answer.is_pending()).unwrap();
+            run(copying)
+        });
+        let pending = first.recv_timeout(Duration::from_secs(10));
+        drop(claim);
+        assert_eq!(pending, Ok(true));
+        assert_eq!(asking.join().unwrap().unwrap().id(), "p3");
+    });
+}
+
 #[test]
 fn a_bad_profile_name_is_bad_profile_name() {
     let dir = scratch("bad-profile-name");
@@ -370,6 +558,8 @@ fn no_output_or_error_holds_the_data_folders_path() {
             name("p2"),
             window(json!({"width": 1, "height": 1})),
         ))),
+        duplicate(&dir, "p2"),
+        duplicate(&dir, "p9"),
         value(run(profiles_delete_from(dir.clone(), name("p2")))),
         value(run(profiles_create_from(dir.clone(), name(""), None))),
         value(run(profiles_create_from(
@@ -384,8 +574,16 @@ fn no_output_or_error_holds_the_data_folders_path() {
         ))),
         value(run(profiles_delete_from(dir.clone(), name("p1")))),
     ];
+    // launcher-core's own error names the linked item, and then the record's full path.
+    let world = worlds_dir(&dir, "p1").join("w1");
+    fs::create_dir_all(&world).unwrap();
+    symlink(&dir, world.join("linked")).unwrap();
+    seen.push(duplicate(&dir, "p1"));
+    fs::write(dir.join(RUNNING_FILE), "not json").unwrap();
+    seen.push(duplicate(&dir, "p1"));
     fs::write(dir.join(PROFILES_FILE), "not json").unwrap();
     seen.push(value(run(profiles_list_from(dir.clone()))));
+    seen.push(duplicate(&dir, "p1"));
     let linked = scratch("no-path-linked");
     symlink(dir.join(PROFILES_FILE), linked.join(PROFILES_FILE)).unwrap();
     seen.push(value(run(profiles_list_from(linked.clone()))));

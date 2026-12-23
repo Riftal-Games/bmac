@@ -32,6 +32,14 @@ pub async fn profiles_create(
     profiles_create_from(data_dir()?, name, version).await
 }
 
+/// Copies the profile `id` with its worlds, packs and game options, as `bmac profiles duplicate` does, and resolves with
+/// the new profile. A large one takes seconds, and no game starts meanwhile: a `game_launch` waits for the copy to end.
+#[tauri::command]
+pub async fn profiles_duplicate(window: WebviewWindow, id: String) -> Result<Profile, ErrorKind> {
+    ipc::main_only(window.label())?;
+    profiles_duplicate_from(data_dir()?, id).await
+}
+
 #[tauri::command]
 pub async fn profiles_rename(
     window: WebviewWindow,
@@ -99,6 +107,10 @@ async fn profiles_create_from(
     version: Option<String>,
 ) -> Result<Profile, ErrorKind> {
     ipc::blocking(move || Ok(profiles::create(&data_dir, &name, version.as_deref())?)).await
+}
+
+async fn profiles_duplicate_from(data_dir: PathBuf, id: String) -> Result<Profile, ErrorKind> {
+    ipc::blocking(move || Ok(profiles::duplicate(&data_dir, &id)?)).await
 }
 
 async fn profiles_rename_from(

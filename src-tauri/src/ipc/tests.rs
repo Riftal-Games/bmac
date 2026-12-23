@@ -4,12 +4,13 @@ use std::path::{Path, PathBuf};
 
 use launcher_core::apk::extract::EntryProblem;
 use launcher_core::content::archive::ArchiveError;
-use launcher_core::content::{ContentError, ItemKind};
+use launcher_core::content::{ContentError, CopyError, ItemKind};
 use launcher_core::google::play::PlayError;
 use launcher_core::google::signin::WINDOW_LABEL;
 use launcher_core::installed::InstalledError;
 use launcher_core::keychain::{self, Backend, Key, Secret};
-use launcher_core::profiles::{BadWindowSize, ProfileError};
+use launcher_core::launch::LaunchError;
+use launcher_core::profiles::{BadWindowSize, DuplicateError, ProfileError};
 use launcher_core::versiondb::VersionDbError;
 use serde_json::json;
 
@@ -113,6 +114,93 @@ fn every_profile_error_is_a_fixed_kind() {
             "unusable",
         ),
         (ProfileError::NewerSchema { schema: 2 }, "unusable"),
+    ];
+    for (error, text) in errors {
+        let shown = error.to_string();
+        assert_eq!(
+            serde_json::to_value(ErrorKind::from(error)).unwrap(),
+            json!(text),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn every_duplicate_error_is_a_fixed_kind() {
+    let disk = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let path = || PathBuf::from("/Users/player/bmac/game-running.json");
+    let content = |error| DuplicateError::Copy(CopyError::Content(error));
+    let errors = [
+        (
+            DuplicateError::Profiles(ProfileError::UnknownId {
+                id: "p9".to_owned(),
+            }),
+            "unknown_profile",
+        ),
+        (
+            DuplicateError::Profiles(ProfileError::NewerSchema { schema: 3 }),
+            "unusable",
+        ),
+        (DuplicateError::Profiles(ProfileError::Read(disk())), "disk"),
+        (
+            DuplicateError::Profiles(ProfileError::Write(disk())),
+            "disk",
+        ),
+        (
+            DuplicateError::Claim(LaunchError::Playing {
+                profile: "p1".to_owned(),
+            }),
+            "playing",
+        ),
+        (
+            DuplicateError::Claim(LaunchError::ProcessCheck(disk())),
+            "disk",
+        ),
+        (
+            DuplicateError::Claim(LaunchError::LinkedRunningRecord(path())),
+            "disk",
+        ),
+        (
+            DuplicateError::Claim(LaunchError::BadRunningRecord {
+                path: path(),
+                reason: "the file's own words".to_owned(),
+            }),
+            "disk",
+        ),
+        (
+            DuplicateError::Claim(LaunchError::Write {
+                path: path(),
+                source: disk(),
+            }),
+            "disk",
+        ),
+        (DuplicateError::Copy(CopyError::Changed), "changed"),
+        (
+            DuplicateError::Copy(CopyError::Uncopyable {
+                item: "minecraftWorlds/w1/linked".to_owned(),
+            }),
+            "uncopyable",
+        ),
+        (
+            content(ContentError::LinkedFolder {
+                folder: "minecraftWorlds",
+            }),
+            "uncopyable",
+        ),
+        (content(ContentError::Read(disk())), "disk"),
+        (content(ContentError::Write(disk())), "folder_unwritable"),
+        (
+            content(ContentError::Write(io::Error::from(
+                io::ErrorKind::StorageFull,
+            ))),
+            "no_space",
+        ),
+        (
+            content(ContentError::Write(io::Error::from(
+                io::ErrorKind::QuotaExceeded,
+            ))),
+            "no_space",
+        ),
     ];
     for (error, text) in errors {
         let shown = error.to_string();

@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "versions_download_cancel",
     "profiles_list",
     "profiles_create",
+    "profiles_duplicate",
     "profiles_rename",
     "profiles_set_version",
     "profiles_set_window",
