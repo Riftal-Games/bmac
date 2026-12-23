@@ -39,5 +39,7 @@ The sidebar and the profile header pass the design and keyboard check in Context
   its default. Find out first and write it in the report. If it does not, stop and report before changing anything.
 - If a dependency was closed as not needed (T-142), this task does not wait for it.
 - If the fixes pass 400 lines, stop and report the split.
+- From T-136: two duplicates of one profile get the same name, "<name> copy". The focus ring of the options button
+  touches the profile's name. Pressing Duplicate makes the open menu taller, because Delete gains its reason.
 
 ## Log

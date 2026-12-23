@@ -3,7 +3,7 @@ id: T-136
 title: Duplicate a profile from its options menu
 milestone: M2
 area: ui
-status: in_progress
+status: done
 depends_on: [T-135, T-133]
 e2e: true
 paths:
@@ -40,3 +40,5 @@ The profile's options menu has Duplicate, which makes the copy and selects it.
 - The core refuses a duplicate while any profile's game runs (T-157), unlike Delete.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): PASS twice; Delete is off for a profile while it is copied, so that nobody loses both. E2E: PASS, 4 of 4 full runs.
