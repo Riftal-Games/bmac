@@ -47,7 +47,9 @@ fn data_dir_from(
         if !dir.is_absolute() {
             return Err(PathsError::RelativeOverride);
         }
-        return Ok(dir);
+        // A trailing `/` or `/.` makes the system follow a link at the folder, which would hide it from the checks
+        // that refuse a linked data folder. `components` drops both.
+        return Ok(dir.components().collect());
     }
     let home = home
         .filter(|home| !home.is_empty())
@@ -128,6 +130,22 @@ mod tests {
             data_dir_from(os("bmac-data"), os(HOME), true),
             Err(PathsError::RelativeOverride)
         );
+    }
+
+    #[test]
+    fn data_dir_override_loses_a_trailing_slash_or_dot() {
+        for (dir, expected) in [
+            ("/tmp/bmac-test/", "/tmp/bmac-test"),
+            ("/tmp/bmac-test//", "/tmp/bmac-test"),
+            ("/tmp/bmac-test/.", "/tmp/bmac-test"),
+            ("/tmp/bmac-test/./", "/tmp/bmac-test"),
+            ("/tmp/link/../bmac-test", "/tmp/link/../bmac-test"),
+            ("/", "/"),
+        ] {
+            // Compared as text: two paths that differ only in a trailing slash are equal.
+            let path = data_dir_from(os(dir), os(HOME), true).unwrap();
+            assert_eq!(path.as_os_str(), expected, "{dir}");
+        }
     }
 
     #[test]

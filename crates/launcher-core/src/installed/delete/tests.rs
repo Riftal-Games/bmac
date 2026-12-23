@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::apk::MANIFEST_ENTRY;
-use crate::apk::extract::GAME_LIBRARY;
+use crate::apk::extract::{GAME_LIBRARY, Limits, extract_version};
+use crate::apk::fixture::{self, Encoding, Manifest, Value};
 use crate::gamebundle;
 use crate::launch::RUNNING_FILE;
 
@@ -395,7 +396,12 @@ fn a_delete_cut_short_leaves_no_half_version_under_its_name() {
         assert_eq!(aside.parent(), Some(&*paths::versions_dir(&data)));
         let name = aside.file_name().unwrap().to_str().unwrap();
         let form = format!(".extract-{VERSION}-{}-", std::process::id());
-        assert!(name.starts_with(&form), "{name}");
+        assert!(
+            name.starts_with(&form) && name.ends_with("-aside"),
+            "{name}"
+        );
+        let versions = fs::File::open(paths::versions_dir(&data)).unwrap();
+        assert!(versions.try_lock().is_err(), "a sweep could take it");
     })
     .unwrap();
 }
@@ -423,6 +429,240 @@ fn files_that_cannot_be_deleted_are_an_error_and_the_version_is_no_longer_instal
 }
 
 #[test]
+fn what_a_delete_could_not_remove_goes_with_the_next_one_in_the_same_process() {
+    // The version itself, which is no longer installed, and another one.
+    for next in [VERSION, "1.26.0.2"] {
+        let s = setup(&format!("retried-{next}"));
+        let data = s.data();
+        set_mode(&version_folder(&data).join("assets/pack"), 0o555);
+        let aside = std::cell::RefCell::new(PathBuf::new());
+        let error =
+            delete_with(&data, VERSION, &|path| *aside.borrow_mut() = path.into()).unwrap_err();
+        let aside = aside.into_inner();
+        let message = error.to_string();
+        assert!(
+            message.ends_with("; the next version delete tries again"),
+            "{message}"
+        );
+
+        // Still stuck: the next delete does its own work and leaves the rest where it is.
+        delete(&data, "1.26.71.10").unwrap();
+        assert!(aside.join("assets/pack/a.json").is_file());
+
+        set_mode(&aside.join("assets/pack"), 0o755);
+        delete_and_sweep(&data, next, &aside);
+    }
+}
+
+/// Deletes `name`, installed unless it is [`VERSION`], which must remove `left`.
+fn delete_and_sweep(data: &Path, name: &str, left: &Path) {
+    if name != VERSION {
+        delete(data, name).unwrap();
+    } else {
+        // This delete does not wait for the lock, which a child that another test is starting shares until its exec.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while left.exists() && Instant::now() < deadline {
+            let error = delete(data, name).unwrap_err();
+            assert!(
+                matches!(error, DeleteError::NotInstalled { .. }),
+                "{error:?}"
+            );
+        }
+    }
+    assert!(!left.exists(), "{name}");
+}
+
+#[test]
+fn a_delete_gives_up_when_the_versions_folder_stays_in_use() {
+    let s = setup("in-use");
+    let data = s.data();
+    let before = snapshot(&s.0);
+    let versions = fs::File::open(paths::versions_dir(&data)).unwrap();
+    versions.lock().unwrap();
+    let error = delete_installed(&data, VERSION, Duration::from_millis(100), &|_| {}).unwrap_err();
+    assert!(matches!(error, DeleteError::InUse), "{error:?}");
+    assert_eq!(snapshot(&s.0), before);
+    drop(versions);
+    delete(&data, VERSION).unwrap();
+}
+
+/// Runs this test binary again for `test` alone, with `CHILD_DATA` naming the data folder.
+fn run_again(test: &str, data: &Path) -> Killed {
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([&format!("installed::delete::tests::{test}"), "--exact"])
+        .env(CHILD_DATA, data)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    Killed(child)
+}
+
+const CHILD_DATA: &str = "BMAC_DELETE_TEST_CHILD_DATA";
+
+/// A child process that does not outlive its test.
+struct Killed(Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The path of the temp folder that the process `pid` made for `version`, once there is one.
+fn wait_for_temp_folder(data: &Path, version: &str, pid: u32) -> PathBuf {
+    let start = format!(".extract-{version}-{pid}-");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        for entry in fs::read_dir(paths::versions_dir(data)).unwrap().flatten() {
+            let name = entry.file_name().into_string().unwrap();
+            if name.starts_with(&start) {
+                return entry.path();
+            }
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    panic!("no temp folder {start}<n>");
+}
+
+#[test]
+fn what_a_killed_delete_left_goes_with_the_next_one_and_not_before_it_is_killed() {
+    if let Some(data) = std::env::var_os(CHILD_DATA) {
+        let stay = |_: &Path| thread::sleep(Duration::from_secs(60));
+        let _ = delete_with(Path::new(&data), VERSION, &stay);
+        return;
+    }
+    // The version itself, which is no longer installed, and another one.
+    for next in [VERSION, "1.26.0.2"] {
+        let s = setup(&format!("killed-{next}"));
+        let data = s.data();
+        let killed = run_again(
+            "what_a_killed_delete_left_goes_with_the_next_one_and_not_before_it_is_killed",
+            &data,
+        );
+        let aside = wait_for_temp_folder(&data, VERSION, killed.0.id());
+        assert!(aside.to_str().unwrap().ends_with("-aside"), "{aside:?}");
+        let left = snapshot(&aside);
+        if next == VERSION {
+            let error = delete(&data, next).unwrap_err();
+            assert!(
+                matches!(error, DeleteError::NotInstalled { .. }),
+                "{error:?}"
+            );
+            assert_eq!(snapshot(&aside), left);
+            drop(killed);
+            delete_and_sweep(&data, next, &aside);
+        } else {
+            thread::scope(|scope| {
+                let waiting = scope.spawn(|| delete(&data, next));
+                // Long enough for a delete that does not wait to have taken the folder.
+                thread::sleep(Duration::from_millis(200));
+                assert!(!waiting.is_finished());
+                assert_eq!(snapshot(&aside), left);
+                drop(killed);
+                waiting.join().unwrap().unwrap();
+            });
+            assert!(!aside.exists());
+        }
+        assert!(s.0.join(OUTSIDE).is_file());
+    }
+}
+
+#[test]
+fn a_refused_delete_removes_no_leftovers_behind_a_link_or_while_a_game_runs() {
+    let left = format!("versions/.extract-{VERSION}-{}-0-aside", i32::MAX);
+    for path in ["", "versions"] {
+        let s = setup(&format!("leftover-behind-link-{path}"));
+        let data = s.data();
+        write(&data.join(&left).join(MANIFEST_ENTRY), "left");
+        let linked = if path.is_empty() {
+            data.clone()
+        } else {
+            data.join(path)
+        };
+        link_away(&s, &linked);
+        let before = snapshot(&s.0);
+        for name in [VERSION, "1.26.71.2", "../versions"] {
+            delete(&data, name).unwrap_err();
+            assert_eq!(snapshot(&s.0), before, "{path:?} {name}");
+        }
+    }
+
+    let s = setup("leftover-playing");
+    let data = s.data();
+    write(&data.join(&left).join(MANIFEST_ENTRY), "left");
+    let game = FakeGame::start(&data);
+    let before = snapshot(&s.0);
+    delete(&data, VERSION).unwrap_err();
+    assert_eq!(snapshot(&s.0), before);
+    drop(game);
+    delete(&data, VERSION).unwrap();
+    assert!(!data.join(&left).exists());
+}
+
+/// Enough files that an extraction is still writing them while deletes run.
+const EXTRACTED_FILES: usize = 4_000;
+
+const EXTRACTED: &str = "1.26.80.1";
+
+/// The APK [`extract`] reads: [`EXTRACTED`] with [`EXTRACTED_FILES`] assets.
+fn write_apk(data: &Path) {
+    let manifest = Manifest::base(Encoding::Utf8)
+        .with("versionName", true, Value::Str(EXTRACTED.to_owned()))
+        .with(
+            "package",
+            false,
+            Value::Str("com.mojang.minecraftpe".to_owned()),
+        )
+        .to_axml();
+    let names: Vec<String> = (0..EXTRACTED_FILES)
+        .map(|n| format!("assets/{}/{n}.json", n % 50))
+        .collect();
+    let mut entries: Vec<(&str, &[u8])> = vec![(MANIFEST_ENTRY, &manifest), (GAME_LIBRARY, b"so")];
+    entries.extend(names.iter().map(|name| (name.as_str(), b"{}".as_slice())));
+    fs::write(data.join("downloads/base.apk"), fixture::zip(&entries)).unwrap();
+}
+
+fn extract(data: &Path) {
+    let apk = data.join("downloads/base.apk");
+    let extracted = extract_version(&[apk], data, &Limits::default()).unwrap();
+    assert_eq!(extracted.files, EXTRACTED_FILES as u64 + 2);
+}
+
+/// Deletes versions, installed and not, for as long as `extracting` says that the process `pid` extracts, and checks
+/// that the extraction lost no file while a leftover went.
+fn delete_during(data: &Path, pid: u32, mut extracting: impl FnMut() -> bool) {
+    let temp = wait_for_temp_folder(data, EXTRACTED, pid);
+    let left = paths::versions_dir(data).join(format!(".extract-{EXTRACTED}-{pid}-0-aside"));
+    write(&left.join("a.json"), "left");
+    delete(data, VERSION).unwrap();
+    assert!(
+        temp.exists(),
+        "the extraction was over before the first delete"
+    );
+    assert!(!left.exists());
+    while extracting() {
+        delete(data, VERSION).unwrap_err();
+    }
+    assert_eq!(names(data)[0], EXTRACTED);
+    let folder = paths::versions_dir(data).join(EXTRACTED);
+    assert_eq!(files_in(&folder), EXTRACTED_FILES + 2);
+}
+
+fn files_in(folder: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type().unwrap().is_dir() {
+            true => files_in(&entry.path()),
+            false => 1,
+        })
+        .sum()
+}
+
+#[test]
 fn a_run_folder_that_cannot_be_deleted_leaves_the_version_installed_and_whole() {
     let s = setup("stuck-run-folder");
     let data = s.data();
@@ -433,4 +673,31 @@ fn a_run_folder_that_cannot_be_deleted_leaves_the_version_installed_and_whole() 
     assert!(matches!(error, DeleteError::Write(_)), "{error:?}");
     assert_eq!(snapshot(&version_folder(&data)), version);
     assert!(names(&data).contains(&VERSION.to_owned()));
+}
+
+#[test]
+fn deletes_do_not_touch_what_this_process_extracts() {
+    let s = setup("extracting-here");
+    let data = s.data();
+    write_apk(&data);
+    thread::scope(|scope| {
+        let extraction = scope.spawn(|| extract(&data));
+        delete_during(&data, std::process::id(), || !extraction.is_finished());
+        extraction.join().unwrap();
+    });
+}
+
+#[test]
+fn deletes_do_not_touch_what_another_process_extracts() {
+    if let Some(data) = std::env::var_os(CHILD_DATA) {
+        extract(Path::new(&data));
+        return;
+    }
+    let s = setup("extracting-elsewhere");
+    let data = s.data();
+    write_apk(&data);
+    let mut child = run_again("deletes_do_not_touch_what_another_process_extracts", &data);
+    let pid = child.0.id();
+    delete_during(&data, pid, || child.0.try_wait().unwrap().is_none());
+    assert!(child.0.wait().unwrap().success());
 }

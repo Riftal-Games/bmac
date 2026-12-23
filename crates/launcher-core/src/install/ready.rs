@@ -39,7 +39,7 @@ pub fn make_ready(
     check_folders(data_dir, name)?;
     let versions = paths::versions_dir(data_dir);
     let missing = launch_files.missing(data_dir);
-    match make_room(&versions, name) {
+    match make_room(&versions, name, cancel) {
         Err(InstallError::AlreadyInstalled { .. }) if !missing.is_empty() => {
             // Asked before the first event, so a refusal by Google sends none, as for the version itself.
             let plans = missing.plan(http, google, store)?;

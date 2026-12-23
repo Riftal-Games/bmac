@@ -1,6 +1,18 @@
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{MetadataExt, symlink};
 
+use super::leftovers::{TempFolder, process_alive};
 use super::*;
+use crate::apk::fixture::{self, Encoding, Manifest, VERSION_CODE, VERSION_NAME, Value};
+
+/// A `cancel` that is never set.
+static GO_ON: AtomicBool = AtomicBool::new(false);
+
+/// Waits, as a child that another test is starting shares a lock until its exec.
+fn wait_for_lock(versions: &Path) -> VersionsLock<'_> {
+    VersionsLock::take_until(versions, || false)
+        .unwrap()
+        .unwrap()
+}
 
 fn scratch(test: &str) -> PathBuf {
     let dir = std::env::temp_dir()
@@ -40,54 +52,155 @@ fn only_plain_version_names_are_accepted() {
 }
 
 #[test]
-fn extraction_folder_names_give_their_pid() {
-    assert_eq!(extraction_pid(".extract-1.21.72.01-4321-0"), Some(4321));
-    assert_eq!(extraction_pid(".extract-a-b-12-3"), Some(12));
+fn temp_folder_names_tell_an_extraction_from_a_folder_moved_aside() {
+    for (name, pid) in [
+        (".extract-1.21.72.01-4321-0", 4321),
+        (".extract-a-b-12-3", 12),
+    ] {
+        let extraction = Some(TempFolder::Extraction { pid });
+        assert_eq!(TempFolder::parse(name), extraction, "{name}");
+        let aside = format!("{name}-aside");
+        assert_eq!(TempFolder::parse(&aside), Some(TempFolder::Aside));
+    }
     for name in [
         ".extract-1.0-12",
         ".extract--12-0",
         ".extract-1.0-x-0",
         ".extract-1.0-12-",
         ".extract-1.0-99999999999-0",
+        ".extract-1.0-12-0-asides",
+        ".extract-1.0-12-aside",
+        ".extract-aside",
         "extract-1.0-12-0",
+        "1.0-12-0-aside",
         "1.0",
     ] {
-        assert_eq!(extraction_pid(name), None, "{name}");
+        assert_eq!(TempFolder::parse(name), None, "{name}");
     }
 }
 
 #[test]
-fn stale_extractions_go_and_nothing_else_does() {
-    let root = scratch("stale");
+fn leftovers_go_and_nothing_else_does() {
+    let root = scratch("leftovers");
     let versions = root.join("versions");
     let outside = root.join("outside");
     fs::create_dir_all(outside.join("keep")).unwrap();
     fs::create_dir_all(&versions).unwrap();
-    let dead = versions.join(".extract-1.0-7-0");
-    let alive = versions.join(".extract-1.0-8-0");
-    let other = versions.join(".extract-1.0");
-    let version = versions.join("1.0");
-    for folder in [&dead, &alive, &other, &version] {
-        fs::create_dir_all(folder.join("lib")).unwrap();
+    let own = std::process::id();
+    let gone = [
+        ".extract-1.0-7-0".to_owned(),
+        ".extract-1.0-7-0-aside".to_owned(),
+        ".extract-1.0-8-1-aside".to_owned(),
+        format!(".extract-1.0-{own}-0-aside"),
+    ];
+    let kept = [
+        ".extract-1.0-8-0".to_owned(),
+        format!(".extract-1.0-{own}-0"),
+        ".extract-1.0".to_owned(),
+        "1.0".to_owned(),
+        "1.0-7-0-aside".to_owned(),
+    ];
+    for name in gone.iter().chain(&kept) {
+        fs::create_dir_all(versions.join(name).join("lib")).unwrap();
     }
-    let file = versions.join(".extract-1.0-7-1");
-    fs::write(&file, "a file").unwrap();
-    let link = versions.join(".extract-1.0-7-2");
-    symlink(&outside, &link).unwrap();
-
-    let removed = remove_stale_extractions(&versions, &|pid| pid == 8);
-
-    assert_eq!(removed, 1);
-    assert!(!dead.exists());
-    for kept in [&alive, &other, &version, &file] {
-        assert!(kept.exists(), "{kept:?}");
+    symlink(&outside, versions.join(&gone[1]).join("linked")).unwrap();
+    for name in [".extract-1.0-7-1", ".extract-1.0-7-1-aside"] {
+        fs::write(versions.join(name), "a file").unwrap();
     }
-    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    for name in [".extract-1.0-7-2", ".extract-1.0-7-2-aside"] {
+        symlink(&outside, versions.join(name)).unwrap();
+    }
+
+    let lock = wait_for_lock(&versions);
+    // This process counts as dead here: its extractions stay whatever `alive` says.
+    let removed = lock.remove_leftovers_unless(&|pid| pid == 8);
+
+    assert_eq!(removed, gone.len());
+    let mut left: Vec<String> = kept.to_vec();
+    left.extend([1, 2].map(|n| format!(".extract-1.0-7-{n}")));
+    left.extend([1, 2].map(|n| format!(".extract-1.0-7-{n}-aside")));
+    left.sort();
+    assert_eq!(names_in(&versions), left);
+    for name in &kept {
+        assert!(versions.join(name).join("lib").is_dir(), "{name}");
+    }
     assert!(outside.join("keep").is_dir());
-    assert_eq!(
-        remove_stale_extractions(&root.join("missing"), &|_| false),
-        0
+}
+
+#[test]
+fn a_missing_or_linked_versions_folder_cannot_be_locked() {
+    let root = scratch("unlockable");
+    assert!(VersionsLock::take_until(&root.join("missing"), || true).is_err());
+    fs::create_dir(root.join("real")).unwrap();
+    symlink(root.join("real"), root.join("linked")).unwrap();
+    assert!(VersionsLock::take_until(&root.join("linked"), || true).is_err());
+}
+
+#[test]
+fn a_version_folder_is_moved_aside_only_under_the_lock() {
+    let versions = scratch("locked_move").join("versions");
+    let folder = complete_folder(&versions, "1.0");
+    fs::remove_file(folder.join(apk::MANIFEST_ENTRY)).unwrap();
+    let held = std::cell::Cell::new(false);
+
+    make_room_with(&versions, "1.0", &mut || false, &|_| {
+        let other = fs::File::open(&versions).unwrap();
+        held.set(other.try_lock().is_err());
+    })
+    .unwrap();
+
+    assert!(held.get());
+    wait_for_lock(&versions);
+}
+
+#[test]
+fn a_cancel_ends_the_wait_for_the_lock_and_leaves_the_folder() {
+    let versions = scratch("cancelled_wait").join("versions");
+    let folder = complete_folder(&versions, "1.0");
+    fs::remove_file(folder.join(apk::MANIFEST_ENTRY)).unwrap();
+    let _held = wait_for_lock(&versions);
+
+    let set = make_room(&versions, "1.0", &AtomicBool::new(true));
+    let mut polls = 0;
+    let mut set_later = || {
+        polls += 1;
+        polls == 3
+    };
+    let later = make_room_with(&versions, "1.0", &mut set_later, &|_| {});
+
+    for result in [set, later] {
+        let Err(InstallError::Download { file, error }) = result else {
+            panic!("{result:?}");
+        };
+        assert_eq!((&*file, error), ("1.0", DownloadError::Cancelled));
+    }
+    assert_eq!(names_in(&versions), ["1.0"]);
+    assert_eq!(fs::read(folder.join("kept.txt")).unwrap(), b"kept");
+}
+
+#[test]
+fn a_version_completed_during_the_wait_for_the_lock_is_never_moved() {
+    let versions = scratch("completed_in_wait").join("versions");
+    let folder = complete_folder(&versions, "1.0");
+    fs::remove_file(folder.join(apk::MANIFEST_ENTRY)).unwrap();
+    let inode = fs::metadata(&folder).unwrap().ino();
+    let mut held = Some(wait_for_lock(&versions));
+    let mut complete_and_release = || {
+        fs::write(folder.join(apk::MANIFEST_ENTRY), b"").unwrap();
+        held = None;
+        false
+    };
+
+    let result = make_room_with(&versions, "1.0", &mut complete_and_release, &|_| {
+        panic!("the complete version is about to be moved")
+    });
+
+    assert!(
+        matches!(&result, Err(InstallError::AlreadyInstalled { version }) if version == "1.0"),
+        "{result:?}"
     );
+    assert_eq!(names_in(&versions), ["1.0"]);
+    assert_eq!(fs::metadata(&folder).unwrap().ino(), inode);
 }
 
 #[test]
@@ -156,7 +269,7 @@ fn a_complete_version_folder_is_already_installed_and_left_alone() {
     let versions = scratch("complete").join("versions");
     let folder = complete_folder(&versions, "1.0");
 
-    let result = make_room(&versions, "1.0");
+    let result = make_room(&versions, "1.0", &GO_ON);
 
     assert!(
         matches!(&result, Err(InstallError::AlreadyInstalled { version }) if version == "1.0"),
@@ -177,15 +290,15 @@ fn an_incomplete_version_folder_is_moved_aside_and_deleted() {
     complete_folder(&versions, "4.0");
 
     for name in ["1.0", "2.0", "3.0"] {
-        make_room(&versions, name).unwrap();
+        make_room(&versions, name, &GO_ON).unwrap();
     }
-    make_room(&versions, "5.0").unwrap();
+    make_room(&versions, "5.0", &GO_ON).unwrap();
 
     assert_eq!(names_in(&versions), ["4.0"]);
 }
 
 #[test]
-fn a_moved_aside_folder_that_cannot_be_deleted_is_left_for_a_later_run() {
+fn a_moved_aside_folder_that_cannot_be_deleted_goes_with_the_next_leftovers() {
     use std::os::unix::fs::PermissionsExt;
     let versions = scratch("undeletable").join("versions");
     let folder = complete_folder(&versions, "1.0");
@@ -194,7 +307,7 @@ fn a_moved_aside_folder_that_cannot_be_deleted_is_left_for_a_later_run() {
     // A read-only folder lets no file in it be deleted.
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
 
-    let result = make_room(&versions, "1.0");
+    let result = make_room(&versions, "1.0", &GO_ON);
 
     let left = names_in(&versions);
     for name in &left {
@@ -204,7 +317,8 @@ fn a_moved_aside_folder_that_cannot_be_deleted_is_left_for_a_later_run() {
     result.unwrap();
     assert_eq!(left.len(), 1, "{left:?}");
     assert!(left[0].starts_with(".extract-1.0-"), "{left:?}");
-    assert_eq!(extraction_pid(&left[0]), Some(std::process::id()));
+    wait_for_lock(&versions).remove_leftovers();
+    assert!(names_in(&versions).is_empty());
 }
 
 #[test]
@@ -214,7 +328,7 @@ fn a_version_folder_that_cannot_be_moved_aside_is_a_write_error() {
     fs::create_dir_all(versions.join("1.0")).unwrap();
     fs::set_permissions(&versions, fs::Permissions::from_mode(0o555)).unwrap();
 
-    let result = make_room(&versions, "1.0");
+    let result = make_room(&versions, "1.0", &GO_ON);
 
     fs::set_permissions(&versions, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(
@@ -232,7 +346,7 @@ fn a_linked_version_folder_is_refused_and_its_target_kept() {
     fs::create_dir_all(&versions).unwrap();
     symlink(&elsewhere, versions.join("1.0")).unwrap();
 
-    let result = make_room(&versions, "1.0");
+    let result = make_room(&versions, "1.0", &GO_ON);
 
     assert!(
         matches!(
@@ -255,7 +369,7 @@ fn a_folder_completed_before_the_move_is_put_back_as_already_installed() {
     let folder = complete_folder(&versions, "1.0");
     fs::remove_file(folder.join(apk::MANIFEST_ENTRY)).unwrap();
 
-    let result = make_room_with(&versions, "1.0", &|target| {
+    let result = make_room_with(&versions, "1.0", &mut || false, &|target| {
         fs::write(target.join(apk::MANIFEST_ENTRY), b"").unwrap();
     });
 
@@ -266,4 +380,47 @@ fn a_folder_completed_before_the_move_is_put_back_as_already_installed() {
     assert_eq!(names_in(&versions), ["1.0"]);
     assert!(installed::is_complete(&folder));
     assert_eq!(fs::read(folder.join("kept.txt")).unwrap(), b"kept");
+}
+
+/// Runs [`extract`] on a made-up APK in `data`, beside what a delete of this process could not remove, and returns the
+/// path of that.
+fn extract_beside_a_leftover(data: &Path, before: impl FnOnce(&Path)) -> PathBuf {
+    let versions = data.join("versions");
+    let left = versions.join(format!(".extract-1.0-{}-0-aside", std::process::id()));
+    fs::create_dir_all(left.join("lib")).unwrap();
+    let game = Value::Str("com.mojang.minecraftpe".to_owned());
+    let manifest = Manifest::base(Encoding::Utf8).with("package", false, game);
+    let entries = [
+        (apk::MANIFEST_ENTRY, &*manifest.to_axml()),
+        (apk::extract::GAME_LIBRARY, b"so".as_slice()),
+    ];
+    let apks = [data.join("base.apk")];
+    fs::write(&apks[0], fixture::zip(&entries)).unwrap();
+    before(&versions);
+    let code = u64::from(VERSION_CODE);
+    let extracted = extract(code, VERSION_NAME, &apks, data, &mut |_| {}, &free_space);
+    assert!(installed::is_complete(&extracted.unwrap()));
+    left
+}
+
+#[test]
+fn a_download_removes_what_a_delete_left() {
+    let left = extract_beside_a_leftover(&scratch("sweeps"), |_| {});
+    assert!(!left.exists());
+}
+
+#[test]
+fn a_download_does_not_wait_to_remove_what_a_delete_left() {
+    let (done, is_done) = std::sync::mpsc::channel::<()>();
+    let left = extract_beside_a_leftover(&scratch("sweeps_later"), |versions| {
+        let held = fs::File::open(versions).unwrap();
+        held.lock().unwrap();
+        // A download that waits gets the lock in the end, and then removes the folder.
+        std::thread::spawn(move || {
+            let _ = is_done.recv_timeout(Duration::from_secs(10));
+            drop(held);
+        });
+    });
+    assert!(left.exists());
+    drop(done);
 }

@@ -117,3 +117,71 @@ fn versions_delete_refuses_a_name_that_is_not_an_installed_version() {
     assert_eq!(installed(&data), "1.26.71.1\n1.26.0.2\n");
     assert!(data.0.join(WORLD).is_file());
 }
+
+/// The pid of a process that has exited.
+fn dead_pid() -> u32 {
+    let mut child = Command::new("/usr/bin/true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    pid
+}
+
+#[test]
+fn versions_delete_removes_what_a_killed_delete_or_download_left() {
+    let data = setup("leftovers");
+    let versions = paths::versions_dir(&data.0);
+    let plant = |name: String| {
+        write(&versions.join(&name).join("assets/a.json"), "left");
+        versions.join(name)
+    };
+    // Of this test's process, as if a running app had left it.
+    let of_running = |n| format!(".extract-1.26.80.1-{}-{n}-aside", std::process::id());
+    let extracting = plant(format!(".extract-1.26.80.1-{}-0", std::process::id()));
+
+    let left = [
+        plant(of_running(0)),
+        plant(format!(".extract-1.0-{}-0", dead_pid())),
+    ];
+    let output = bmac(&data, &["versions", "delete", "1.26.71.1"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(left.iter().all(|folder| !folder.exists()));
+
+    let left = plant(of_running(1));
+    let output = bmac(&data, &["versions", "delete", "1.26.71.1"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "bmac: 1.26.71.1 is not installed; \"bmac versions installed\" lists the versions that are\n"
+    );
+    assert!(!left.exists());
+
+    assert!(extracting.join("assets/a.json").is_file());
+    assert_eq!(installed(&data), "1.26.0.2\n");
+}
+
+#[test]
+fn versions_delete_refuses_a_linked_data_folder_however_its_path_ends() {
+    let data = setup("linked-data");
+    let left = paths::versions_dir(&data.0).join(".extract-1.0-1-0-aside/a.json");
+    write(&left, "left");
+    let link = Data(data.0.with_extension("link"));
+    std::os::unix::fs::symlink(&data.0, &link.0).unwrap();
+    for end in ["", "/", "/.", "/./"] {
+        let mut path = link.0.clone().into_os_string();
+        path.push(end);
+        let output = Command::new(env!("CARGO_BIN_EXE_bmac"))
+            .args(["versions", "delete", "1.26.71.1"])
+            .env(paths::DATA_DIR_ENV, path)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{end:?}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "bmac: the data folder is a symbolic link; bmac deletes game versions only from a real folder\n",
+            "{end:?}"
+        );
+    }
+    fs::remove_file(&link.0).unwrap();
+    assert!(left.is_file());
+    assert_eq!(installed(&data), "1.26.71.1\n1.26.0.2\n");
+}

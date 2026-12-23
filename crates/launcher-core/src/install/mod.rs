@@ -13,17 +13,19 @@
 //!
 //! [`make_ready`] downloads a version and then the launch files its recipe needs, as one download.
 
+mod leftovers;
 mod ready;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use leftovers::VersionsLock;
 pub use ready::{ReadyError, make_ready};
 
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::apk::{self, extract::ExtractError, extract::Limits};
@@ -34,8 +36,6 @@ use crate::http::Http;
 use crate::installed;
 use crate::keychain::TokenStore;
 use crate::paths;
-use rustix::io::Errno;
-use rustix::process::{Pid, test_kill_process};
 
 /// The folder under the data folder that holds one folder of APKs per version being downloaded.
 pub const DOWNLOADS_DIR: &str = "downloads";
@@ -47,9 +47,6 @@ pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(500);
 /// library's split included.
 pub(crate) const DOWNLOAD_USER_AGENT: &str =
     "AndroidDownloadManager/6.0.1 (Linux; U; Android 6.0.1; DIY_D001 Build/DSKTOP)";
-
-/// `apk::extract` names its temp folders `.extract-<version>-<pid>-<n>`.
-const EXTRACT_PREFIX: &str = ".extract-";
 
 #[derive(Debug)]
 pub enum Event<'a> {
@@ -122,7 +119,7 @@ pub fn download_version_with(
     free_space: &dyn Fn(&Path) -> io::Result<u64>,
 ) -> Result<PathBuf, InstallError> {
     check_folders(data_dir, name)?;
-    make_room(&paths::versions_dir(data_dir), name)?;
+    make_room(&paths::versions_dir(data_dir), name, cancel)?;
     let plan = delivery::plan(http, google, store, version_code).map_err(InstallError::Plan)?;
     on_event(Event::Planned {
         files: plan.files().count(),
@@ -164,8 +161,16 @@ fn install_planned(
 ) -> Result<PathBuf, InstallError> {
     let folder = data_dir.join(DOWNLOADS_DIR).join(name);
     let apks: Vec<PathBuf> = plan.files().map(|file| folder.join(file.name())).collect();
-    let result = fetch_all(http, plan, &apks, on_event, cancel)
-        .and_then(|()| extract(plan, name, &apks, data_dir, on_event, free_space));
+    let result = fetch_all(http, plan, &apks, on_event, cancel).and_then(|()| {
+        extract(
+            plan.version_code(),
+            name,
+            &apks,
+            data_dir,
+            on_event,
+            free_space,
+        )
+    });
     match &result {
         Ok(_) => {
             let files = remove_apks(&apks);
@@ -193,32 +198,41 @@ fn install_planned(
 }
 
 /// Refuses a complete or linked `versions/<name>`, and moves anything else there aside and deletes it, so the
-/// extraction finds the name free. A failed delete is not an error, as the version's own name is already free.
-fn make_room(versions: &Path, name: &str) -> Result<(), InstallError> {
-    make_room_with(versions, name, &|_| {})
+/// extraction finds the name free. A failed delete is not an error, as the version's own name is already free; the
+/// rest goes with [`VersionsLock::remove_leftovers`]. `cancel` ends the wait for a delete that is running.
+fn make_room(versions: &Path, name: &str, cancel: &AtomicBool) -> Result<(), InstallError> {
+    make_room_with(
+        versions,
+        name,
+        &mut || cancel.load(Ordering::SeqCst),
+        &|_| {},
+    )
 }
 
-/// [`make_room`] with `before_rename` run on the version folder between its check and its move, so tests can
-/// change it in that gap.
+/// [`make_room`] with `cancelled` asked while it waits for the lock, and `before_rename` run on the version folder
+/// between its check and its move, so tests can change it in either gap.
 fn make_room_with(
     versions: &Path,
     name: &str,
+    cancelled: &mut dyn FnMut() -> bool,
     before_rename: &dyn Fn(&Path),
 ) -> Result<(), InstallError> {
     let target = versions.join(name);
-    let Ok(meta) = fs::symlink_metadata(&target) else {
+    if !is_replaceable(&target, name)? {
         return Ok(());
-    };
-    if meta.is_symlink() {
-        return Err(InstallError::LinkedFolder { folder: "version" });
     }
-    if installed::is_complete(&target) {
-        return Err(InstallError::AlreadyInstalled {
-            version: name.to_owned(),
-        });
-    }
-    let aside = aside_path(versions, name);
     let write_error = |error| InstallError::Extract(ExtractError::Write(error));
+    let Some(lock) = VersionsLock::take_until(versions, cancelled).map_err(write_error)? else {
+        return Err(InstallError::Download {
+            file: name.to_owned(),
+            error: DownloadError::Cancelled,
+        });
+    };
+    // Another process may have finished or removed the version during the wait.
+    if !is_replaceable(&target, name)? {
+        return Ok(());
+    }
+    let aside = lock.aside_path(name);
     before_rename(&target);
     match fs::rename(&target, &aside) {
         Ok(()) => {}
@@ -242,20 +256,21 @@ fn make_room_with(
     Ok(())
 }
 
-/// A free path in `versions` to move the version folder `name` to before deleting it. It has the form of
-/// `apk::extract`'s temp folders, `.extract-<name>-<pid>-<n>`, so a folder that cannot be deleted now is removed by
-/// [`remove_stale_extractions`] in a later process.
-pub(crate) fn aside_path(versions: &Path, name: &str) -> PathBuf {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let pid = std::process::id();
-    loop {
-        let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let aside = versions.join(format!("{EXTRACT_PREFIX}{name}-{pid}-{count}"));
-        // rename(2) would replace an empty folder of that name, which may be a running extraction's.
-        if fs::symlink_metadata(&aside).is_err() {
-            return aside;
-        }
+/// Whether there is anything at `target`, the folder of the version `name`, to replace. Refuses a link and a complete
+/// version.
+fn is_replaceable(target: &Path, name: &str) -> Result<bool, InstallError> {
+    let Ok(meta) = fs::symlink_metadata(target) else {
+        return Ok(false);
+    };
+    if meta.is_symlink() {
+        return Err(InstallError::LinkedFolder { folder: "version" });
     }
+    if installed::is_complete(target) {
+        return Err(InstallError::AlreadyInstalled {
+            version: name.to_owned(),
+        });
+    }
+    Ok(true)
 }
 
 fn part(apk: &Path) -> PathBuf {
@@ -320,7 +335,7 @@ fn fetch_all(
 }
 
 fn extract(
-    plan: &Plan,
+    version_code: u64,
     name: &str,
     apks: &[PathBuf],
     data_dir: &Path,
@@ -330,13 +345,12 @@ fn extract(
     // The folder is named after the base APK's versionName, so it must be the version asked for. An unreadable
     // APK is left to the extraction, which names the problem.
     if let Ok(info) = apk::read_info(&apks[0])
-        && (info.version_name() != Some(name)
-            || u64::from(info.version_code()) != plan.version_code())
+        && (info.version_name() != Some(name) || u64::from(info.version_code()) != version_code)
     {
         return Err(InstallError::WrongVersion);
     }
     on_event(Event::Extracting);
-    remove_stale_extractions(&paths::versions_dir(data_dir), &process_alive);
+    VersionsLock::remove_leftovers_if_free(&paths::versions_dir(data_dir));
     let free = free_space(data_dir).map_err(InstallError::FreeSpace)?;
     apk::extract::extract_version(apks, data_dir, &limits_for(free))
         .map(|extracted| extracted.path)
@@ -381,51 +395,6 @@ pub(crate) fn plain_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-}
-
-/// The pid in a `.extract-<version>-<pid>-<n>` name, or `None` for any other name.
-fn extraction_pid(name: &str) -> Option<u32> {
-    let mut parts = name.strip_prefix(EXTRACT_PREFIX)?.rsplitn(3, '-');
-    let (count, pid, version) = (parts.next()?, parts.next()?, parts.next()?);
-    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    if version.is_empty() || !digits(count) || !digits(pid) {
-        return None;
-    }
-    pid.parse().ok()
-}
-
-/// Removes the temp folders a killed extraction left in `versions` (up to a game version's size each): real
-/// folders named `.extract-<version>-<pid>-<n>` whose process is gone. A link, a file, any other name and the
-/// folder of a running process stay. Returns how many were removed.
-fn remove_stale_extractions(versions: &Path, alive: &dyn Fn(u32) -> bool) -> usize {
-    let Ok(entries) = fs::read_dir(versions) else {
-        return 0;
-    };
-    let mut removed = 0;
-    for entry in entries.flatten() {
-        let Some(pid) = entry.file_name().to_str().and_then(extraction_pid) else {
-            continue;
-        };
-        // `DirEntry::file_type` does not follow a link, and `remove_dir_all` follows none inside the folder.
-        let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
-        if is_dir
-            && pid != std::process::id()
-            && !alive(pid)
-            && fs::remove_dir_all(entry.path()).is_ok()
-        {
-            removed += 1;
-        }
-    }
-    removed
-}
-
-/// `kill(pid, 0)`. Only "no such process" counts as gone. Anything else, a process of another user (`EPERM`)
-/// included, and a pid that is not a valid process id, counts as alive, so when unsure the folder stays.
-fn process_alive(pid: u32) -> bool {
-    let Some(pid) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
-        return true;
-    };
-    !matches!(test_kill_process(pid), Err(Errno::SRCH))
 }
 
 /// Bytes this user may still write on the volume holding `dir`.
