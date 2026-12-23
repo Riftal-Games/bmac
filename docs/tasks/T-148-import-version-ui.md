@@ -36,7 +36,7 @@ Settings has an Import button beside "Game versions" that adds a version folder 
   `uncopyable` (a link or an odd name inside it), `too_large`, `own_folder` (it is in bmac's versions folder or holds
   it).
 - For E2E, a debug build reads the folder to pick from the text file that `BMAC_PICK_FOLDER` names.
-- `uncopyable` also comes back when `lib`, `assets` or `AndroidManifest.xml` is of the wrong type (a file for a folder or
-  the reverse), so its line must not claim to know what is wrong inside the folder.
+- `uncopyable` also comes back when `lib`, `assets` or `AndroidManifest.xml` is of the wrong type (a file for a folder
+  or the reverse), so its line must not claim to know what is wrong inside the folder.
 
 ## Log
