@@ -1,0 +1,34 @@
+---
+id: T-155
+title: Drive the main flow end to end with the keyboard only
+milestone: M5
+area: infra
+status: todo
+depends_on: [T-154]
+e2e: true
+paths:
+  - e2e/**
+---
+
+## Goal
+An E2E spec fails when a step of the main flow can no longer be done without a mouse.
+
+## Acceptance
+- [ ] `e2e/specs/keyboard.e2e.ts` uses key presses only, with no click or script-set focus: make a profile, choose its
+      version, press Play with the stand-in client, Stop, rename the profile, delete a world, open Settings, delete
+      the profile.
+- [ ] After each step the spec checks which control has focus.
+- [ ] Taking one control out of the Tab order makes the spec fail (output pasted, change not committed).
+- [ ] The spec passes 10 of 10 alone and 3 of 3 in the full suite, and `scripts/gate.sh full` passes.
+
+## Out of scope
+- Google sign-in and terms, which google-download.e2e.ts covers. Changing the UI: a step that cannot be done goes back
+  to T-152, T-153 or T-154.
+
+## Context
+- e2e/wdio.conf.ts holds the spec order and fails if the list and the files disagree. The library spec runs last
+  because it signs out.
+- Not checked: whether the WebDriver provider's key presses move focus with Tab as a real keyboard does. If they do
+  not, stop and report what they can do.
+
+## Log

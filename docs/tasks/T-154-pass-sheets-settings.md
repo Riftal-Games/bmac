@@ -1,0 +1,34 @@
+---
+id: T-154
+title: Make the sheets and Settings usable without a mouse
+milestone: M5
+area: ui
+status: todo
+depends_on: [T-153]
+e2e: false
+paths:
+  - ui/src/library/**
+  - ui/src/google/**
+  - ui/src/styles/**
+---
+
+## Goal
+Every sheet, every confirmation and the Settings page pass T-152's design and keyboard check, in the running app.
+
+## Acceptance
+- [ ] The report has a row per surface (New profile, Rename, window size, each delete confirmation, Google Play's
+      terms, Settings) with first focus, Tab order, Enter, Escape and where focus goes after, before and after.
+- [ ] Focus never leaves an open sheet and never lands on nothing when it closes; a delete confirmation does not start
+      on its Delete button. Tests for what had to change.
+- [ ] Screenshots of each surface at the smallest and default window size, one with its longest failure line, show
+      nothing cut off or overlapping.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- Google's own sign-in window. The native file panels. New features.
+
+## Context
+- Screenshots come from the E2E WebDriver into e2e/screenshots, not from screen recording (T-152's Context).
+- The check is in T-152's Context. Sheets share Sheet.tsx and ConfirmDelete.tsx, so fix there first.
+
+## Log

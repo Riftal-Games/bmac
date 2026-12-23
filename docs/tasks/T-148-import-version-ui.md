@@ -1,0 +1,35 @@
+---
+id: T-148
+title: Import a game version folder from Settings
+milestone: M3b
+area: ui
+status: todo
+depends_on: [T-147, T-139]
+e2e: true
+paths:
+  - ui/src/ipc/versions.ts
+  - ui/src/ipc/versions.test.ts
+  - ui/src/library/**
+---
+
+## Goal
+Settings has an Import button beside "Game versions" that adds a version folder the player picks.
+
+## Acceptance
+- [ ] `versionsImport(): Promise<string | null>`, rejections as a typed kind. Tests.
+- [ ] The section now shows with no version installed, with Import and no list. While a call runs the button is busy
+      and a second press does nothing; Cancel in the panel changes nothing. Tests.
+- [ ] After an import the version is in the list, and in the version picker's Installed group without a restart.
+      Tests.
+- [ ] Each error kind has one line saying what to do; a folder that is not a game version says "Choose a Minecraft
+      version folder". Tests.
+- [ ] `scripts/gate.sh fast` passes. E2E: a made-up version folder is imported and can be chosen for a profile.
+
+## Out of scope
+- APK files (T-151). Choosing the imported version for a profile by itself. Dropping a folder on the window.
+
+## Context
+- The section is T-139's, which is why this waits for it. The content tabs' Import button and its busy state are the
+  pattern (T-116, useImport.ts, importText.ts).
+
+## Log

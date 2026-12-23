@@ -1,0 +1,34 @@
+---
+id: T-153
+title: Make the content tabs usable without a mouse
+milestone: M5
+area: ui
+status: todo
+depends_on: [T-152]
+e2e: false
+paths:
+  - ui/src/library/**
+  - ui/src/styles/**
+---
+
+## Goal
+The Worlds, Add-ons and Resource packs tabs pass T-152's design and keyboard check, in the running app.
+
+## Acceptance
+- [ ] The report has a row per control (tabs, Import, each row's menu, its Delete) with how it is reached, operated and
+      left by keyboard, before and after.
+- [ ] Tab reaches the tab strip once, arrows move between tabs, and a list of 50 worlds scrolls with the keyboard so
+      the focused row is always visible. Tests for what had to change.
+- [ ] Screenshots of each tab empty, with one item, with 50, with a 40-character name and with a failed import, at the
+      smallest and default window size, show nothing cut off or overlapping.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- The drop outline, which has no keyboard form; Import does the same. New features.
+
+## Context
+- The check is in T-152's Context. After T-152 because both can change the shared styles and menu parts.
+- Screenshots come from the E2E WebDriver into e2e/screenshots, not from screen recording (T-152's Context).
+- Files: ContentTabs.tsx, WorldsTable.tsx, PackList.tsx, RowMenu.tsx, contentParts.tsx.
+
+## Log

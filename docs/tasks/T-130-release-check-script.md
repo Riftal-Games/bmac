@@ -1,0 +1,39 @@
+---
+id: T-130
+title: Check a new game version's files against the engine with one script
+milestone: M1
+area: infra
+status: todo
+depends_on: [T-156]
+e2e: false
+paths:
+  - scripts/check-release.sh
+  - docs/upstream/new-release.md
+---
+
+## Goal
+`scripts/check-release.sh <version folder> <launch-files folder>` names what in a new game version the engine or its launch files do not
+cover, without starting the game.
+
+## Acceptance
+- [ ] It reports, one line each with OK or the missing names: the symbols `libminecraftpe.so` imports from PlayFab
+      that the PlayFab build in launch-files does not export; those it imports from `libmaesdk.so` that the substitute
+      does not export; the game functions the engine replaces by name that the version no longer has.
+- [ ] On 1.26.71.1 it exits 0 (output pasted).
+- [ ] On 1.21.72.01, or on a copy of the launch files with one swapped for another library, it exits 1 naming the
+      missing symbols (output pasted).
+- [ ] docs/upstream/new-release.md uses it for those steps.
+- [ ] `scripts/gate.sh fast` passes.
+
+## Out of scope
+- Java methods the game calls that the client lacks: they show only in a run's trace (ADR-013). A step in the gate,
+  which has no game files. Downloading a version.
+
+## Context
+- ADR-013 follow-up 7 and "What breaks per release"; ADR-011 for the PlayFab export set; T-156's new-release.md.
+- The script only reads: it takes the version folder and the launch-files folder as arguments, changes neither, and
+  prints symbol names only. Nothing from them goes into the repo (hard rule 1).
+- Not checked: whether the `nm` in Xcode reads these Android libraries' dynamic symbols. If it does not, stop and say
+  which tool would be needed.
+
+## Log
