@@ -37,5 +37,7 @@ the rule Nasir sets for ADR-002's question 2.
   version. `delivery::plan` is what `bmac versions check` asks Google Play with today.
 - Answered (Nasir, 2026-12-23): APKs import only after Google Play confirms that the signed-in account may download
   that version. The licence-check branch of the acceptance applies.
+- T-146 left three safeguards of the shared import code without a test: the free-space refusal, the length checks of a
+  byte copy, and the already-installed answer after a lost rename. Add them here, since this task changes that code.
 
 ## Log

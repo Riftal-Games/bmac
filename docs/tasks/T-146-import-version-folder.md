@@ -3,7 +3,7 @@ id: T-146
 title: Import a game version folder with bmac versions import
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -48,3 +48,5 @@ paths:
 - Answered (Nasir, 2026-12-23): a version folder imports without an ownership check.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS. Accepted narrowing: links and special files are refused in what is copied (the manifest, lib, lib/arm64-v8a, assets) and ignored elsewhere in the folder, where nothing is opened. No imported version has been launched. A cloned file keeps com.apple.quarantine; the pinned engine's loader reads libraries instead of mapping them executable, and a C replica of those reads worked on a quarantined library. An executable file mapping of one hung, so check this again if the loader changes. Untested safeguards: the free-space refusal, the length checks of a byte copy, and the already-installed answer after a lost rename. From exFAT or FAT, ._ files are copied too.

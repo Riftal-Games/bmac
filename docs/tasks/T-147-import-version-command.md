@@ -38,5 +38,8 @@ The app can ask the player for a game version folder and import it through a thi
 ## Context
 - src-tauri/src/content/panel.rs: the open panel and its debug override (T-114). The download's `busy` state:
   src-tauri/src/download.rs.
+- The function is `version_import::import_folder(data_dir, folder)`. `ImportError` holds no absolute path, but it names
+  items inside the folder. `NotAVersion(..)` is the kind for a folder that is no game version; `Write` with
+  `StorageFull` is `no_space`.
 
 ## Log
