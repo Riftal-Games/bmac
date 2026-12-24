@@ -23,7 +23,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -436,22 +436,34 @@ fn read_record(data_dir: &Path) -> Result<Option<RunningGame>, LaunchError> {
 }
 
 /// `name` in the data folder, parsed, or none when it does not exist.
+///
+/// A game's owner removes its record while other processes read it, so the open alone decides whether the file is
+/// there and is no link. A look at the path before it could be out of date by the time the file is opened.
 fn read_json<T: for<'de> Deserialize<'de>>(
     data_dir: &Path,
     name: &str,
 ) -> Result<Option<T>, LaunchError> {
     let path = data_dir.join(name);
-    for checked in [data_dir, path.as_path()] {
-        match fs::symlink_metadata(checked) {
-            Ok(meta) if meta.is_symlink() => {
-                return Err(LaunchError::LinkedRunningRecord(checked.to_path_buf()));
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(bad_record(&path, error)),
+    match fs::symlink_metadata(data_dir) {
+        Ok(meta) if meta.is_symlink() => {
+            return Err(LaunchError::LinkedRunningRecord(data_dir.to_path_buf()));
         }
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(bad_record(&path, error)),
     }
-    let bytes = fs::read(&path).map_err(|error| bad_record(&path, error))?;
+    #[cfg(test)]
+    tests::before_open(&path);
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut file = match rustix::fs::open(&path, flags, Mode::empty()) {
+        Ok(fd) => File::from(fd),
+        Err(Errno::NOENT) => return Ok(None),
+        Err(Errno::LOOP) => return Err(LaunchError::LinkedRunningRecord(path)),
+        Err(errno) => return Err(bad_record(&path, io::Error::from(errno))),
+    };
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .map_err(|error| bad_record(&path, error))?;
     serde_json::from_slice(&bytes)
         .map(Some)
         .map_err(|error| bad_record(&path, error))

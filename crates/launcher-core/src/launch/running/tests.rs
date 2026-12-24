@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::process::Child;
@@ -9,6 +10,30 @@ use super::*;
 const GRACE: Duration = Duration::from_millis(500);
 
 const PROFILE: &str = "p2";
+
+type BeforeOpen = Box<dyn FnMut(&Path)>;
+
+thread_local! {
+    /// What [`before_open`] calls on this thread.
+    static BEFORE_OPEN: RefCell<Option<BeforeOpen>> = const { RefCell::new(None) };
+}
+
+/// [`read_json`] calls this with the file's path just before it opens the file.
+pub(super) fn before_open(path: &Path) {
+    BEFORE_OPEN.with_borrow_mut(|act| {
+        if let Some(act) = act {
+            act(path);
+        }
+    });
+}
+
+/// `read`, with `act` run on every file it reads just before the file is opened.
+fn acting_before_open<T>(act: impl FnMut(&Path) + 'static, read: impl FnOnce() -> T) -> T {
+    BEFORE_OPEN.set(Some(Box::new(act)));
+    let result = read();
+    BEFORE_OPEN.set(None);
+    result
+}
 
 /// Removes a test's scratch folder when the test ends, passed or failed.
 struct Scratch(PathBuf);
@@ -354,6 +379,159 @@ fn a_linked_record_is_refused_and_its_target_never_touched() {
             .unwrap()
             .is_symlink()
     );
+}
+
+fn remove(path: &Path) {
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_record_removed_while_it_is_read_is_no_running_game() {
+    let s = scratch("removed-record");
+    let game = sleeping(&s.0);
+    let recorded = record(&s.0);
+    let restore = || write_atomic(&s.0, RUNNING_FILE, &recorded).unwrap();
+
+    let found = acting_before_open(remove, || running(&s.0));
+    assert_eq!(found.unwrap(), None);
+    restore();
+    let found = acting_before_open(remove, || running_now(&s.0));
+    assert_eq!(found.unwrap(), None);
+    restore();
+    let stopped = acting_before_open(remove, || stop_running(&s.0));
+    assert_eq!(stopped.unwrap(), None);
+
+    restore();
+    assert_eq!(running(&s.0).unwrap(), Some(recorded));
+    game.stop().unwrap();
+}
+
+#[test]
+fn a_stop_request_removed_while_it_is_read_is_no_request() {
+    let s = scratch("removed-request");
+    let request = StopRequest {
+        pid: std::process::id(),
+        started: String::new(),
+    };
+    write_atomic(&s.0, STOP_FILE, &request).unwrap();
+    let read = || read_json::<StopRequest>(&s.0, STOP_FILE);
+    assert_eq!(read().unwrap(), Some(request));
+    assert_eq!(acting_before_open(remove, read).unwrap(), None);
+}
+
+/// The stop's first look finds the game. Its second, after the request, is held until the owner has removed the
+/// record.
+#[test]
+fn a_stop_whose_look_meets_the_owner_removing_the_record_succeeds() {
+    let s = scratch("stop-meets-clear");
+    let game = sleeping(&s.0);
+    let recorded = record(&s.0);
+    let mut looks = 0;
+    let until_removed = move |path: &Path| {
+        looks += 1;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while looks == 2 && path.exists() {
+            assert!(Instant::now() < deadline, "the owner kept the record");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    thread::scope(|scope| {
+        let waiter = scope.spawn(|| game.wait(&AtomicBool::new(false)));
+        let stopped =
+            acting_before_open(until_removed, || stop_running_with(&s.0, GRACE, STOP_SLACK));
+        assert_eq!(waiter.join().unwrap().unwrap(), Outcome::Stopped);
+        assert_eq!(stopped.unwrap(), Some(recorded));
+    });
+}
+
+#[test]
+fn a_record_replaced_while_it_is_read_is_still_a_running_game() {
+    let s = scratch("replaced-record");
+    let game = sleeping(&s.0);
+    let live = record(&s.0);
+    let stale = RunningGame {
+        started: "Thu Jan  1 00:00:00 1970".into(),
+        ..live.clone()
+    };
+    let replacing = || {
+        write_atomic(&s.0, RUNNING_FILE, &stale).unwrap();
+        let (data, live) = (s.0.clone(), live.clone());
+        move |_: &Path| write_atomic(&data, RUNNING_FILE, &live).unwrap()
+    };
+    let found = acting_before_open(replacing(), || running(&s.0));
+    assert_eq!(found.unwrap(), Some(live.clone()));
+    let found = acting_before_open(replacing(), || running_now(&s.0));
+    assert_eq!(found.unwrap(), Some(live.clone()));
+    let refused = acting_before_open(replacing(), || claim(&s.0).err());
+    assert!(
+        matches!(&refused, Some(LaunchError::Playing { profile }) if profile == PROFILE),
+        "{refused:?}"
+    );
+    game.stop().unwrap();
+}
+
+/// Why `file` is refused, with `act` run on it just before it is opened.
+fn read_after(data: &Path, file: &str, act: impl FnMut(&Path) + 'static) -> LaunchError {
+    acting_before_open(act, || {
+        if file == RUNNING_FILE {
+            running(data).map(|_| ())
+        } else {
+            read_json::<StopRequest>(data, file).map(|_| ())
+        }
+    })
+    .unwrap_err()
+}
+
+#[test]
+fn a_record_or_request_that_turns_into_something_unreadable_is_refused() {
+    let s = scratch("swapped");
+    let other = Other::start();
+    let target = s.0.join("elsewhere.json");
+    for name in [RUNNING_FILE, STOP_FILE] {
+        let path = s.0.join(name);
+        let restore = || {
+            write_record_for(&s.0, other.pid());
+            let request = StopRequest {
+                pid: other.pid(),
+                started: String::new(),
+            };
+            write_atomic(&s.0, STOP_FILE, &request).unwrap();
+        };
+        restore();
+        fs::copy(&path, &target).unwrap();
+        for to in [target.clone(), s.0.join("missing.json")] {
+            restore();
+            let error = read_after(&s.0, name, move |path| {
+                remove(path);
+                symlink(&to, path).unwrap();
+            });
+            assert!(
+                matches!(&error, LaunchError::LinkedRunningRecord(linked) if *linked == path),
+                "{error:?}"
+            );
+        }
+
+        restore();
+        let error = read_after(&s.0, name, |path| {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+        });
+        assert!(
+            matches!(&error, LaunchError::BadRunningRecord { path: bad, reason }
+                if *bad == path && reason.contains("Permission denied")),
+            "{error:?}"
+        );
+
+        restore();
+        let error = read_after(&s.0, name, |path| {
+            remove(path);
+            fs::create_dir(path).unwrap();
+        });
+        assert!(
+            matches!(&error, LaunchError::BadRunningRecord { path: bad, .. } if *bad == path),
+            "{error:?}"
+        );
+        fs::remove_dir(&path).unwrap();
+    }
 }
 
 #[test]
