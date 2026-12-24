@@ -52,7 +52,7 @@ function LogRegion({ id, log }: { id: string; log: GameLog }) {
       className={`relative h-72 cursor-text overflow-y-auto overscroll-contain rounded-md border border-border bg-bg-raised px-4 py-3 font-mono text-xs leading-5 text-text-muted shadow-[var(--shadow-raised)] select-text selection:bg-tile selection:text-text ${focusRing}`}
     >
       {count === 0 ? (
-        <p className="flex h-full items-center justify-center font-sans text-sm text-text-faint select-none">
+        <p className="flex h-full items-center justify-center font-sans text-sm text-text-muted select-none">
           {LOG_EMPTY}
         </p>
       ) : (

@@ -10,8 +10,9 @@ import { STOP, STOPPING } from "./profileText";
 const shape = `flex h-14 min-w-40 shrink-0 items-center justify-center rounded-md px-7 text-base font-semibold whitespace-nowrap transition-[background-color,color,box-shadow,translate,scale] duration-(--duration-fast) ease-(--ease-out) ${focusRing}`;
 const press = "hover:-translate-y-px active:translate-y-0 active:scale-[0.98]";
 const on = `bg-accent text-accent-ink shadow-[var(--glow-accent)] hover:bg-accent-strong ${press}`;
-// Stop sits apart from Play's green, and warms to the danger colour only under the pointer.
-const stopLook = `bg-surface-strong text-text shadow-[var(--shadow-raised)] ring-1 ring-border ring-inset hover:text-danger hover:ring-danger/50 ${press}`;
+// Stop sits apart from Play's green, and warms to the danger colour only under the pointer. Its fill darkens with it,
+// as that colour is under 4.5 to 1 on the resting one.
+const stopLook = `bg-surface-strong text-text shadow-[var(--shadow-raised)] ring-1 ring-border ring-inset hover:bg-surface hover:text-danger hover:ring-danger/50 ${press}`;
 // Off looks like the same button greyed, so Play reads as Play before it works.
 const off = "cursor-not-allowed bg-surface text-text-muted shadow-none";
 const waiting = "cursor-progress bg-surface text-text-muted shadow-none";

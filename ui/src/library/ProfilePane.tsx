@@ -9,7 +9,7 @@ import { MainActionButton } from "./MainAction";
 import { SIGN_IN_LINE, type MainAction, type Reason } from "./headerAction";
 import { ease, focusRing } from "./motion";
 import { ProfileOptions } from "./ProfileOptions";
-import { VERSIONS_FAILED } from "./profileText";
+import { CHOOSE_VERSION, VERSIONS_FAILED } from "./profileText";
 import type { ProfilesView } from "./ProfileList";
 import { ContentTabs, ContentTabsOutline } from "./ContentTabs";
 import type { DeleteControl } from "./useDeleteContent";
@@ -36,7 +36,7 @@ function Backdrop({ dim }: { dim: boolean }) {
 const headerRow =
   "flex h-14 min-w-0 items-center gap-4 max-[1080px]:h-auto max-[1080px]:min-h-14 max-[1080px]:flex-wrap max-[1080px]:gap-y-2";
 const nameBlock =
-  "flex min-w-0 items-center gap-1 max-[1080px]:min-h-14 max-[1080px]:flex-1 max-[1080px]:basis-40 max-[900px]:basis-full";
+  "flex min-w-0 items-center gap-2 max-[1080px]:min-h-14 max-[1080px]:flex-1 max-[1080px]:basis-40 max-[900px]:basis-full";
 const spacer = "flex-1 max-[1080px]:hidden";
 const controlsBlock = "flex shrink-0 items-center gap-4 max-[1080px]:ml-auto";
 
@@ -266,7 +266,12 @@ function Header({
             initial={{ opacity: 0, x: 4 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.2, ease }}
-            className="max-w-44 shrink text-right text-[13px] leading-snug text-text-muted max-[1080px]:order-last max-[1080px]:w-full max-[1080px]:max-w-none"
+            // The empty picker already shows these words, so here they only describe the greyed action.
+            className={
+              reason.text === CHOOSE_VERSION
+                ? "sr-only"
+                : "max-w-44 shrink text-right text-[13px] leading-snug text-text-muted max-[1080px]:order-last max-[1080px]:w-full max-[1080px]:max-w-none"
+            }
           >
             {reason.text}
           </motion.span>
@@ -300,7 +305,19 @@ function Header({
         )}
       </header>
       {!running && reason && !reason.beside && (
-        <ReasonLine reason={reason} id={reasonId} control={control} reviewRef={reviewRef} />
+        <ReasonLine
+          reason={reason}
+          id={reasonId}
+          control={{
+            ...control,
+            // The line goes while the setup runs again, so focus moves to the action it serves.
+            onRetrySetup: () => {
+              mainButton.current?.focus();
+              control.onRetrySetup();
+            },
+          }}
+          reviewRef={reviewRef}
+        />
       )}
       {running && (
         <div ref={card}>

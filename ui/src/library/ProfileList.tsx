@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Profile } from "../ipc/profiles";
 import { ease, focusRing } from "./motion";
 import { notDownloaded, versionLine } from "./profileText";
@@ -26,10 +26,16 @@ function ProfileButton({
   onSelect: () => void;
 }) {
   const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  // The list scrolls, so a profile selected from elsewhere, as a new copy is, can be out of sight.
+  useEffect(() => {
+    if (selected) button.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
   const missing = profile.version === null || notDownloaded(profile.version, installed);
   const tile = selected ? "bg-tile" : missing ? "bg-surface-strong" : "bg-tile-deep group-hover:bg-tile/70";
   return (
     <motion.button
+      ref={button}
       type="button"
       aria-current={selected ? "page" : undefined}
       aria-labelledby={`${id}-name`}
@@ -139,6 +145,56 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+const fade =
+  "pointer-events-none absolute inset-x-0 h-4 border-border from-bg-raised to-transparent transition-opacity duration-(--duration-fast) ease-(--ease-out)";
+
+/**
+ * The profiles in a box that scrolls, so a long list never pushes Settings and the account out of the window. A line
+ * and a short fade mark each edge with more behind it, as macOS mostly hides scroll bars. The fade alone is invisible
+ * when the edge falls between two profiles.
+ */
+function Scroller({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [above, setAbove] = useState(false);
+  const [below, setBelow] = useState(false);
+  const measure = () => {
+    const element = box.current;
+    if (!element) return;
+    // A pixel of slack, as a scrolled position can be a fraction.
+    setAbove(element.scrollTop > 1);
+    setBelow(element.scrollTop + element.clientHeight < element.scrollHeight - 1);
+  };
+  // After every draw, as the list can change length, and on resize, as the window can change its height.
+  useLayoutEffect(() => {
+    measure();
+    if (!box.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  });
+  return (
+    <div className="relative flex min-h-0 flex-col">
+      {/* The padding holds the focus ring of the first and last profile. The larger scroll padding keeps any profile
+          scrolled to, by focus or by selection, and its ring clear of the edge and the fade. */}
+      <motion.div
+        ref={box}
+        layoutScroll
+        data-testid="profile-scroll"
+        onScroll={measure}
+        className="-m-1 flex min-h-0 scroll-py-5 flex-col gap-1 overflow-y-auto p-1"
+      >
+        {children}
+      </motion.div>
+      <span aria-hidden data-testid="more-above" className={`${fade} -top-1 border-t bg-linear-to-b ${above ? "" : "opacity-0"}`} />
+      <span
+        aria-hidden
+        data-testid="more-below"
+        className={`${fade} -bottom-1 border-b bg-linear-to-t ${below ? "" : "opacity-0"}`}
+      />
+    </div>
+  );
+}
+
 /**
  * The sidebar's Profiles group. The caller puts it inside the frame's LayoutGroup, so the selection highlight slides
  * between profiles and places.
@@ -158,8 +214,20 @@ export function ProfileList({
   onRetry: () => void;
 }) {
   const labelId = useId();
+  const group = useRef<HTMLDivElement>(null);
+  // Set by Retry, which the placeholders replace while the list loads again.
+  const retried = useRef(false);
+  useEffect(() => {
+    if (!retried.current || view.status === "loading") return;
+    retried.current = false;
+    // Focus the player has put elsewhere stays there.
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const target =
+      view.status === "error" ? '[role="alert"] button' : selectedId === null ? "button" : '[aria-current="page"]';
+    group.current?.querySelector<HTMLElement>(target)?.focus();
+  }, [view.status, selectedId]);
   return (
-    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-1">
+    <div ref={group} role="group" aria-labelledby={labelId} className="flex min-h-0 flex-col gap-1">
       <span
         id={labelId}
         className="px-3 pt-2.5 pb-1.5 text-xs font-semibold tracking-[0.04em] text-text-muted uppercase"
@@ -167,26 +235,36 @@ export function ProfileList({
         Profiles
       </span>
       {view.status === "loading" && <Placeholders />}
-      {view.status === "error" && <LoadFailed onRetry={onRetry} />}
-      {view.status === "ready" &&
-        view.profiles.map((profile, index) => (
-          <motion.div
-            key={profile.id}
-            initial={{ opacity: 0, x: -6 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.24, ease, delay: Math.min(index, 6) * 0.03 }}
-            className="flex flex-col"
-          >
-            <ProfileButton
-              profile={profile}
-              installed={view.installed}
-              downloading={view.downloading}
-              playing={profile.id === playingId}
-              selected={profile.id === selectedId}
-              onSelect={() => onSelect(profile.id)}
-            />
-          </motion.div>
-        ))}
+      {view.status === "error" && (
+        <LoadFailed
+          onRetry={() => {
+            retried.current = true;
+            onRetry();
+          }}
+        />
+      )}
+      {view.status === "ready" && (
+        <Scroller>
+          {view.profiles.map((profile, index) => (
+            <motion.div
+              key={profile.id}
+              initial={{ opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.24, ease, delay: Math.min(index, 6) * 0.03 }}
+              className="flex shrink-0 flex-col"
+            >
+              <ProfileButton
+                profile={profile}
+                installed={view.installed}
+                downloading={view.downloading}
+                playing={profile.id === playingId}
+                selected={profile.id === selectedId}
+                onSelect={() => onSelect(profile.id)}
+              />
+            </motion.div>
+          ))}
+        </Scroller>
+      )}
     </div>
   );
 }

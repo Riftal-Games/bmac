@@ -82,6 +82,7 @@ export function ProfileOptions({
           busy={duplicating}
           keepOpen
           disabled={duplicateOff !== null}
+          focusableWhenOff
           reason={duplicating ? undefined : (duplicateOff ?? undefined)}
           onSelect={() => void onDuplicate()?.then(() => setOpen(false))}
         />
@@ -90,6 +91,7 @@ export function ProfileOptions({
           label={DELETE}
           tone="danger"
           disabled={deleteOff !== null}
+          focusableWhenOff
           reason={deleteOff ?? undefined}
           onSelect={choose(onDelete)}
         />
