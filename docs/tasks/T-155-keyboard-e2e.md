@@ -20,6 +20,8 @@ An E2E spec fails when a step of the main flow can no longer be done without a m
 - [ ] After each step the spec checks which control has focus.
 - [ ] Taking one control out of the Tab order makes the spec fail (output pasted, change not committed).
 - [ ] The spec passes 10 of 10 alone and 3 of 3 in the full suite, and `scripts/gate.sh full` passes.
+- [ ] The app under test stays in the background in every spec: during a full suite it never becomes the active app, so
+      what Nasir types meanwhile cannot land in it. If a spec needs the active app, it is named here with the reason.
 
 ## Out of scope
 - Google sign-in and terms, which google-download.e2e.ts covers. Changing the UI: a step that cannot be done goes back
@@ -30,6 +32,8 @@ An E2E spec fails when a step of the main flow can no longer be done without a m
   because it signs out.
 - Not checked: whether the WebDriver provider's key presses move focus with Tab as a real keyboard does. If they do
   not, stop and report what they can do.
+- Found on 2026-12-24: the WebDriver plugin's keys are synthetic events and do not move focus. Real key events come from
+  a small library that wdio.conf.ts loads into the test app, which hands them to the app's own window.
 
 ## Log
 
