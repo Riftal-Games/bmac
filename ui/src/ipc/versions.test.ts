@@ -4,6 +4,7 @@ import {
   versionsDownload,
   versionsDownloadCancel,
   versionsImport,
+  versionsImportApks,
   versionsInstalled,
   type DownloadEvent,
 } from "./versions";
@@ -206,5 +207,60 @@ describe("versionsImport", () => {
 
     await expect(versionsImport()).rejects.toBe("unknown");
     await expect(versionsImport()).rejects.toBe("unknown");
+  });
+});
+
+describe("versionsImportApks", () => {
+  // Braces: a function returned from a hook runs as its teardown.
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("resolves to the imported version's name, and null when the panel is cancelled", async () => {
+    invoke.mockResolvedValueOnce({ name: "1.21.72.01" }).mockResolvedValueOnce(null);
+
+    await expect(versionsImportApks()).resolves.toBe("1.21.72.01");
+    await expect(versionsImportApks()).resolves.toBeNull();
+    expect(invoke.mock.calls).toEqual([["versions_import_apks"], ["versions_import_apks"]]);
+  });
+
+  it.each(["not_signed_in", "terms_changed", "mixed_apks", "not_genuine", "network", "busy"])(
+    "rejects with %s and no file",
+    async (kind) => {
+      invoke.mockRejectedValue({ kind, file: "/Users/someone/base.apk" });
+
+      await expect(versionsImportApks()).rejects.toEqual({ kind, file: null });
+    },
+  );
+
+  it.each(["base.apk", "split_install_pack.apk", `split_${"a".repeat(64)}.apk`])(
+    "names the missing file %s",
+    async (file) => {
+      invoke.mockRejectedValue({ kind: "missing_apk", file });
+
+      await expect(versionsImportApks()).rejects.toEqual({ kind: "missing_apk", file });
+    },
+  );
+
+  it.each([
+    ["an unknown kind", { kind: "exploded", file: null }],
+    ["a plain string", "busy"],
+    ["nothing", null],
+    ["no file for a missing APK", { kind: "missing_apk" }],
+    ["a null file", { kind: "missing_apk", file: null }],
+    ["a path as the file", { kind: "missing_apk", file: "/Users/someone/base.apk" }],
+    ["a file that is no APK", { kind: "missing_apk", file: "notes.txt" }],
+    ["a file name too long to be a split's", { kind: "missing_apk", file: `${"a".repeat(80)}.apk` }],
+    ["a number as the file", { kind: "missing_apk", file: 1 }],
+  ])("rejects with unknown for %s", async (_, wire) => {
+    invoke.mockRejectedValue(wire);
+
+    await expect(versionsImportApks()).rejects.toEqual({ kind: "unknown", file: null });
+  });
+
+  it("rejects with unknown for an answer without a name", async () => {
+    invoke.mockResolvedValue({});
+
+    await expect(versionsImportApks()).rejects.toEqual({ kind: "unknown", file: null });
   });
 });

@@ -38,6 +38,23 @@ export function ImportIcon() {
   );
 }
 
+export function FolderIcon() {
+  return (
+    <Icon size={16}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </Icon>
+  );
+}
+
+export function FileIcon() {
+  return (
+    <Icon size={16}>
+      <path d="M6 3h8l5 5v13H6z" />
+      <path d="M14 3v5h5" />
+    </Icon>
+  );
+}
+
 export function DuplicateIcon() {
   return (
     <Icon size={16}>

@@ -97,6 +97,11 @@ async function openSettings() {
   await userEvent.click(sidebarItem("Settings"));
 }
 
+async function importFolder() {
+  await userEvent.click(importButton());
+  await userEvent.click(screen.getByRole("menuitem", { name: "Version folder" }));
+}
+
 const succeed = () => act(async () => answer.resolve({ name: IMPORTED }));
 const cancel = () => act(async () => answer.resolve(null));
 const fail = (kind: string) => act(async () => answer.reject(kind));
@@ -111,7 +116,7 @@ describe("importing a game version", () => {
     await openSettings();
     expect(listed()).toEqual([]);
 
-    await userEvent.click(importButton());
+    await importFolder();
     await succeed();
 
     expect(listed()).toEqual([`${IMPORTED}Delete`]);
@@ -121,7 +126,7 @@ describe("importing a game version", () => {
 
   it("says it works, takes one press, and keeps Delete off with the reason", async () => {
     await openSettings();
-    await userEvent.dblClick(importButton());
+    await importFolder();
 
     expect(importButton()).toHaveAccessibleName("Importing");
     expect(importButton()).toHaveAttribute("aria-busy", "true");
@@ -129,6 +134,7 @@ describe("importing a game version", () => {
     expect(remove).toHaveAttribute("aria-disabled", "true");
     expect(remove).toHaveAccessibleDescription("Wait for the import to finish");
     await userEvent.click(importButton());
+    expect(screen.queryByRole("menu")).toBeNull();
     expect(calls("versions_import")).toHaveLength(1);
 
     await cancel();
@@ -137,7 +143,7 @@ describe("importing a game version", () => {
 
   it("changes nothing when the panel is cancelled", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     const reads = calls("versions_installed").length;
     await cancel();
 
@@ -148,13 +154,13 @@ describe("importing a game version", () => {
     expect(calls("versions_installed")).toHaveLength(reads);
 
     answer = deferred();
-    await userEvent.click(importButton());
+    await importFolder();
     expect(calls("versions_import")).toHaveLength(2);
   });
 
   it("stays busy until the new installed list has landed", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     listHeld = deferred();
     await succeed();
 
@@ -168,7 +174,7 @@ describe("importing a game version", () => {
 
   it("shows the failure line only once the button is ready again", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     listHeld = deferred();
     await fail("changed");
 
@@ -182,7 +188,7 @@ describe("importing a game version", () => {
 
   it("keeps a failure that Settings was left on before it could be shown", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     listHeld = deferred();
     await fail("changed");
     await userEvent.click(sidebarItem("Survival"));
@@ -194,7 +200,7 @@ describe("importing a game version", () => {
 
   it("leaves focus where the player moved it when the import ends", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     act(() => sidebarItem("Survival").focus());
     await succeed();
 
@@ -204,7 +210,7 @@ describe("importing a game version", () => {
 
   it("focuses Import without scrolling when the import ends with focus on nothing", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     const button = importButton();
     act(() => button.blur());
     expect(document.body).toHaveFocus();
@@ -217,7 +223,7 @@ describe("importing a game version", () => {
 
   it("drops the import's failure line when a version's Delete is pressed", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     await fail("already_installed");
 
     await userEvent.click(deleteOld());
@@ -233,7 +239,7 @@ describe("importing a game version", () => {
     await act(async () => deletion.reject("folder_unwritable"));
     expect(screen.getByRole("alert")).toHaveTextContent(`Couldn't delete ${OLD}`);
 
-    await userEvent.click(importButton());
+    await importFolder();
 
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -250,7 +256,7 @@ describe("importing a game version", () => {
 
   it("holds Download off while it runs, then shows the profile's version as downloaded", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     await userEvent.click(sidebarItem("Survival"));
 
     expect(mainButton()).toHaveTextContent("Download");
@@ -271,7 +277,7 @@ describe("importing a game version", () => {
   it("does not offer Create and download while it runs", async () => {
     installed = [];
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     await userEvent.click(sidebarItem("New profile"));
 
     expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
@@ -279,7 +285,7 @@ describe("importing a game version", () => {
 
   it("is still running after Settings is left and opened again", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     await userEvent.click(sidebarItem("Creative builds"));
     await userEvent.click(sidebarItem("Settings"));
 
@@ -290,7 +296,7 @@ describe("importing a game version", () => {
 
   it("keeps a failure that happened away from Settings, and drops it once it has been left", async () => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     await userEvent.click(sidebarItem("Survival"));
     await fail("changed");
 
@@ -316,7 +322,7 @@ describe("importing a game version", () => {
     ["something else", "Couldn't import that folder. Try again."],
   ])("says what to do after %s, and imports again on the next press", async (kind, line) => {
     await openSettings();
-    await userEvent.click(importButton());
+    await importFolder();
     await fail(kind);
 
     expect(within(section()).getByRole("alert").textContent).toBe(line);
@@ -324,7 +330,7 @@ describe("importing a game version", () => {
     expect(importButton()).toHaveFocus();
 
     answer = deferred();
-    await userEvent.click(importButton());
+    await importFolder();
     expect(within(section()).queryByRole("alert")).toBeNull();
     expect(calls("versions_import")).toHaveLength(2);
   });

@@ -467,7 +467,7 @@ function Versions({ names, off }: { names: string[]; off: string | null }) {
   const check = useRef<GameCheck>({ status: "loading", profileId: null });
   const installedList = { status: "ready" as const, value: names };
   const deletion = useDeleteVersion(installedList, () => {}, () => {}, true, null);
-  const importing = useImportVersion(installedList, () => {}, true);
+  const importing = useImportVersion(installedList, () => {}, true, () => {}, { signedOut: false, open: true });
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>
@@ -481,6 +481,11 @@ function Versions({ names, off }: { names: string[]; off: string | null }) {
         check={check}
         importing={importing}
         importOff={null}
+        apksOff={null}
+        play={null}
+        retrying={false}
+        onReview={() => {}}
+        onRetrySetup={() => {}}
         headingRef={headingRef}
       />
     </>

@@ -207,8 +207,68 @@ export async function versionsImport(): Promise<string | null> {
   } catch (error) {
     throw importKinds.find((kind) => kind === error) ?? ("unknown" satisfies VersionImportErrorKind);
   }
+  const name = importedName(wire);
+  if (name === undefined) throw "unknown" satisfies VersionImportErrorKind;
+  return name;
+}
+
+/** The imported version's name, null for a cancelled panel, or undefined for an answer that is neither. */
+function importedName(wire: unknown): string | null | undefined {
   if (wire === null) return null;
   const { name } = (wire ?? {}) as Record<string, unknown>;
-  if (typeof name !== "string") throw "unknown" satisfies VersionImportErrorKind;
+  return typeof name === "string" ? name : undefined;
+}
+
+const apkImportKinds = [
+  ...importKinds,
+  "missing_apk",
+  "mixed_apks",
+  "bad_apk",
+  "other_app",
+  "not_genuine",
+  "not_signed_in",
+  "terms_not_accepted",
+  "terms_changed",
+  "not_offered",
+  "network",
+  "unusable",
+  "refused",
+  "store",
+] as const;
+
+/**
+ * Why an APK import failed. Only `missing_apk` has a `file`: the name a download gives the APK to add, such as
+ * `split_install_pack.apk`. Anything outside the backend's contract is `unknown`.
+ */
+export type ApkImportError =
+  | { kind: "missing_apk"; file: string }
+  | { kind: Exclude<(typeof apkImportKinds)[number], "missing_apk"> | "unknown"; file: null };
+
+// `split_` and `.apk` around a split id of at most 64 plain characters.
+const apkFileName = /^[\w.-]{1,70}\.apk$/;
+
+function toApkImportError(wire: unknown): ApkImportError {
+  const { kind, file } = (wire ?? {}) as Record<string, unknown>;
+  const known = apkImportKinds.find((each) => each === kind);
+  if (known === undefined) return { kind: "unknown", file: null };
+  if (known !== "missing_apk") return { kind: known, file: null };
+  return typeof file === "string" && apkFileName.test(file) ? { kind: known, file } : { kind: "unknown", file: null };
+}
+
+/**
+ * Opens a file panel and installs the game version in the APK files the player picks, once Google Play confirms the
+ * signed-in account may download it. Resolves to the version's name, or null when they cancel. It can take minutes,
+ * and can't be cancelled after the panel closes. Rejects with an {@link ApkImportError}: `busy` while a download, a
+ * delete or another import runs.
+ */
+export async function versionsImportApks(): Promise<string | null> {
+  let wire: unknown;
+  try {
+    wire = await invoke<unknown>("versions_import_apks");
+  } catch (error) {
+    throw toApkImportError(error);
+  }
+  const name = importedName(wire);
+  if (name === undefined) throw toApkImportError(undefined);
   return name;
 }

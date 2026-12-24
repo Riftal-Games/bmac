@@ -1,28 +1,32 @@
 import { motion } from "motion/react";
-import { useId, useLayoutEffect, useRef, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, type Ref, type RefObject } from "react";
 import { Spinner } from "../google/Spinner";
 import type { GameCheck } from "../game/gameView";
 import type { InstalledErrorKind } from "../ipc/versions";
+import type { Block } from "../versions/downloadBlock";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { LoadFailed, Tile } from "./contentParts";
-import { ImportButton } from "./ImportButton";
+import { ImportMenuButton } from "./ImportButton";
 import { IMPORT } from "./importText";
-import { CheckIcon, TrashIcon } from "./icons";
+import { CheckIcon, FileIcon, FolderIcon, TrashIcon } from "./icons";
+import { MenuItem } from "./menu";
+import { ReasonLine } from "./ProfilePane";
 import { ease } from "./motion";
 import { PacksOutline } from "./PackList";
 import { DELETE, deleteQuestion, STOP_GAME_FIRST, VERSIONS_FAILED } from "./profileText";
 import { Note, quiet } from "./Sheet";
 import type { VersionDeletion } from "./useDeleteVersion";
-import type { VersionImport } from "./useImportVersion";
+import type { ImportSource, VersionImport } from "./useImportVersion";
 import type { Loaded } from "./useLoad";
 import {
+  APK_FILES,
   DELETING,
   deleteVersionFailure,
   deleteVersionLabel,
   deletingVersionLabel,
   GAME_VERSIONS,
   IMPORTING,
-  importVersionFailures,
+  VERSION_FOLDER,
 } from "./versionText";
 
 const deleteButton = `${quiet} gap-2 aria-busy:cursor-progress aria-disabled:cursor-not-allowed aria-disabled:active:scale-100 aria-disabled:hover:border-border aria-disabled:hover:bg-transparent [&[aria-disabled]:not([aria-busy])]:opacity-60`;
@@ -39,6 +43,15 @@ export type VersionsControl = {
   importing: VersionImport;
   /** Why Import is off while it is not itself running, or null. */
   importOff: string | null;
+  /** Why importing APK files alone is off, or null: it needs what a download needs. */
+  apksOff: string | null;
+  /** What keeps Google Play shut, for the line under Import, or null for no line. */
+  play: Block | null;
+  /** Whether the line's Retry is running. The line then stays as it was until Google Play answers. */
+  retrying: boolean;
+  onReview: () => void;
+  onRetrySetup: () => void;
+  reviewRef?: Ref<HTMLButtonElement>;
 };
 
 /**
@@ -53,12 +66,19 @@ export function SettingsVersions({
   check,
   importing,
   importOff,
+  apksOff,
+  play,
+  retrying,
+  onReview,
+  onRetrySetup,
+  reviewRef,
   headingRef,
 }: VersionsControl & { headingRef: RefObject<HTMLHeadingElement | null> }) {
   const titleId = useId();
   const reasonId = useId();
   const importReasonId = useId();
   const importButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const { asked, running, failure } = deletion;
   const names = installed.status === "ready" ? installed.value : [];
@@ -93,6 +113,22 @@ export function SettingsVersions({
     }
   });
 
+  // An answer to Retry can take the line, or draw another, and its focus with it.
+  const wasRetrying = useRef(retrying);
+  useLayoutEffect(() => {
+    const ended = wasRetrying.current && !retrying;
+    wasRetrying.current = retrying;
+    if (ended && (document.activeElement === null || document.activeElement === document.body)) {
+      (retryButton.current ?? importButton.current)?.focus({ preventScroll: true });
+    }
+  });
+
+  const startImport = (source: ImportSource) => {
+    // A delete's line would stand beside the import's, or outlast what it says.
+    deletion.clearFailure();
+    importing.start(source);
+  };
+
   const onClosed = () => {
     const row = lastAsked.current === null ? undefined : buttons.current.get(lastAsked.current);
     if (row) row.focus();
@@ -123,25 +159,51 @@ export function SettingsVersions({
               </Note>
             )}
           </span>
-          <ImportButton
+          <ImportMenuButton
             label={importing.running ? IMPORTING : IMPORT}
             busy={importing.running}
             off={importing.running || importOff !== null}
             describedBy={importOff === null ? undefined : importOffBeside === null ? reasonId : importReasonId}
             buttonRef={importButton}
-            onPress={() => {
-              if (importing.running || importOff !== null) return;
-              // WebKit does not focus a button on click, and focus has to have somewhere to return to.
-              importButton.current?.focus();
-              // A delete's line would stand beside the import's, or outlast what it says.
-              deletion.clearFailure();
-              importing.start();
-            }}
-          />
+          >
+            <MenuItem icon={<FolderIcon />} label={VERSION_FOLDER} onSelect={() => startImport("folder")} />
+            <MenuItem
+              icon={<FileIcon />}
+              label={APK_FILES}
+              disabled={apksOff !== null}
+              focusableWhenOff
+              reason={apksOff ?? undefined}
+              onSelect={() => startImport("apks")}
+            />
+          </ImportMenuButton>
         </div>
+        {play !== null && (
+          <div>
+            <ReasonLine
+              reason={{
+                text: play.text,
+                tone: play.action === "review" ? "warning" : play.action === "retry" ? "danger" : "muted",
+                beside: false,
+                action: play.action,
+                alert: play.action === "retry",
+              }}
+              control={{
+                onReview,
+                onRetrySetup: () => {
+                  // WebKit does not focus a button on click, and focus has to stay on this one.
+                  retryButton.current?.focus();
+                  onRetrySetup();
+                },
+              }}
+              reviewRef={reviewRef}
+              retryRef={retryButton}
+              retrying={retrying}
+            />
+          </div>
+        )}
         {importing.failure !== null && (
-          <div role="alert" className="flex justify-end">
-            <Note tone="danger">{importVersionFailures[importing.failure]}</Note>
+          <div role="alert" className="flex justify-end wrap-anywhere">
+            <Note tone="danger">{importing.failure}</Note>
           </div>
         )}
         {installed.status === "loading" && <PacksOutline label="Loading versions" />}

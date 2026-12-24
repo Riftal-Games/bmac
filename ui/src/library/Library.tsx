@@ -7,7 +7,7 @@ import { PlayTermsDialog } from "../google/PlayTerms";
 import { hasAccount, useGoogleAccount } from "../google/useGoogleAccount";
 import { useGoogleTerms } from "../google/useGoogleTerms";
 import { profilesDuplicate, type Profile, type ProfileErrorKind } from "../ipc/profiles";
-import { downloadBlock, WAIT_FOR_DELETE } from "../versions/downloadBlock";
+import { downloadBlock, WAIT_FOR_DELETE, type Block } from "../versions/downloadBlock";
 import { downloadAnnouncement } from "../versions/downloadText";
 import type { DownloadState } from "../versions/useDownload";
 import { useRemoteVersions } from "../versions/useRemoteVersions";
@@ -41,7 +41,7 @@ import { useLibraryDownload } from "./useLibraryDownload";
 import { modalOpen, useModalOpen } from "./useModalOpen";
 import { useProfiles } from "./useProfiles";
 import { versionChoices } from "./versionChoices";
-import { WAIT_FOR_DOWNLOAD, WAIT_FOR_IMPORT } from "./versionText";
+import { importBlock, WAIT_FOR_DOWNLOAD, WAIT_FOR_IMPORT } from "./versionText";
 import { WindowSizeDialog } from "./WindowSize";
 
 type Place = "profile" | "settings";
@@ -166,7 +166,18 @@ export function Library() {
     download.state.status === "finished" ? download.state.name : null,
   );
   const deletingVersion = versionDeletion.running !== null;
-  const versionImport = useImportVersion(installed.state, installed.refetch, place === "settings");
+  // Set when Settings asks for the terms, by its own step or an APK import, so focus stays there as they close.
+  const [termsFromSettings, setTermsFromSettings] = useState(false);
+  const readTermsAfterImport = () => {
+    setTermsFromSettings(true);
+    terms.retry();
+  };
+  const playAccess = {
+    signedOut: account.state.status === "signed_out" || account.state.status === "signing_in",
+    open: account.state.status === "signed_in" && terms.ready,
+  };
+  const inSettings = place === "settings";
+  const versionImport = useImportVersion(installed.state, installed.refetch, inSettings, readTermsAfterImport, playAccess);
   // The backend runs one download, delete or import of a version at a time and refuses the others as busy.
   const versionWork =
     download.state.status === "running"
@@ -179,6 +190,7 @@ export function Library() {
   const headerReview = useRef<HTMLButtonElement>(null);
   // Set when the header's Review terms opens the terms, so focus lands on the main action once they are accepted.
   const reviewedFromHeader = useRef(false);
+  const settingsReview = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLElement>(null);
   const nav = useRef<HTMLElement>(null);
   const [creating, setCreating] = useState(false);
@@ -513,13 +525,29 @@ export function Library() {
     afterOptions();
   };
 
+  const playBlock = downloadBlock(account.state, terms, download.state, deletingVersion);
+  const importPlayBlock = importBlock(playBlock, account.state.status);
+  // Settings shows Google Play's step whenever there is one, and after an import it shut out, any reason still left.
+  const settingsPlayBlock =
+    importPlayBlock !== null && !importPlayBlock.waiting && (importPlayBlock.action !== null || versionImport.blocked)
+      ? importPlayBlock
+      : null;
+
+  // The line as it was when its Retry was pressed, kept until Google Play answers: taking it away at once would move
+  // the list up, and a Delete under the pointer.
+  const [retried, setRetried] = useState<Block | null>(null);
+  if (retried !== null && terms.state.status !== "checking") setRetried(null);
+
   // The dialog opens by itself, so it may close over another place. Focus then stays on what is showing.
   const afterTerms = () => {
     if (place === "profile" && headerReview.current) headerReview.current.focus();
     else if (place === "profile" && reviewedFromHeader.current)
       main.current?.querySelector<HTMLElement>("[data-main-action]")?.focus();
+    else if (place === "settings" && termsFromSettings)
+      (settingsReview.current ?? main.current?.querySelector<HTMLElement>("[data-import-menu]"))?.focus();
     else nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
     reviewedFromHeader.current = false;
+    setTermsFromSettings(false);
   };
 
   return (
@@ -597,6 +625,19 @@ export function Library() {
                   check: latestCheck,
                   importing: versionImport,
                   importOff: versionWork !== null && versionWork !== "import" ? versionWaits[versionWork] : null,
+                  apksOff: importPlayBlock?.text ?? null,
+                  play: retried ?? settingsPlayBlock,
+                  retrying: retried !== null,
+                  onReview: () => {
+                    setTermsFromSettings(true);
+                    terms.review();
+                  },
+                  onRetrySetup: () => {
+                    setTermsFromSettings(true);
+                    setRetried(settingsPlayBlock);
+                    terms.retry();
+                  },
+                  reviewRef: settingsReview,
                 }}
               />
             </Pane>

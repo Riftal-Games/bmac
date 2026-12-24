@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { useEffect, useId, useRef, type ReactNode, type Ref } from "react";
 import type { GameLog } from "../game/gameLog";
+import { Spinner } from "../google/Spinner";
 import type { Profile } from "../ipc/profiles";
 import { DownloadCard } from "../versions/Download";
 import type { DownloadState } from "../versions/useDownload";
@@ -154,16 +155,22 @@ function Line({
   );
 }
 
-function ReasonLine({
+/** A reason under its screen's controls, with the step that unblocks it, if there is one. */
+export function ReasonLine({
   reason,
   id,
   control,
   reviewRef,
+  retryRef,
+  retrying = false,
 }: {
   reason: Reason;
-  id: string;
-  control: ActionControl;
+  id?: string;
+  control: Pick<ActionControl, "onReview" | "onRetrySetup">;
   reviewRef?: Ref<HTMLButtonElement>;
+  retryRef?: Ref<HTMLButtonElement>;
+  /** Retry is running: it stays in the keyboard's reach, spins and takes no press. */
+  retrying?: boolean;
 }) {
   const step =
     reason.action === "review" ? (
@@ -177,8 +184,22 @@ function ReasonLine({
         Review terms
       </motion.button>
     ) : reason.action === "retry" ? (
-      <motion.button type="button" onClick={control.onRetrySetup} whileTap={{ scale: 0.97 }} className={lineButton}>
-        Retry
+      <motion.button
+        ref={retryRef}
+        type="button"
+        aria-busy={retrying || undefined}
+        aria-disabled={retrying || undefined}
+        onClick={retrying ? undefined : control.onRetrySetup}
+        whileTap={retrying ? undefined : { scale: 0.97 }}
+        className={retrying ? `${lineButton} relative cursor-progress` : lineButton}
+      >
+        {/* Unseen rather than gone, so the button keeps its name and size, and the line its height. */}
+        {retrying ? <span className="opacity-0">Retry</span> : "Retry"}
+        {retrying && (
+          <span aria-hidden className="absolute inset-0 flex items-center justify-center">
+            <Spinner />
+          </span>
+        )}
       </motion.button>
     ) : undefined;
   return (

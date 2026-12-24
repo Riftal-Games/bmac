@@ -26,7 +26,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // installs the newest version that play, content, duplicate, versions and library use. content removes what it imports,
 // duplicate
 // removes the profiles it adds, versions removes its profiles and its made-up versions, delete-profile needs the
-// sign-in and the installed version and puts the profiles file back as it found it, and library signs out. The app
+// sign-in and the installed version and puts the profiles file back as it found it, apk-import uses the sign-in (or
+// signs in when run alone) and sets aside the versions it imports, and library signs out. The app
 // quits after window-size, which loses the in-memory sign-in, so it and window-size-relaunch run last.
 const specOrder = [
   "app-version",
@@ -39,6 +40,7 @@ const specOrder = [
   "duplicate",
   "versions",
   "delete-profile",
+  "apk-import",
   "library",
   "window-size",
   "window-size-relaunch",
@@ -104,6 +106,13 @@ async function quitApp(port: number, record: string) {
   writeFileSync(record, String(pid));
 }
 
+/** What the started mock answers at `/__mock/<name>`. */
+async function mockAnswer(name: string) {
+  const response = await fetch(`${process.env.BMAC_E2E_MOCK_URL}/__mock/${name}`);
+  if (!response.ok) throw new Error(`mock_google answered /__mock/${name} with ${response.status}`);
+  return response.text();
+}
+
 let mock: ChildProcess | undefined;
 // Each worker loads this file again with the launcher's environment, so only the launcher starts the mock and makes
 // the data folder; the specs read both from these variables.
@@ -159,11 +168,11 @@ if (!process.env.BMAC_E2E_MOCK_URL) {
     ["launch-sources", "sources.json", "BMAC_E2E_LAUNCH_SOURCES"],
     ["launch-hashes", "hashes.txt", "BMAC_E2E_LAUNCH_HASHES"],
   ] as const) {
-    const response = await fetch(`${process.env.BMAC_E2E_MOCK_URL}/__mock/${answer}`);
-    if (!response.ok) throw new Error(`mock_google answered /__mock/${answer} with ${response.status}`);
-    writeFileSync(path.join(launch, file), await response.text());
+    writeFileSync(path.join(launch, file), await mockAnswer(answer));
     process.env[variable] = path.join(launch, file);
   }
+  // The certificate the mock signs made-up APKs with, whose key is new at each start of the mock.
+  process.env.BMAC_E2E_APK_SIGNER = await mockAnswer("apk-signer");
 }
 const mockUrl = process.env.BMAC_E2E_MOCK_URL;
 const dataDir = process.env.BMAC_E2E_DATA_DIR;
@@ -172,8 +181,9 @@ const pickFiles = process.env.BMAC_E2E_PICK_FILES;
 const pickFolder = process.env.BMAC_E2E_PICK_FOLDER;
 const launchSources = process.env.BMAC_E2E_LAUNCH_SOURCES;
 const launchHashes = process.env.BMAC_E2E_LAUNCH_HASHES;
-if (!mockUrl || !dataDir || !gameClient || !pickFiles || !pickFolder || !launchSources || !launchHashes) {
-  throw new Error("the mock's URL, the data folder, the game client, the pick list or the launch sources is unknown");
+const apkSigner = process.env.BMAC_E2E_APK_SIGNER;
+if (!mockUrl || !dataDir || !gameClient || !pickFiles || !pickFolder || !launchSources || !launchHashes || !apkSigner) {
+  throw new Error("something mock_google or this config makes for a run is unknown");
 }
 
 export const config: WebdriverIO.Config = {
@@ -205,6 +215,8 @@ export const config: WebdriverIO.Config = {
           BMAC_PICK_FILES: pickFiles,
           // The same for a version import, which picks the one folder this file lists (debug builds only).
           BMAC_PICK_FOLDER: pickFolder,
+          // An APK import takes this certificate's signature for Minecraft's own too (debug builds only).
+          BMAC_TRUSTED_APK_SIGNER: apkSigner,
           // The stand-in's check also refuses missing or wrong launch files, as a real launch does (debug builds
           // only). So the play spec needs the launch files the download spec fetches.
           BMAC_STAND_IN_CHECKS_FILES: "1",
