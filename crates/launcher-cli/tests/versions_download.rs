@@ -8,11 +8,15 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use launcher_core::apk::extract::GAME_LIBRARY;
 use launcher_core::apk::fixture::{Encoding, Entry, Manifest, Value, zip_entries};
+use launcher_core::install::PROGRESS_INTERVAL;
 use launcher_core::launch::{self, REQUIRED_LAUNCH_FILES};
 use launcher_core::launch_files::SOURCES_ENV;
 use mockito::{Matcher, ServerGuard};
@@ -121,8 +125,18 @@ fn offered_at(prefix: &str, sizes: [usize; 2]) -> Vec<u8> {
 
 /// Serves the two fixture APKs and returns their total size.
 fn serve(server: &mut ServerGuard, apks: &Path) -> usize {
+    let apks = serve_all_but_split(server, apks);
+    server
+        .mock("GET", "/apk/split")
+        .match_header("cookie", format!("Fake={COOKIE}").as_str())
+        .with_body(&apks[1])
+        .create();
+    apks[0].len() + apks[1].len()
+}
+
+/// [`serve`] without the split's own address, and returns the APKs.
+fn serve_all_but_split(server: &mut ServerGuard, apks: &Path) -> [Vec<u8>; 2] {
     let apks = game_apks(apks, NAME, CODE);
-    let total = apks[0].len() + apks[1].len();
     let url = server.url();
     server
         .mock("GET", "/versions.arm64-v8a.json.min")
@@ -141,18 +155,16 @@ fn serve(server: &mut ServerGuard, apks: &Path) -> usize {
         .mock("GET", DELIVERY)
         .with_body(offered(&url, [apks[0].len(), apks[1].len()]))
         .create();
-    for (path, apk) in ["/apk/base", "/apk/split"].iter().zip(apks) {
-        server
-            .mock("GET", *path)
-            .match_header("cookie", format!("Fake={COOKIE}").as_str())
-            .with_body(apk)
-            .create();
-    }
+    server
+        .mock("GET", "/apk/base")
+        .match_header("cookie", format!("Fake={COOKIE}").as_str())
+        .with_body(&apks[0])
+        .create();
     server
         .mock("POST", Matcher::Regex("acceptTos".into()))
         .expect(0)
         .create();
-    total
+    apks
 }
 
 fn bmac(server: &ServerGuard, data: &Path, name: &str) -> Output {
@@ -273,6 +285,180 @@ fn download_refuses_a_name_not_in_the_version_list_and_asks_google_nothing() {
         mock.assert();
     }
     assert!(!data.exists());
+}
+
+/// Every file under `root` with its bytes, sorted.
+fn contents(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(contents(&path));
+        } else {
+            found.push((path.clone(), fs::read(&path).unwrap()));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Set when dropped too, so that a test that fails does not leave the mock server's body waiting for it.
+struct Release(Arc<AtomicBool>);
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// `bmac versions download` in its own process, with the base APK complete and half of the split on disk. The server
+/// sends the other half once the [`Release`] is dropped.
+fn halfway(server: &mut ServerGuard, data: &Path) -> (Child, Release, Vec<u8>) {
+    let [_, split] = serve_all_but_split(server, &data.with_extension("apks"));
+    let release = Arc::new(AtomicBool::new(false));
+    let (body, go_on) = (split.clone(), Arc::clone(&release));
+    server
+        .mock("GET", "/apk/split")
+        .match_header("range", Matcher::Missing)
+        .with_chunked_body(move |out| {
+            let (start, rest) = body.split_at(body.len() / 2);
+            out.write_all(start)?;
+            while !go_on.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            out.write_all(rest)
+        })
+        .expect(1)
+        .create();
+    let release = Release(release);
+    let mut child = command(server, data, NAME)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let part = data
+        .join("downloads")
+        .join(NAME)
+        .join(format!("{}.part", FILES[1]));
+    let start = Instant::now();
+    while fs::metadata(&part).map_or(0, |meta| meta.len()) < (split.len() / 2) as u64 {
+        if start.elapsed() > Duration::from_secs(30) || child.try_wait().unwrap().is_some() {
+            let _ = child.kill();
+            panic!("no half split: {:?}", child.wait_with_output());
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    (child, release, split)
+}
+
+#[test]
+fn a_second_download_of_a_version_ends_at_once_and_the_first_completes() {
+    let mut server = mockito::Server::new();
+    let data = scratch("second");
+    let (first, release, _) = halfway(&mut server, &data);
+    let google = [
+        server
+            .mock("GET", Matcher::Regex("^/(fdfe|apk)/".into()))
+            .expect(0)
+            .create(),
+        server.mock("POST", Matcher::Any).expect(0).create(),
+    ];
+    let before = contents(&data);
+
+    let second = bmac(&server, &data, NAME);
+
+    assert_eq!(second.status.code(), Some(1), "{second:?}");
+    assert_eq!(text(&second.stdout), "");
+    assert_eq!(
+        text(&second.stderr),
+        "bmac: 1.21.72.01: another bmac is already downloading it; try again once it has finished\n"
+    );
+    assert!(
+        contents(&data) == before,
+        "the first download's files changed"
+    );
+    for mock in google {
+        mock.assert();
+    }
+    drop(release);
+    let first = first.wait_with_output().unwrap();
+    assert!(first.status.success(), "{first:?}");
+    assert!(
+        data.join("versions")
+            .join(NAME)
+            .join(GAME_LIBRARY)
+            .is_file()
+    );
+    assert!(!data.join("downloads").exists());
+}
+
+#[test]
+fn a_killed_download_does_not_block_the_next_one_which_resumes() {
+    let mut server = mockito::Server::new();
+    let data = scratch("killed");
+    let (mut first, release, split) = halfway(&mut server, &data);
+    first.kill().unwrap();
+    first.wait().unwrap();
+    drop(release);
+    let base = server.mock("GET", "/apk/base").expect(0).create();
+    let half = split.len() / 2;
+    let rest = server
+        .mock("GET", "/apk/split")
+        .match_header("range", format!("bytes={half}-").as_str())
+        .with_status(206)
+        .with_header(
+            "content-range",
+            &format!("bytes {half}-{}/{}", split.len() - 1, split.len()),
+        )
+        .with_body(&split[half..])
+        .expect(1)
+        .create();
+
+    let next = bmac(&server, &data, NAME);
+
+    assert!(next.status.success(), "{next:?}");
+    assert!(
+        data.join("versions")
+            .join(NAME)
+            .join(GAME_LIBRARY)
+            .is_file()
+    );
+    base.assert();
+    rest.assert();
+}
+
+#[test]
+fn a_slow_download_prints_one_line_per_whole_percent() {
+    let mut server = mockito::Server::new();
+    let data = scratch("slow");
+    let [_, split] = serve_all_but_split(&mut server, &data.with_extension("apks"));
+    // One byte is less than a percent of the split, and each wait lets one progress event through.
+    let few = split.len() * 501 / 1000;
+    server
+        .mock("GET", "/apk/split")
+        .with_chunked_body(move |out| {
+            out.write_all(&split[..few])?;
+            for at in few..few + 3 {
+                thread::sleep(PROGRESS_INTERVAL + Duration::from_millis(50));
+                out.write_all(&split[at..=at])?;
+            }
+            out.write_all(&split[few + 3..])
+        })
+        .create();
+
+    let output = bmac(&server, &data, NAME);
+
+    assert!(output.status.success(), "{output:?}");
+    let stdout = text(&output.stdout);
+    let progress: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.starts_with(FILES[1]) && line.contains("% of "))
+        .collect();
+    assert!(progress.len() > 1, "{stdout}");
+    assert!(
+        progress.windows(2).all(|lines| lines[0] != lines[1]),
+        "{stdout}"
+    );
 }
 
 const RECIPE_NAME: &str = "1.26.71.1";

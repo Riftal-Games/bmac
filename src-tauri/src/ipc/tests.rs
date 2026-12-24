@@ -1,22 +1,25 @@
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
-use launcher_core::apk::extract::{EntryProblem, ExtractError, NameProblem};
+use launcher_core::apk::MANIFEST_ENTRY;
+use launcher_core::apk::extract::{EntryProblem, ExtractError, GAME_LIBRARY, NameProblem};
 use launcher_core::apk::manifest::ManifestError;
 use launcher_core::apk::{self, ApkError};
 use launcher_core::content::archive::ArchiveError;
 use launcher_core::content::{ContentError, CopyError, ItemKind};
+use launcher_core::endpoints::Google;
 use launcher_core::google::auth::{AuthError, Refusal};
 use launcher_core::google::play::PlayError;
 use launcher_core::google::play::delivery::DeliveryError;
 use launcher_core::google::signin::WINDOW_LABEL;
-use launcher_core::http::HttpError;
-use launcher_core::install::{InstallError, ReadyError};
+use launcher_core::http::{Http, HttpError};
+use launcher_core::install::{self, InstallError, ReadyError};
 use launcher_core::installed::{DeleteError, InstalledError};
 use launcher_core::keychain::{self, Backend, Key, Secret};
-use launcher_core::launch::{LaunchError, Role};
-use launcher_core::launch_files::FetchError;
+use launcher_core::launch::{HashedFile, LaunchError, Role};
+use launcher_core::launch_files::{Archive, FetchError, LaunchFiles};
 use launcher_core::profiles::{BadWindowSize, DeleteDataError, DuplicateError, ProfileError};
 use launcher_core::version_import::{ApkImportError, ImportError, ItemProblem, NotAVersion};
 use launcher_core::versiondb::VersionDbError;
@@ -759,6 +762,81 @@ fn a_401_from_google_play_asks_for_a_sign_in() {
                 assert_eq!(json!(ErrorKind::from(error)), json!(text), "{status}");
             }
         }
+    }
+}
+
+/// The one call the app downloads with fails before any request, so the addresses here lead nowhere.
+#[test]
+fn a_download_another_bmac_already_runs_is_busy() {
+    const VERSION: &str = "1.26.71.1";
+    const NOWHERE: &str = "http://127.0.0.1:9";
+    const MOD: &str = "mods/libmcpelauncher-updates.so";
+    let data = std::env::temp_dir().join(format!("bmac-ipc-busy-{}", std::process::id()));
+    let sha256 = "0".repeat(64);
+    let launch_files = LaunchFiles::from_parts(
+        vec![Archive {
+            name: "mod.so".to_owned(),
+            url: format!("{NOWHERE}/mod.so"),
+            size: 10,
+            sha256: sha256.clone(),
+            folder: None,
+            entries: Vec::new(),
+            file: Some(MOD.to_owned()),
+        }],
+        &[HashedFile {
+            role: Role::CompatibilityMod,
+            file: MOD,
+            sha256,
+            size: Some(10),
+        }],
+        Vec::new(),
+    )
+    .unwrap();
+    let download = || {
+        let error = install::make_ready(
+            &Http::new(),
+            &Google {
+                base: NOWHERE.to_owned(),
+            },
+            &*Backend::Memory.open(),
+            &data,
+            VERSION,
+            972_607_101,
+            &launch_files,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap_err();
+        (format!("{error:?}"), json!(ErrorKind::from(error)))
+    };
+
+    let folder = data.join("downloads").join(VERSION);
+    fs::create_dir_all(&folder).unwrap();
+    let held = File::open(&folder).unwrap();
+    held.try_lock().unwrap();
+    let not_installed = download();
+    for file in [GAME_LIBRARY, MANIFEST_ENTRY] {
+        let path = data.join("versions").join(VERSION).join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+    }
+    let installed = download();
+    held.unlock().unwrap();
+
+    let archives = data.join("downloads/.launch-files");
+    fs::create_dir_all(&archives).unwrap();
+    let part = File::create(archives.join("mod.so.part")).unwrap();
+    part.try_lock().unwrap();
+    let launch_file = download();
+    fs::remove_dir_all(&data).unwrap();
+
+    for (case, (error, kind)) in [
+        ("a version", not_installed),
+        ("an installed version's launch files", installed),
+        ("one launch file", launch_file),
+    ] {
+        assert!(error.contains("InUse"), "{case}: {error}");
+        assert_eq!(kind, json!("busy"), "{case}: {error}");
     }
 }
 

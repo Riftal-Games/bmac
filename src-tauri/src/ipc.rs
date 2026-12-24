@@ -97,8 +97,8 @@ pub enum ErrorKind {
     /// The profile's worlds, packs or options, or the game version to import, hold a link, something else that is
     /// neither a file nor a folder, or a name bmac cannot copy.
     Uncopyable,
-    /// The app downloads, imports or deletes a version, one at a time, or another bmac kept the versions folder in use
-    /// for too long.
+    /// The app downloads, imports or deletes a version, one at a time, or another bmac downloads the same version or
+    /// launch file, or kept the versions folder in use for too long.
     Busy,
     NoSpace,
     /// A downloaded file is not the one Google Play or the launch files' source described.
@@ -507,6 +507,7 @@ fn download_failure(error: DownloadError) -> ErrorKind {
         DownloadError::FreeSpaceUnknown => ErrorKind::Disk,
         DownloadError::Disk(kind) => write_failure(kind),
         DownloadError::Cancelled => ErrorKind::Cancelled,
+        DownloadError::InUse => ErrorKind::Busy,
         DownloadError::HostNotAllowed => ErrorKind::Refused,
         // Google's plan and the launch files' sources give https addresses, so a plain http one comes from a
         // redirect on the way, such as a captive portal's.

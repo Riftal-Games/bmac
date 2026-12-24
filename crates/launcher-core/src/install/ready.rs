@@ -4,7 +4,9 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use super::{Event, InstallError, check_folders, free_space, install_planned, make_room};
+use super::{
+    DownloadLock, Event, InstallError, check_folders, free_space, install_planned, make_room,
+};
 use crate::endpoints::Google;
 use crate::google::play::PlayError;
 use crate::google::play::delivery::{self, DeliveryError};
@@ -15,7 +17,8 @@ use crate::paths;
 
 /// Downloads `name` as [`super::download_version`] does, unless it is installed, then those of `launch_files` that are
 /// missing or not the expected build, and returns the version folder. Refuses as already installed only when nothing
-/// is left to fetch.
+/// is left to fetch, and with [`DownloadError::InUse`](crate::download::DownloadError::InUse) while another download of
+/// the version runs.
 ///
 /// One [`Event::Planned`] counts both. Each launch file then sends [`Event::File`] and [`Event::Progress`], named by
 /// its source id (`libmaesdk`, `playfab`, `graphics`, `mod`), after the version's own events.
@@ -37,6 +40,8 @@ pub fn make_ready(
     cancel: &AtomicBool,
 ) -> Result<PathBuf, ReadyError> {
     check_folders(data_dir, name)?;
+    // Held until the launch files are in place too, so a second run cannot start on those.
+    let lock = DownloadLock::take(data_dir, name)?;
     let versions = paths::versions_dir(data_dir);
     let missing = launch_files.missing(data_dir);
     match make_room(&versions, name, cancel) {
@@ -56,7 +61,16 @@ pub fn make_ready(
         })?;
     let plan = delivery::plan(http, google, store, version_code).map_err(InstallError::Plan)?;
     on_event(planned(plan.files().count(), plan.total_size(), &missing));
-    let folder = install_planned(http, &plan, data_dir, name, on_event, cancel, &free_space)?;
+    let folder = install_planned(
+        http,
+        &plan,
+        data_dir,
+        name,
+        &lock,
+        on_event,
+        cancel,
+        &free_space,
+    )?;
     let plans = missing.plan(http, google, store)?;
     missing.fetch(http, &plans, on_event, cancel)?;
     Ok(folder)
@@ -78,6 +92,8 @@ pub enum ReadyError {
     /// - [`InstallError::AlreadyInstalled`]: it and every launch file are in place.
     /// - [`InstallError::BadName`], or [`InstallError::LinkedFolder`] for any folder but `substitutes`: refused
     ///   before the version was looked for, so it is as it was.
+    /// - [`InstallError::Download`] naming the version, not one of its files: another download of it runs, its
+    ///   download folder cannot be used, or the wait for the versions folder was cancelled. The version is as it was.
     /// - [`InstallError::Plan`] holding Google Play refusing the account (not signed in, terms not accepted, terms
     ///   changed): that refusal comes the same way for the version and for a substitute's version, so the version
     ///   may be on disk, from an earlier call or from this one when the refusal came after its download.

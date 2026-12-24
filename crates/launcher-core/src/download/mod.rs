@@ -2,7 +2,8 @@
 //! reads one byte range of a remote file into memory ([`read_range`]).
 //!
 //! Bytes go to `<file>.part` next to the target, which is renamed only once size and hash match. A failed check
-//! deletes the `.part`; a network error or a cancel keeps it, so the next call resumes from it.
+//! deletes the `.part`; a network error or a cancel keeps it, so the next call resumes from it. Each download holds an
+//! exclusive `flock` on its `.part`, so two processes never write to the same one: the second is refused at once.
 //!
 //! Redirects are followed here, for whole files and ranges alike: ureq would drop the caller's headers on every
 //! redirect. Those headers (Play's download cookie) are sent only while scheme, host and port stay those of the
@@ -11,8 +12,9 @@
 //! Errors hold no URL, header or body text, because download URLs and cookies carry tokens.
 
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -169,6 +171,7 @@ pub fn read_range(
 
 /// Downloads to `target`, resuming from `<target>.part` if one exists. `progress` gets the bytes on disk so far,
 /// never decreasing, the last value equal to the size. Setting `cancel` stops the download and keeps the `.part`.
+/// Fails with [`DownloadError::InUse`], sending no request, while another download writes to that `.part`.
 pub fn download(
     http: &Http,
     download: &Download,
@@ -201,68 +204,136 @@ fn run(
         .filter(|dir| !dir.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(dir).map_err(disk)?;
-    let mut have = fs::metadata(&part).map_or(0, |meta| meta.len());
+    let mut part = Part::open(part)?;
+    let result = fill(http, download, &mut part, dir, progress, cancel, checks)
+        .and_then(|()| verify(&part.path, download))
+        .and_then(|()| fs::rename(&part.path, target).map_err(disk));
+    let useless = match result {
+        Ok(()) => false,
+        Err(DownloadError::SizeMismatch { .. } | DownloadError::HashMismatch) => true,
+        Err(_) => part.len().is_ok_and(|len| len == 0),
+    };
+    if useless {
+        let _ = fs::remove_file(&part.path);
+    }
+    result
+}
+
+/// The `.part` file, open for appending and locked until dropped or until the process ends. Only the holder writes to
+/// it, removes it or renames it.
+struct Part {
+    path: PathBuf,
+    file: File,
+}
+
+impl Part {
+    /// Opens the `.part` at `path`, making an empty one if there is none, and takes its lock. Fails at once with
+    /// [`DownloadError::InUse`] while another download holds it.
+    fn open(path: PathBuf) -> Result<Self, DownloadError> {
+        let id = |meta: fs::Metadata| (meta.dev(), meta.ino());
+        loop {
+            let file = OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(&path)
+                .map_err(disk)?;
+            file.try_lock().map_err(|error| match error {
+                TryLockError::WouldBlock => DownloadError::InUse,
+                TryLockError::Error(error) => disk(error),
+            })?;
+            let locked = file.metadata().map(id).map_err(disk)?;
+            // The last holder may have renamed or removed the file between the open and the lock.
+            match fs::metadata(&path).map(id) {
+                Ok(current) if current == locked => return Ok(Self { path, file }),
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(disk(error)),
+            }
+        }
+    }
+
+    fn len(&self) -> Result<u64, DownloadError> {
+        self.file.metadata().map(|meta| meta.len()).map_err(disk)
+    }
+
+    fn empty(&self) -> Result<(), DownloadError> {
+        self.file.set_len(0).map_err(disk)
+    }
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        // Closing the file releases the lock only once no child process holds a copy of it, which one does between its
+        // fork and its exec.
+        let _ = self.file.unlock();
+    }
+}
+
+/// Brings `part` to the download's size, from the bytes it has.
+fn fill(
+    http: &Http,
+    download: &Download,
+    part: &mut Part,
+    dir: &Path,
+    progress: &mut dyn FnMut(u64),
+    cancel: &AtomicBool,
+    checks: &Checks,
+) -> Result<(), DownloadError> {
+    let mut have = part.len()?;
     if have > download.size {
-        fs::remove_file(&part).map_err(disk)?;
+        part.empty()?;
         have = 0;
     }
-    let result = if have < download.size {
-        let needed = download.size - have;
-        let available = (checks.free_space)(dir).map_err(|_| DownloadError::FreeSpaceUnknown)?;
-        if available < needed {
-            return Err(DownloadError::NoSpace { needed, available });
-        }
-        let mut result = fetch(http, download, &part, have, progress, cancel);
-        // Asking for the same range again would fail the same way, so start again without one.
-        let range_refused = matches!(
-            result,
-            Err(DownloadError::BadRange | DownloadError::Http(HttpError::Status(416)))
-        );
-        if have > 0 && range_refused {
-            fs::remove_file(&part).map_err(disk)?;
-            result = fetch(http, download, &part, 0, progress, cancel);
-        }
-        result
-    } else {
+    if have == download.size {
         progress(have);
-        Ok(())
-    };
-    let result = result.and_then(|()| verify(&part, download));
-    if let Err(DownloadError::SizeMismatch { .. } | DownloadError::HashMismatch) = result {
-        let _ = fs::remove_file(&part);
+        return Ok(());
     }
-    result?;
-    fs::rename(&part, target).map_err(disk)
+    let needed = download.size - have;
+    let available = (checks.free_space)(dir).map_err(|_| DownloadError::FreeSpaceUnknown)?;
+    if available < needed {
+        return Err(DownloadError::NoSpace { needed, available });
+    }
+    let result = fetch(http, download, part, have, progress, cancel);
+    // Asking for the same range again would fail the same way, so start again without one.
+    let range_refused = matches!(
+        result,
+        Err(DownloadError::BadRange | DownloadError::Http(HttpError::Status(416)))
+    );
+    if have > 0 && range_refused {
+        part.empty()?;
+        return fetch(http, download, part, 0, progress, cancel);
+    }
+    result
 }
 
 fn fetch(
     http: &Http,
     download: &Download,
-    part: &Path,
+    part: &mut Part,
     offset: u64,
     progress: &mut dyn FnMut(u64),
     cancel: &AtomicBool,
 ) -> Result<(), DownloadError> {
     let range = (offset > 0).then(|| format!("bytes={offset}-"));
     let mut stream = follow(http, &download.remote(), range.as_deref(), cancel)?;
-    let (file, start) = match stream.status() {
+    let start = match stream.status() {
         206 if offset > 0 => {
             check_content_range(stream.header("content-range"), offset, download.size)?;
-            (OpenOptions::new().append(true).open(part), offset)
+            offset
         }
         200 => {
             let length = stream.header("content-length").and_then(|v| v.parse().ok());
             if let Some(actual) = length.filter(|length| *length != download.size) {
                 return Err(size_mismatch(download.size, actual));
             }
-            (File::create(part), 0)
+            part.empty()?;
+            0
         }
         status => return Err(DownloadError::Http(HttpError::Status(status))),
     };
-    let mut file = file.map_err(disk)?;
     copy(
         &mut stream,
-        &mut file,
+        &mut part.file,
         start,
         download.size,
         progress,
@@ -539,6 +610,8 @@ pub enum DownloadError {
     },
     HashMismatch,
     FreeSpaceUnknown,
+    /// Another bmac downloads the same file or, from [`crate::install`], the same version.
+    InUse,
     /// Reading or writing the `.part` file, or renaming it, failed.
     Disk(io::ErrorKind),
     Cancelled,
@@ -571,6 +644,9 @@ impl fmt::Display for DownloadError {
                 f.write_str("the part of the file asked for is empty or too large")
             }
             Self::FreeSpaceUnknown => f.write_str("could not read the free disk space"),
+            Self::InUse => f.write_str(
+                "another bmac is already downloading it; try again once it has finished",
+            ),
             Self::Cancelled => f.write_str("the download was cancelled"),
         }
     }

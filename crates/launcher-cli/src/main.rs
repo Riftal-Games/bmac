@@ -98,9 +98,9 @@ enum LaunchFilesCommand {
     /// takes from another game version (1.26.0.2's libmaesdk.so), read out of that version's arm64 split on Google
     /// Play with the signed-in account. Each file is checked by the hash its launch recipe expects. A file already
     /// in place and matching is not fetched again, and an interrupted archive download resumes. Never accepts
-    /// Google Play's terms. Prints a progress line per file at most every 500 ms, then "ready". Signed out, it
-    /// fetches the archives' files, then prints that a Google sign-in is needed for the rest. On failure prints the
-    /// reason, never a URL, cookie or token, and exits 1.
+    /// Google Play's terms. Prints a progress line per file and whole percent, at most every 500 ms, then "ready".
+    /// Signed out, it fetches the archives' files, then prints that a Google sign-in is needed for the rest. On failure
+    /// prints the reason, never a URL, cookie or token, and exits 1.
     Fetch,
 }
 
@@ -308,9 +308,9 @@ enum VersionsCommand {
     /// Download a game version from Google Play, named as in the version list, into bmac's versions folder, and
     /// delete the APKs. For a version bmac can launch, also fetch the launch files that are missing or not the
     /// expected build; an installed version gets only those. Prints the file count and total size once Google's
-    /// plan is known, a line per file when only its size can be checked, a progress line per file at most every
-    /// 500 ms, then the folder path. Never accepts Google Play's terms, and never prints a download URL, cookie or
-    /// token.
+    /// plan is known, a line per file when only its size can be checked, a progress line per file and whole
+    /// percent, at most every 500 ms, then the folder path. Fails at once while another bmac downloads the version.
+    /// Never accepts Google Play's terms, and never prints a download URL, cookie or token.
     Download {
         /// The version name, for example 1.21.72.01.
         name: String,
@@ -397,13 +397,16 @@ fn main() -> ExitCode {
 }
 
 fn launch_files_fetch() -> ExitCode {
+    let mut progress = ProgressLines::default();
     let mut on_event = |event: launch_files::Event<'_>| {
         let launch_files::Event::Progress {
             archive,
             done,
             size,
         } = event;
-        let _ = writeln!(io::stdout(), "{}", progress_line(archive, done, size));
+        if let Some(line) = progress.next(archive, done, size) {
+            let _ = writeln!(io::stdout(), "{line}");
+        }
     };
     let mut fetched = || -> CliResult<()> {
         let data_dir = paths::data_dir()?;
@@ -1081,6 +1084,7 @@ fn versions_check(name: &str) -> ExitCode {
 }
 
 fn versions_download(name: &str) -> ExitCode {
+    let mut progress = ProgressLines::default();
     let mut on_event = |event: Event<'_>| {
         let line = match event {
             Event::Planned { files, total } => planned_line(files, total),
@@ -1090,7 +1094,10 @@ fn versions_download(name: &str) -> ExitCode {
                 ..
             } => format!("{name}: size check only ({why})"),
             Event::File { .. } => return,
-            Event::Progress { name, done, size } => progress_line(name, done, size),
+            Event::Progress { name, done, size } => match progress.next(name, done, size) {
+                Some(line) => line,
+                None => return,
+            },
             Event::Extracting => "extracting".to_owned(),
             Event::NotDeleted { files, folder } => {
                 eprintln!(
@@ -1128,10 +1135,26 @@ fn versions_download(name: &str) -> ExitCode {
     }
 }
 
-/// `base.apk: 42% of 22.8 MB`: how far one file's download is.
-fn progress_line(name: &str, done: u64, size: u64) -> String {
-    let percent = done.saturating_mul(100) / size.max(1);
-    format!("{name}: {percent}% of {:.1} MB", size as f64 / 1_000_000.0)
+/// The progress lines of a download, one per file and whole percent.
+#[derive(Default)]
+struct ProgressLines {
+    /// The file and percent of the last line.
+    last: Option<(String, u64)>,
+}
+
+impl ProgressLines {
+    /// `base.apk: 42% of 22.8 MB`: how far one file's download is, or `None` when the last line said the same.
+    fn next(&mut self, name: &str, done: u64, size: u64) -> Option<String> {
+        let percent = done.saturating_mul(100) / size.max(1);
+        if matches!(&self.last, Some((file, shown)) if file == name && *shown == percent) {
+            return None;
+        }
+        self.last = Some((name.to_owned(), percent));
+        Some(format!(
+            "{name}: {percent}% of {:.1} MB",
+            size as f64 / 1_000_000.0
+        ))
+    }
 }
 
 /// `12 files, 770.1 MB`: what a download fetches, launch files included.
@@ -1174,7 +1197,7 @@ fn write_stdout(text: &str) -> ExitCode {
 mod tests {
     use clap::Parser;
 
-    use super::{Cli, Command, LaunchFilesCommand, planned_line, progress_line};
+    use super::{Cli, Command, LaunchFilesCommand, ProgressLines, planned_line};
 
     #[test]
     fn game_bundle_takes_the_client_path() {
@@ -1232,12 +1255,30 @@ mod tests {
     }
 
     #[test]
-    fn the_progress_line_gives_percent_and_megabytes() {
+    fn a_progress_line_gives_percent_and_megabytes_once_per_file_and_whole_percent() {
+        let mut lines = ProgressLines::default();
+        let shown: Vec<String> = [
+            ("a.zip", 10_276_272, 20_552_544),
+            ("a.zip", 10_276_273, 20_552_544),
+            ("a.zip", 10_481_797, 20_552_544),
+            ("a.zip", 10_481_798, 20_552_544),
+            ("b.zip", 5_100, 10_000),
+            ("b.zip", 10_000, 10_000),
+            ("empty", 0, 0),
+        ]
+        .into_iter()
+        .filter_map(|(name, done, size)| lines.next(name, done, size))
+        .collect();
         assert_eq!(
-            progress_line("a.zip", 10_276_272, 20_552_544),
-            "a.zip: 50% of 20.6 MB"
+            shown,
+            [
+                "a.zip: 50% of 20.6 MB",
+                "a.zip: 51% of 20.6 MB",
+                "b.zip: 51% of 0.0 MB",
+                "b.zip: 100% of 0.0 MB",
+                "empty: 0% of 0.0 MB",
+            ]
         );
-        assert_eq!(progress_line("empty", 0, 0), "empty: 0% of 0.0 MB");
     }
 
     #[test]

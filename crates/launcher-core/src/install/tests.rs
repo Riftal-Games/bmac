@@ -1,6 +1,7 @@
 use std::os::unix::fs::{MetadataExt, symlink};
 
 use super::leftovers::{TempFolder, process_alive};
+use super::lock::DownloadLock;
 use super::*;
 use crate::apk::fixture::{self, Encoding, Manifest, VERSION_CODE, VERSION_NAME, Value};
 
@@ -423,4 +424,98 @@ fn a_download_does_not_wait_to_remove_what_a_delete_left() {
     });
     assert!(left.exists());
     drop(done);
+}
+
+fn is_in_use(result: Result<DownloadLock, InstallError>) -> bool {
+    matches!(
+        result,
+        Err(InstallError::Download {
+            error: DownloadError::InUse,
+            ..
+        })
+    )
+}
+
+#[test]
+fn one_download_of_a_version_holds_its_lock_at_a_time() {
+    let data = scratch("lock");
+    let first = DownloadLock::take(&data, "1.0").unwrap();
+    assert!(is_in_use(DownloadLock::take(&data, "1.0")));
+    let other = DownloadLock::take(&data, "2.0").unwrap();
+    let file = first.path().join("base.apk.part");
+    fs::write(&file, "kept").unwrap();
+
+    drop(first);
+
+    let next = DownloadLock::take(&data, "1.0").unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "kept");
+    fs::remove_file(&file).unwrap();
+    drop(next);
+    assert!(!file.parent().unwrap().exists());
+    drop(other);
+    assert!(!data.join(DOWNLOADS_DIR).exists());
+}
+
+#[test]
+fn a_lock_on_a_folder_that_its_last_holder_removed_does_not_count() {
+    let data = scratch("lock_removed");
+    let held = AtomicBool::new(false);
+    let taken = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..500 {
+                    if let Ok(lock) = DownloadLock::take(&data, "1.0") {
+                        assert!(!held.swap(true, Ordering::SeqCst), "two holders");
+                        assert!(lock.path().is_dir());
+                        taken.fetch_add(1, Ordering::SeqCst);
+                        held.store(false, Ordering::SeqCst);
+                    }
+                }
+            });
+        }
+    });
+    assert!(taken.into_inner() > 0);
+}
+
+#[test]
+fn clearing_a_download_folder_follows_no_link_and_keeps_the_lock() {
+    let data = scratch("lock_clear");
+    let outside = data.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("kept.txt"), "kept").unwrap();
+    let lock = DownloadLock::take(&data, "1.0").unwrap();
+    fs::write(lock.path().join("base.apk"), "").unwrap();
+    fs::create_dir(lock.path().join("folder")).unwrap();
+    fs::write(lock.path().join("folder/file"), "").unwrap();
+    symlink(&outside, lock.path().join("link")).unwrap();
+
+    lock.clear();
+
+    assert_eq!(fs::read_dir(lock.path()).unwrap().count(), 0);
+    assert!(outside.join("kept.txt").is_file());
+    assert!(is_in_use(DownloadLock::take(&data, "1.0")));
+}
+
+#[test]
+fn a_download_folder_that_is_a_link_or_a_file_cannot_be_locked() {
+    let data = scratch("lock_link");
+    let outside = data.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::create_dir(data.join(DOWNLOADS_DIR)).unwrap();
+    symlink(&outside, data.join(DOWNLOADS_DIR).join("1.0")).unwrap();
+    fs::write(data.join(DOWNLOADS_DIR).join("2.0"), "").unwrap();
+    for name in ["1.0", "2.0"] {
+        let result = DownloadLock::take(&data, name).map(|_| ());
+        assert!(
+            matches!(
+                result,
+                Err(InstallError::Download {
+                    error: DownloadError::Disk(_),
+                    ..
+                })
+            ),
+            "{name}: {result:?}"
+        );
+    }
 }

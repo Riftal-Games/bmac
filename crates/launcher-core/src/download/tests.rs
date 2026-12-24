@@ -222,6 +222,55 @@ fn resumes_from_part_when_server_answers_206() {
 
 #[cfg(debug_assertions)]
 #[test]
+fn a_part_another_download_writes_to_is_refused_and_left_alone() {
+    let scratch = Scratch::new("in-use");
+    let body = body();
+    let mut server = Server::new();
+    let file = mock(&mut server, "/file")
+        .with_body(&body)
+        .expect(1)
+        .create();
+    let url = url(&server, "/file");
+    let second = Get {
+        digest: Some(sha256(&body)),
+        ..get(&url, len(&body))
+    };
+    let download = Download {
+        url: &url,
+        user_agent: UA,
+        headers: &[],
+        size: len(&body),
+        digest: Some(sha256(&body)),
+        http_origins: &[&url],
+        allowed_hosts: None,
+    };
+    let mut refused = Vec::new();
+
+    let first = super::download(
+        &Http::new(),
+        &download,
+        &scratch.target(),
+        &mut |done| {
+            refused.push(second.run(&scratch.target()).result);
+            assert_eq!(fs::metadata(scratch.part()).unwrap().len(), done);
+        },
+        &AtomicBool::new(false),
+    );
+
+    first.unwrap();
+    assert!(refused.len() > 1);
+    assert!(
+        refused
+            .iter()
+            .all(|result| *result == Err(DownloadError::InUse)),
+        "{refused:?}"
+    );
+    file.assert();
+    assert_eq!(fs::read(scratch.target()).unwrap(), body);
+}
+
+#[cfg(debug_assertions)]
+#[test]
 fn restarts_from_zero_when_server_ignores_range() {
     let scratch = Scratch::new("ignored-range");
     let body = body();

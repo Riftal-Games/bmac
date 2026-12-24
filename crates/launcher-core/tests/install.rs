@@ -355,6 +355,108 @@ mod install {
         split_mock.assert();
     }
 
+    /// Every file under `root` with its bytes, sorted.
+    fn contents(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(root).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                found.extend(contents(&path));
+            } else {
+                found.push((path.clone(), fs::read(&path).unwrap()));
+            }
+        }
+        found.sort();
+        found
+    }
+
+    const IN_USE: &str =
+        "1.21.72.01: another bmac is already downloading it; try again once it has finished";
+
+    #[test]
+    fn a_second_download_of_the_version_is_refused_and_leaves_the_first_ones_files_alone() {
+        let mut scratch = Scratch::new("second", &no_terms());
+        let (base, split) = (scratch.offered(0), scratch.offered(1));
+        let plan = scratch.plan(&base, &split).expect(1);
+        let mocks = [scratch.serve(0).expect(1), scratch.serve(1).expect(1), plan];
+        let google = Google {
+            base: scratch.server.url(),
+        };
+        let mut second = None;
+
+        let first = install::download_version(
+            &Http::new(),
+            &google,
+            &*scratch.store,
+            &scratch.data,
+            NAME,
+            u64::from(CODE),
+            &mut |event| {
+                // The base APK is complete by then.
+                if matches!(event, Event::File { name, .. } if name == SPLIT_FILE) {
+                    let before = contents(&scratch.data);
+                    second = Some(scratch.run());
+                    assert!(contents(&scratch.data) == before, "files changed");
+                }
+            },
+            &AtomicBool::new(false),
+        );
+
+        let (refused, events) = second.expect("the first run reached its split");
+        assert_eq!(refused.unwrap_err().to_string(), IN_USE);
+        assert!(events.is_empty(), "{events:?}");
+        assert_eq!(first.unwrap(), scratch.version());
+        assert!(!scratch.downloads().exists());
+        assert_all(&mocks);
+    }
+
+    #[test]
+    fn a_second_download_is_refused_while_the_first_fetches_launch_files() {
+        let mut scratch = Scratch::new("second_ready", &no_terms());
+        let fixtures = Fixtures::new();
+        let launch_files = fixtures.launch_files(&scratch.server.url());
+        let version = scratch.serve_version(1);
+        let substitute = scratch.serve_substitute(&fixtures);
+        let public = scratch.serve_public(&fixtures, &PUBLIC);
+        let google = Google {
+            base: scratch.server.url(),
+        };
+        let mut second = None;
+
+        let first = install::make_ready(
+            &Http::new(),
+            &google,
+            &*scratch.store,
+            &scratch.data,
+            NAME,
+            u64::from(CODE),
+            &launch_files,
+            &mut |event| {
+                if matches!(
+                    event,
+                    Event::File {
+                        name: "playfab",
+                        ..
+                    }
+                ) {
+                    let before = contents(&scratch.data);
+                    second = Some(scratch.run_ready(&launch_files));
+                    assert!(contents(&scratch.data) == before, "files changed");
+                }
+            },
+            &AtomicBool::new(false),
+        );
+
+        let (refused, events) = second.expect("the first run reached PlayFab");
+        assert_eq!(refused.unwrap_err().to_string(), IN_USE);
+        assert!(events.is_empty(), "{events:?}");
+        assert_eq!(first.unwrap(), scratch.version());
+        scratch.assert_launch_files(&fixtures);
+        for mocks in [version, substitute, public] {
+            assert_all(&mocks);
+        }
+    }
+
     #[test]
     fn a_rerun_after_an_interrupted_download_resumes_the_part_files() {
         let mut scratch = Scratch::new("resume", &no_terms());

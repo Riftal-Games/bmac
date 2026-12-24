@@ -11,9 +11,13 @@
 //! When the files themselves are at fault (another version, or an extraction that refuses them), the whole
 //! download folder goes, so the next run fetches them again. Errors and events hold no URL or cookie.
 //!
+//! Each run holds a [`DownloadLock`] on its version from before it changes a file or asks Google until it ends, so a
+//! second run of the version, from any bmac process, is refused at once. Runs of different versions do not meet.
+//!
 //! [`make_ready`] downloads a version and then the launch files its recipe needs, as one download.
 
 mod leftovers;
+mod lock;
 mod ready;
 #[cfg(test)]
 mod tests;
@@ -36,6 +40,7 @@ use crate::http::Http;
 use crate::installed;
 use crate::keychain::TokenStore;
 use crate::paths;
+use lock::DownloadLock;
 
 /// The folder under the data folder that holds one folder of APKs per version being downloaded.
 pub const DOWNLOADS_DIR: &str = "downloads";
@@ -78,8 +83,9 @@ pub enum Event<'a> {
 }
 
 /// Downloads `name`, the version list's name for `version_code`, and returns its folder, the one to pass as
-/// `-dg`. Refuses before asking Google if the folder is complete, replaces it if it is not, and fails with the
-/// terms message while Google asks for terms (never accepting them).
+/// `-dg`. Refuses before asking Google if another download of the version runs ([`DownloadError::InUse`]) or the folder
+/// is complete, replaces the folder if it is not, and fails with the terms message while Google asks for terms (never
+/// accepting them).
 #[allow(clippy::too_many_arguments)]
 pub fn download_version(
     http: &Http,
@@ -119,13 +125,16 @@ pub fn download_version_with(
     free_space: &dyn Fn(&Path) -> io::Result<u64>,
 ) -> Result<PathBuf, InstallError> {
     check_folders(data_dir, name)?;
+    let lock = DownloadLock::take(data_dir, name)?;
     make_room(&paths::versions_dir(data_dir), name, cancel)?;
     let plan = delivery::plan(http, google, store, version_code).map_err(InstallError::Plan)?;
     on_event(Event::Planned {
         files: plan.files().count(),
         total: plan.total_size(),
     });
-    install_planned(http, &plan, data_dir, name, on_event, cancel, free_space)
+    install_planned(
+        http, &plan, data_dir, name, &lock, on_event, cancel, free_space,
+    )
 }
 
 /// Refuses a name that is not a plain folder name, and a link at any folder the download writes to.
@@ -149,17 +158,20 @@ fn check_folders(data_dir: &Path, name: &str) -> Result<(), InstallError> {
     Ok(())
 }
 
-/// Downloads and extracts what `plan` offers, once [`check_folders`] and [`make_room`] have passed.
+/// Downloads and extracts what `plan` offers, once [`check_folders`] and [`make_room`] have passed. `lock` is the one on
+/// `name`, whose folder it leaves empty unless there are files to resume from or that could not be deleted.
+#[allow(clippy::too_many_arguments)]
 fn install_planned(
     http: &Http,
     plan: &Plan,
     data_dir: &Path,
     name: &str,
+    lock: &DownloadLock,
     on_event: &mut dyn FnMut(Event<'_>),
     cancel: &AtomicBool,
     free_space: &dyn Fn(&Path) -> io::Result<u64>,
 ) -> Result<PathBuf, InstallError> {
-    let folder = data_dir.join(DOWNLOADS_DIR).join(name);
+    let folder = lock.path();
     let apks: Vec<PathBuf> = plan.files().map(|file| folder.join(file.name())).collect();
     let result = fetch_all(http, plan, &apks, on_event, cancel).and_then(|()| {
         extract(
@@ -175,17 +187,10 @@ fn install_planned(
         Ok(_) => {
             let files = remove_apks(&apks);
             if files > 0 {
-                on_event(Event::NotDeleted {
-                    files,
-                    folder: &folder,
-                });
+                on_event(Event::NotDeleted { files, folder });
             }
-            let _ = fs::remove_dir(&folder);
         }
-        // `folder` was checked not to be a link, and `remove_dir_all` follows none inside it.
-        Err(InstallError::WrongVersion | InstallError::Extract(_)) => {
-            let _ = fs::remove_dir_all(&folder);
-        }
+        Err(InstallError::WrongVersion | InstallError::Extract(_)) => lock.clear(),
         Err(_) => {
             for apk in &apks {
                 if fs::rename(apk, part(apk)).is_err() {
