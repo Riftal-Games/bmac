@@ -48,6 +48,7 @@ impl From<ApkImportError> for ApkImportFailure {
             ApkImportError::Apks(error) => apks_failure(error),
             ApkImportError::OtherApp { .. } => ErrorKind::OtherApp.into(),
             ApkImportError::BadVersionCode { .. } => ErrorKind::BadApk.into(),
+            ApkImportError::NotGenuine { .. } => ErrorKind::NotGenuine.into(),
             ApkImportError::Licence(error) => licence_failure(&error).into(),
             ApkImportError::MissingSplit { split: _, file } => Self::missing(file),
             // Of an APK this is only a version name that cannot be a folder's.

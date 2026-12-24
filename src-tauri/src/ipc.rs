@@ -85,6 +85,8 @@ pub enum ErrorKind {
     BadApk,
     /// The APKs to import are of another app than the game.
     OtherApp,
+    /// An APK to import does not carry Minecraft's own signature.
+    NotGenuine,
     /// The folder or an APK to import is in the folder bmac keeps its game versions in, or the folder holds that one.
     OwnFolder,
     /// The only profile cannot be deleted, so one is always selected.

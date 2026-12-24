@@ -1,11 +1,17 @@
-//! [`import_apks`] with synthetic APKs from `apk::fixture` against a mock Google.
+//! [`import_apks`] with synthetic APKs from `apk::fixture` against a mock Google. The APKs carry the signature of the
+//! fixtures' trusted signer, but for the tests about signatures.
+
+use std::os::unix::fs::FileExt;
 
 use mockito::{Matcher, Mock, ServerGuard};
 use prost::Message;
 
 use super::*;
-use crate::apk::extract::ExtractError;
-use crate::apk::fixture::{Entry, Patch, SPLIT, patch_entry, zip_entries};
+use crate::apk::extract::{ExtractError, extract_version};
+use crate::apk::fixture::{
+    Entry, KeyKind, Patch, SPLIT, Scheme, Signer, patch_entry, trusted_signer, zip_entries,
+};
+use crate::apk::signature::SignedApk;
 use crate::endpoints::Google;
 use crate::google::play::PlayError;
 use crate::google::play::delivery::{self, DeliveryError, Plan};
@@ -15,7 +21,7 @@ use crate::google::proto::play::{
 };
 use crate::http::{Http, HttpError};
 use crate::keychain::{self, Corrupt, Key, MemoryStore, Secret, TokenStore};
-use crate::version_import::apks::{ApkImportError, import_apks, import_with};
+use crate::version_import::apks::{ApkImportError, extract_signed, import_apks, import_with};
 
 const CODE: u32 = 972_607_101;
 const OTHER_VERSION: &str = "1.21.60.10";
@@ -193,7 +199,12 @@ fn split_manifest(split: &str, code: u32) -> Manifest {
     )
 }
 
+/// A signed APK.
 fn apk(manifest: &Manifest, entries: &[Entry<'_>]) -> Vec<u8> {
+    trusted_signer().sign(&unsigned_apk(manifest, entries))
+}
+
+fn unsigned_apk(manifest: &Manifest, entries: &[Entry<'_>]) -> Vec<u8> {
     let axml = manifest.to_axml();
     let mut all = vec![Entry::File(MANIFEST_ENTRY, &axml)];
     all.extend_from_slice(entries);
@@ -650,18 +661,22 @@ fn files_that_are_no_game_version_are_refused_and_leave_nothing() {
     };
     let (base, split) = (base_apk(VERSION, CODE), split_apk(CODE));
     let hostile = |entry: Entry<'_>, patch: Option<(&str, Patch<'_>)>| {
-        let mut bytes = apk(
+        let mut bytes = unsigned_apk(
             &split_manifest(SPLIT, CODE),
             &[Entry::File(GAME_LIBRARY, LIBRARY), entry],
         );
         if let Some((name, patch)) = patch {
             patch_entry(&mut bytes, name, patch);
         }
-        bytes
+        trusted_signer().sign(&bytes)
     };
-    let mut damaged = split.clone();
+    let mut damaged = unsigned_apk(
+        &split_manifest(SPLIT, CODE),
+        &[Entry::File(GAME_LIBRARY, LIBRARY)],
+    );
     let at = damaged.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
     damaged[at - 1] ^= 0xff;
+    let damaged = trusted_signer().sign(&damaged);
     let other_split = apk(
         &split_manifest("config.x86_64", CODE),
         &[Entry::File("lib/x86_64/libminecraftpe.so", LIBRARY)],
@@ -915,7 +930,12 @@ fn a_linked_folder_of_bmacs_is_refused() {
 #[test]
 fn files_that_change_after_the_first_look_are_refused() {
     type Change = fn(&Path);
-    let changes: [(&str, Change); 5] = [
+    let changes: [(&str, Change); 6] = [
+        ("other-library", |apks| {
+            let entries = [Entry::File(GAME_LIBRARY, b"not the same library")];
+            let split = apk(&split_manifest(SPLIT, CODE), &entries);
+            fs::write(apks.join("split.apk"), split).unwrap();
+        }),
         ("other-version", |apks| {
             fs::write(apks.join("base.apk"), base_apk(OTHER_VERSION, OTHER_CODE)).unwrap();
             fs::write(apks.join("split.apk"), split_apk(OTHER_CODE)).unwrap();
@@ -963,19 +983,89 @@ fn files_that_change_after_the_first_look_are_refused() {
     }
 }
 
-/// The files themselves are never touched, so only the version that was read out of them tells.
+/// Writes over the signed split APK at `path`, without moving a byte, so that it holds the library [`EVIL`]. The file is
+/// still a sound zip: only its signature tells.
+fn change_in_place(path: &Path) {
+    let split = |library| {
+        unsigned_apk(
+            &split_manifest(SPLIT, CODE),
+            &[Entry::File(GAME_LIBRARY, library)],
+        )
+    };
+    let (genuine, evil) = (split(LIBRARY), split(EVIL));
+    assert_eq!(evil.len(), genuine.len());
+    let end = genuine.len() - 22;
+    let directory = u32::from_le_bytes(genuine[end + 16..end + 20].try_into().unwrap()) as usize;
+    let file = File::options().write(true).open(path).unwrap();
+    let block = file.metadata().unwrap().len() - genuine.len() as u64;
+    file.write_all_at(&evil[..directory], 0).unwrap();
+    file.write_all_at(&evil[directory..end], directory as u64 + block)
+        .unwrap();
+}
+
+const EVIL: &[u8] = b"not a real_library";
+
+/// The stamps of the files would give the change away too, but only once everything is extracted, and not on a volume
+/// that lets a writer put them back.
 #[test]
-fn a_version_google_was_not_asked_about_is_refused_even_when_the_files_are_put_back() {
-    for (case, version, code) in [
-        ("both", OTHER_VERSION, OTHER_CODE),
-        ("code", VERSION, OTHER_CODE),
-        ("name", OTHER_VERSION, CODE),
+fn a_file_changed_in_place_after_the_check_is_not_extracted() {
+    let s = Scratch::new("apks-in-place");
+    let apks = s.apks();
+    let mut signed: Vec<SignedApk> = apks
+        .iter()
+        .map(|path| SignedApk::open(File::open(path).unwrap(), &|_| true).unwrap())
+        .collect();
+    change_in_place(&apks[1]);
+    let of_library = |folder: &Path| {
+        let mut paths = walk(folder).into_iter();
+        let library = paths.find(|path| path.ends_with(GAME_LIBRARY));
+        library.map(|path| fs::read(path).unwrap())
+    };
+    let (unchecked, checked) = (s.0.join("unchecked"), s.0.join("checked"));
+    extract_version(&apks, &unchecked, &Limits::default()).unwrap();
+    assert_eq!(of_library(&unchecked).unwrap(), EVIL);
+    fs::create_dir(&checked).unwrap();
+    let result = extract_signed(&mut signed, &checked, &Limits::default());
+    let result = result.map(|extracted| extracted.path.display().to_string());
+    assert_changed(&result, "extraction");
+    assert_eq!(of_library(&checked), None);
+
+    let s = Scratch::new("apks-in-place-import");
+    let apks = s.apks();
+    let mut extracted = None;
+    let result = Play::licensed().import_hooked(&s, &apks, LOCK_WAIT, &mut |step| match step {
+        Step::Planned => change_in_place(&apks[1]),
+        Step::AllCopied => extracted = Some(of_library(&s.versions())),
+        _ => {}
+    });
+    assert_changed(&result, "import");
+    assert_eq!(extracted, Some(None));
+    assert_eq!(s.in_versions(), [""; 0]);
+}
+
+/// The files themselves are never touched and are back in the end, so nothing tells that others were in their place while
+/// the import read them. It installs the ones it asked Google about, as those are the files it has open.
+#[test]
+fn files_put_in_the_place_of_the_checked_ones_meanwhile_are_not_what_is_installed() {
+    let other_library = apk(
+        &split_manifest(SPLIT, CODE),
+        &[Entry::File(GAME_LIBRARY, b"not the same library")],
+    );
+    for (case, base, split) in [
+        (
+            "both",
+            base_apk(OTHER_VERSION, OTHER_CODE),
+            split_apk(OTHER_CODE),
+        ),
+        ("code", base_apk(VERSION, OTHER_CODE), split_apk(OTHER_CODE)),
+        ("name", base_apk(OTHER_VERSION, CODE), split_apk(CODE)),
+        ("library", base_apk(VERSION, CODE), other_library),
     ] {
         let s = Scratch::new(&format!("apks-swap-{case}"));
         let apks = s.apks();
         let (shown, hidden, aside) = (s.0.join("apks"), s.0.join("hidden"), s.0.join("aside"));
-        write(&hidden.join("base.apk"), &base_apk(version, code));
-        write(&hidden.join("split.apk"), &split_apk(code));
+        write(&hidden.join("base.apk"), &base);
+        write(&hidden.join("split.apk"), &split);
         let result = Play::licensed().import_hooked(&s, &apks, LOCK_WAIT, &mut |step| {
             let (from, to) = match step {
                 Step::Planned => (&shown, &aside),
@@ -990,9 +1080,86 @@ fn a_version_google_was_not_asked_about_is_refused_even_when_the_files_are_put_b
                 fs::rename(&hidden, &shown).unwrap();
             }
         });
-        assert_changed(&result, case);
-        assert_eq!(s.in_versions(), [""; 0], "{case}");
+        assert_eq!(result.unwrap(), VERSION, "{case}");
+        assert_eq!(s.in_versions(), [VERSION], "{case}");
+        let installed = s.versions().join(VERSION);
+        let library = fs::read(installed.join(GAME_LIBRARY)).unwrap();
+        assert_eq!(library, LIBRARY, "{case}");
+        let manifest = fs::read(installed.join(MANIFEST_ENTRY)).unwrap();
+        assert_eq!(manifest, base_manifest(VERSION, CODE).to_axml(), "{case}");
     }
+}
+
+/// The rule Nasir set for APK files: the code in one that Minecraft's own key did not sign never runs.
+#[test]
+fn a_set_with_one_file_minecraft_did_not_sign_is_refused_before_google_is_asked() {
+    let unsigned: [Vec<u8>; 3] = [
+        unsigned_apk(
+            &base_manifest(VERSION, CODE),
+            &[Entry::File("assets/a.json", b"{}")],
+        ),
+        unsigned_apk(
+            &split_manifest(SPLIT, CODE),
+            &[Entry::File(GAME_LIBRARY, LIBRARY)],
+        ),
+        unsigned_apk(
+            &split_manifest("install_pack", CODE),
+            &[Entry::File("assets/pack.json", b"{}")],
+        ),
+    ];
+    let genuine = unsigned.each_ref().map(|apk| trusted_signer().sign(apk));
+    let stranger = Signer::new(KeyKind::P256);
+    type Forge<'a> = &'a dyn Fn(&[u8]) -> Vec<u8>;
+    let cases: [(Forge<'_>, &str); 4] = [
+        (
+            &|unsigned| unsigned.to_vec(),
+            "it has no v2 or v3 signature",
+        ),
+        (
+            &|unsigned| stranger.sign(unsigned),
+            "it is signed with another certificate",
+        ),
+        (
+            &|unsigned| stranger.sign_as(unsigned, Scheme::V3, stranger.algorithm()),
+            "it is signed with another certificate",
+        ),
+        (
+            &|unsigned| {
+                let mut changed = trusted_signer().sign(unsigned);
+                // The first entry's time, which leaves the manifest as it is.
+                changed[10] ^= 1;
+                changed
+            },
+            "it has changed since it was signed",
+        ),
+    ];
+    let s = Scratch::new("apks-not-genuine");
+    let mut play = Play::new();
+    let silent = play.silent();
+    for (forge, reason) in cases {
+        for forged in 0..genuine.len() {
+            let mut files = genuine.clone();
+            files[forged] = forge(&unsigned[forged]);
+            let apks = [0, 1, 2].map(|n| s.apk(&format!("{n}.apk"), &files[n]));
+            let result = play.import(&s, &apks);
+            assert!(
+                matches!(&result, Err(ApkImportError::NotGenuine { apk, .. }) if *apk == forged),
+                "{result:?}"
+            );
+            assert_eq!(
+                message(result),
+                format!(
+                    "APK {} does not carry Minecraft's own signature, so bmac does not import it: {reason}",
+                    forged + 1
+                )
+            );
+            s.assert_nothing_written();
+        }
+    }
+    silent.iter().for_each(Mock::assert);
+
+    let apks = [0, 1, 2].map(|n| s.apk(&format!("{n}.apk"), &genuine[n]));
+    assert_eq!(Play::licensed().import(&s, &apks).unwrap(), VERSION);
 }
 
 #[test]
@@ -1081,6 +1248,8 @@ fn a_killed_import_leaves_no_version_and_the_next_one_cleans_up() {
             ])
             .env(CHILD, &s.0)
             .env(STEP, format!("{step:?}"))
+            // The child's own trusted signer is another one.
+            .env(TRUSTED_SIGNER_ENV, trusted_signer().fingerprint().to_string())
             .output()
             .unwrap()
             .status;

@@ -1,6 +1,7 @@
 // Plain http to a mock server is allowed in debug builds only.
 #[cfg(debug_assertions)]
 mod apks;
+mod genuine;
 
 use std::collections::BTreeMap;
 use std::fs::{File, Permissions};

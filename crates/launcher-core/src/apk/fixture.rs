@@ -6,10 +6,18 @@
 //! and `tests/apk_info.rs` checks it against a third-party reader so that bmac's reader and writer cannot
 //! agree on a wrong format.
 
+pub(super) mod signing;
+
 use std::io::{Cursor, Write};
 
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
+
+#[cfg(debug_assertions)]
+pub use signing::trusted_signer;
+#[cfg(debug_assertions)]
+pub(crate) use signing::trusted_signers_certificate;
+pub use signing::{KeyKind, Scheme, Signer};
 
 use super::MANIFEST_ENTRY;
 use super::manifest::axml::{

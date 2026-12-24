@@ -17,7 +17,7 @@ pub(crate) mod name;
 use std::collections::HashSet;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -91,10 +91,23 @@ pub fn extract_version<P: AsRef<Path>>(
     data_dir: &Path,
     limits: &Limits,
 ) -> Result<Extracted, ExtractError> {
-    if apks.is_empty() {
+    let open = |(apk, path): (usize, &P)| {
+        let file = File::open(path).map_err(|error| ExtractError::Open { apk, error })?;
+        Ok(BufReader::new(file))
+    };
+    extract_opened(apks.iter().enumerate().map(open), data_dir, limits)
+}
+
+/// [`extract_version`] of APKs that are open already.
+pub(crate) fn extract_opened<R: Read + Seek>(
+    apks: impl IntoIterator<Item = Result<R, ExtractError>>,
+    data_dir: &Path,
+    limits: &Limits,
+) -> Result<Extracted, ExtractError> {
+    let mut opened = read_all(apks, limits)?;
+    if opened.is_empty() {
         return Err(ExtractError::NoApks);
     }
-    let mut opened = open_all(apks, limits)?;
     let base = check_set(&opened)?;
     let info = opened[base].info.clone();
     let version = info
@@ -144,19 +157,21 @@ pub fn extract_version<P: AsRef<Path>>(
     })
 }
 
-struct OpenApk {
-    archive: ZipArchive<BufReader<File>>,
+struct OpenApk<R> {
+    archive: ZipArchive<R>,
     manifest: Vec<u8>,
     info: ApkInfo,
 }
 
-fn open_all<P: AsRef<Path>>(apks: &[P], limits: &Limits) -> Result<Vec<OpenApk>, ExtractError> {
-    let mut opened = Vec::with_capacity(apks.len());
+fn read_all<R: Read + Seek>(
+    apks: impl IntoIterator<Item = Result<R, ExtractError>>,
+    limits: &Limits,
+) -> Result<Vec<OpenApk<R>>, ExtractError> {
+    let mut opened = Vec::new();
     let mut entries = 0u64;
-    for (apk, path) in apks.iter().enumerate() {
-        let file = File::open(path).map_err(|error| ExtractError::Open { apk, error })?;
-        let mut archive = ZipArchive::new(BufReader::new(file))
-            .map_err(|error| ExtractError::Zip { apk, error })?;
+    for (apk, reader) in apks.into_iter().enumerate() {
+        let mut archive =
+            ZipArchive::new(reader?).map_err(|error| ExtractError::Zip { apk, error })?;
         entries = entries.saturating_add(archive.len() as u64);
         if entries > limits.max_entries {
             return Err(ExtractError::TooManyEntries {
@@ -179,7 +194,7 @@ fn open_all<P: AsRef<Path>>(apks: &[P], limits: &Limits) -> Result<Vec<OpenApk>,
 }
 
 /// Checks that the APKs form one game version, and returns the base APK's position.
-fn check_set(apks: &[OpenApk]) -> Result<usize, ExtractError> {
+fn check_set<R>(apks: &[OpenApk<R>]) -> Result<usize, ExtractError> {
     let mut base = None;
     for (index, apk) in apks.iter().enumerate() {
         if apk.info.split().is_none() {
@@ -224,7 +239,10 @@ struct Planned {
 }
 
 /// Checks every entry of every APK and lists the files to write. Writes nothing.
-fn plan(apks: &[OpenApk], limits: &Limits) -> Result<Vec<Planned>, ExtractError> {
+fn plan<R: Read + Seek>(
+    apks: &[OpenApk<R>],
+    limits: &Limits,
+) -> Result<Vec<Planned>, ExtractError> {
     let mut planned = Vec::new();
     let mut total = 0u64;
     // Case-folded paths of files and of the folders above them, so that two entries that would be one file on
@@ -327,8 +345,8 @@ fn ancestors(path: &str) -> impl Iterator<Item = &str> {
 
 /// Writes one planned entry under `root`. The entry must inflate to exactly the size its header declares;
 /// reading stops one byte past it, so a deflate bomb costs at most that.
-fn write_entry(
-    archive: &mut ZipArchive<BufReader<File>>,
+fn write_entry<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
     planned: &Planned,
     root: &Path,
 ) -> Result<(), ExtractError> {

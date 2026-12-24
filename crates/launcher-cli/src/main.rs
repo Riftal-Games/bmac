@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use launcher_core::apk;
+use launcher_core::apk::{self, signature, signature::SignatureError};
 use launcher_core::compat::{self, Selection};
 use launcher_core::content::{self, Added, ItemKind, Pack, World};
 use launcher_core::endpoints::{Endpoints, Google};
@@ -269,7 +269,8 @@ const STORE_SEED_ENV: &str = "BMAC_TOKEN_STORE_SEED";
 #[derive(Subcommand)]
 enum ApkCommand {
     /// Print package, versionCode, versionName and split from the APK's binary AndroidManifest.xml, one
-    /// tab-separated name and value per line. A value the APK does not have prints as "-".
+    /// tab-separated name and value per line. A value the APK does not have prints as "-". A last line, signer, has the
+    /// SHA-256 of the certificate the APK is signed with, or says that it has no valid v2 or v3 signature and why.
     Info {
         /// The APK file.
         file: PathBuf,
@@ -318,9 +319,10 @@ enum VersionsCommand {
     /// Leaves the folder or files it imports as they are, and refuses a version that is installed.
     ///
     /// From an extracted version's folder, copies AndroidManifest.xml, assets/ and lib/arm64-v8a/, and refuses a
-    /// symbolic link among the files it takes. From APK files, installs what they hold, once Google Play confirms that
-    /// the signed-in account may download that version; without that, nothing is written. Never accepts Google Play's
-    /// terms, and never prints a download URL, cookie or token.
+    /// symbolic link among the files it takes. From APK files, installs what they hold, once each of them is found to
+    /// carry Minecraft's own signature and Google Play confirms that the signed-in account may download that version;
+    /// without both, nothing is written. Never accepts Google Play's terms, and never prints a download URL, cookie or
+    /// token.
     Import {
         /// The folder that holds AndroidManifest.xml, or the version's base APK and all its split APKs, in any order.
         #[arg(required = true, value_name = "FOLDER|APK")]
@@ -765,7 +767,17 @@ fn google_terms(accept: bool) -> CliResult<String> {
 
 fn apk_info(file: &Path) -> ExitCode {
     match apk::read_info(file) {
-        Ok(info) => write_stdout(&format!("{info}\n")),
+        Ok(info) => {
+            let signer = match signature::signer(file) {
+                Ok(certificate) => certificate.to_string(),
+                Err(error @ SignatureError::Read(_)) => {
+                    eprintln!("bmac: {error}");
+                    return ExitCode::FAILURE;
+                }
+                Err(error) => format!("no valid signature: {error}"),
+            };
+            write_stdout(&format!("{info}\nsigner\t{signer}\n"))
+        }
         Err(error) => {
             eprintln!("bmac: {error}");
             ExitCode::FAILURE

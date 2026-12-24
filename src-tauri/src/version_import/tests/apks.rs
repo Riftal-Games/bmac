@@ -1,10 +1,10 @@
 //! `versions_import_apks` with synthetic APKs from `apk::fixture` against a mock Google. The panel is a closure and the
-//! store is in memory.
+//! store is in memory. The APKs carry the signature of the fixtures' trusted signer, but for the test about signatures.
 
 use std::io;
 use std::net::{TcpListener, TcpStream};
 
-use launcher_core::apk::fixture::{Entry, SPLIT, zip_entries};
+use launcher_core::apk::fixture::{Entry, KeyKind, SPLIT, Signer, trusted_signer, zip_entries};
 use launcher_core::endpoints::Google;
 use launcher_core::google::proto::play::{
     AndroidAppDeliveryData, DeliveryResponse, Payload, ResponseWrapper, SplitDeliveryData,
@@ -126,7 +126,12 @@ impl Play {
     }
 }
 
+/// A signed APK.
 fn apk(split: Option<&str>, package: &str, code: u32, entries: &[Entry<'_>]) -> Vec<u8> {
+    trusted_signer().sign(&unsigned_apk(split, package, code, entries))
+}
+
+fn unsigned_apk(split: Option<&str>, package: &str, code: u32, entries: &[Entry<'_>]) -> Vec<u8> {
     let manifest = match split {
         Some(split) => Manifest::split(Encoding::Utf8, split),
         None => {
@@ -337,6 +342,26 @@ fn files_that_are_no_set_no_apk_or_another_app_have_a_kind_each() {
     }
     assert_eq!(s.import_apks(&play, vec![s.0.join("gone")]), failed("disk"));
     assert!(s.installed().is_empty());
+}
+
+#[test]
+fn an_apk_minecraft_did_not_sign_is_not_genuine_and_google_is_not_asked() {
+    let s = Scratch::new("apks-not-genuine");
+    let (play, none) = Play::silent();
+    let library = [Entry::File(GAME_LIBRARY, b"not a real library")];
+    let unsigned = unsigned_apk(Some(SPLIT), GAME_PACKAGES[0], CODE, &library);
+    let other_signer = Signer::new(KeyKind::P256).sign(&unsigned);
+    let mut changed = trusted_signer().sign(&unsigned);
+    // The first entry's time.
+    changed[10] ^= 1;
+    for split in [unsigned, other_signer, changed] {
+        let answer = s.import_apks(&play, s.picked(&[base(), split]));
+        assert_eq!(answer, failed("not_genuine"));
+    }
+    assert!(!s.data().exists());
+    for mock in none {
+        mock.assert();
+    }
 }
 
 #[test]

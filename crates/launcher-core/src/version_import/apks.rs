@@ -8,17 +8,23 @@
 //! The offer also names the version's splits. One that Google Play delivers to every device, such as `install_pack` with
 //! most of the game's assets, has to be among the files, as the version would be listed but not work without it.
 //!
-//! [`extract::extract_version`] does the rest, with its own refusals and limits. It is given a temp folder in `versions`
-//! as its data folder, so that what it read out of the APKs can be compared with what Google was asked about before it
-//! becomes a version: the files can change in between. The temp folder has the name of an extraction's, so a killed
-//! import is cleaned up as one, and the version gets its place as an imported folder does.
+//! Before Google Play is asked, every file has to carry Minecraft's own signature, by the certificates in
+//! [`genuine`](super::genuine). It covers the whole file, and it is what tells that the game is as Mojang made it: a
+//! manifest can claim any version code and split.
 //!
-//! What the check cannot show: a manifest can claim any version code and split, and nothing here looks at who signed an APK.
+//! [`extract::extract_opened`] does the rest, with its own refusals and limits. It reads the files the signature was
+//! checked on through [`SignedApk`], which gives only bytes that were signed. So what is asked about and what is
+//! installed are one thing, whatever happens to the files in between. The extraction is given a temp folder in `versions`
+//! as its data folder. The temp folder has the name of an extraction's, so a killed import is cleaned up as one, and the
+//! version gets its place as an imported folder does.
+//!
+//! Another process of the same user can still change the version once it is written, as it can change everything else of
+//! that user's.
 
 use std::collections::HashSet;
 use std::fmt;
-use std::fs::{self, OpenOptions};
-use std::io::{self, BufReader};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufReader, Read, Seek};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
@@ -26,9 +32,11 @@ use std::time::Duration;
 use rustix::fs::OFlags;
 
 use super::copy::TempDir;
+use super::genuine;
 use super::source::Stamp;
 use super::{ImportError, LOCK_WAIT, NotAVersion, Step, is_in, put_in_place, refuse_link};
-use crate::apk::extract::{self, ExtractError, GAME_LIBRARY, Limits};
+use crate::apk::extract::{self, ExtractError, Extracted, GAME_LIBRARY, Limits};
+use crate::apk::signature::{SignatureError, SignedApk};
 use crate::apk::{self, ApkInfo};
 use crate::endpoints::Google;
 use crate::google::auth::AuthError;
@@ -42,8 +50,9 @@ use crate::paths;
 /// Installs the game version in `apks`, one base APK and its splits in any order, and returns its name, which comes
 /// from the base APK's manifest.
 ///
-/// Asks Google Play first whether the account in `store` may download that version, and refuses the import unless it
-/// offers it. Never accepts Google Play's terms. Refuses an installed version without asking. The files are only read.
+/// Refuses the files unless each of them carries Minecraft's own signature. Then asks Google Play whether the account in
+/// `store` may download that version, and refuses the import unless it offers it. Never accepts Google Play's terms.
+/// Refuses an installed version without asking. The files are only read.
 pub fn import_apks<P: AsRef<Path>>(
     http: &Http,
     google: &Google,
@@ -73,42 +82,53 @@ pub(super) fn import_with<P: AsRef<Path>>(
     let versions = paths::versions_dir(data_dir);
     refuse_link(data_dir, "data")?;
     refuse_link(&versions, "versions")?;
-    let picked = Picked::look(apks)?;
+    let (picked, files) = Picked::look(apks)?;
     let name = picked.version_name()?;
     install::is_replaceable(&versions.join(name), name).map_err(ImportError::from)?;
     refuse_in_versions(apks, &versions)?;
+    // Last of the checks on this Mac, as it reads the files whole.
+    let mut signed = picked.check_signatures(files)?;
 
-    let version_code = u64::from(picked.base.version_code());
+    let version_code = u64::from(picked.manifests.base.version_code());
     let plan = ask(version_code).map_err(ApkImportError::Licence)?;
     if plan.version_code() != version_code {
         return Err(ApkImportError::Licence(DeliveryError::BadPlan(
             "it is for another version",
         )));
     }
-    picked.has_every_common_split(&plan)?;
+    picked.manifests.has_every_common_split(&plan)?;
     reached(Step::Planned);
 
     fs::create_dir_all(&versions).map_err(ImportError::Write)?;
     VersionsLock::remove_leftovers_if_free(&versions);
     let temp = TempDir::create(&versions, name).map_err(ImportError::Write)?;
     let limits = install::limits_for(free_space(temp.path()).map_err(ImportError::Write)?);
-    let extracted = extract::extract_version(apks, temp.path(), &limits);
+    let extracted = extract_signed(&mut signed, temp.path(), &limits);
     reached(Step::AllCopied);
-    // Asked before a failure is looked at, as a change is what can make a sound APK unreadable.
     if !picked.is_unchanged(apks) {
         return Err(ImportError::Changed.into());
     }
-    let extracted = extracted.map_err(|error| ApkImportError::from_extraction(error, &limits))?;
-    // The extraction reads the manifest once more, and what it read is what would be installed.
-    if extracted.info != picked.base {
-        return Err(ImportError::Changed.into());
-    }
+    let extracted = extracted?;
     reached(Step::Checked);
 
     put_in_place(&versions, name, lock_wait, reached, |target| {
         fs::rename(&extracted.path, target)
     })?;
     Ok(name.to_owned())
+}
+
+/// Extracts what was signed, or nothing: a file that is no longer the one that was checked is [`ImportError::Changed`].
+pub(super) fn extract_signed(
+    signed: &mut [SignedApk],
+    temp: &Path,
+    limits: &Limits,
+) -> Result<Extracted, ApkImportError> {
+    let extracted = extract::extract_opened(signed.iter_mut().map(Ok), temp, limits);
+    // Asked before a failure is looked at, as a change is what can make a sound APK unreadable.
+    if signed.iter().any(SignedApk::has_changed) {
+        return Err(ImportError::Changed.into());
+    }
+    extracted.map_err(|error| ApkImportError::from_extraction(error, limits))
 }
 
 /// Refuses an APK in `versions`, where an import replaces and cleans up folders and could delete it.
@@ -134,25 +154,23 @@ fn is_device_split(id: &str) -> bool {
 /// The most a version code can be: Android has it as a signed 32-bit number.
 const MAX_VERSION_CODE: u32 = i32::MAX as u32;
 
-/// What a first look at the APK files gives: enough to ask Google Play, and to see later that they are the same files.
+/// What a first look at the APK files gives: enough for the refusals that cost no time, and to see later that they are
+/// the same files.
 struct Picked {
-    /// The base APK's manifest.
-    base: ApkInfo,
-    /// The split names in the other manifests.
-    splits: HashSet<String>,
+    manifests: Manifests,
     /// One for each file, in order.
     stamps: Vec<Stamp>,
 }
 
 impl Picked {
-    /// Refuses only what leaves no version to ask Google Play about; the extraction checks the rest.
-    fn look<P: AsRef<Path>>(apks: &[P]) -> Result<Self, ApkImportError> {
+    /// Returns the open files too. Refuses only what leaves no version to ask Google Play about; the extraction checks
+    /// the rest.
+    fn look<P: AsRef<Path>>(apks: &[P]) -> Result<(Self, Vec<File>), ApkImportError> {
         if apks.is_empty() {
             return Err(ExtractError::NoApks.into());
         }
         let mut stamps = Vec::with_capacity(apks.len());
-        let mut base = None;
-        let mut splits = HashSet::new();
+        let mut files = Vec::with_capacity(apks.len());
         for (apk, path) in apks.iter().enumerate() {
             let not_opened = |error| ExtractError::Open { apk, error };
             let file = OpenOptions::new()
@@ -165,9 +183,64 @@ impl Picked {
             if !meta.is_file() {
                 return Err(not_opened(io::Error::other("it is not a file")).into());
             }
-            let info = apk::read_info_from(BufReader::new(file))
-                .map_err(|error| ExtractError::Manifest { apk, error })?;
             stamps.push(Stamp::from(&meta));
+            files.push(file);
+        }
+        let manifests = Manifests::read(files.iter().map(BufReader::new))?;
+        Ok((Self { manifests, stamps }, files))
+    }
+
+    /// The files, once each of them is known to be Minecraft's own.
+    fn check_signatures(&self, files: Vec<File>) -> Result<Vec<SignedApk>, ApkImportError> {
+        let mut signed = Vec::with_capacity(files.len());
+        for (apk, file) in files.into_iter().enumerate() {
+            match SignedApk::open(file, &genuine::is_minecrafts) {
+                Ok(file) => signed.push(file),
+                Err(SignatureError::Read(error)) => {
+                    return Err(ExtractError::Open { apk, error }.into());
+                }
+                Err(error) => return Err(ApkImportError::NotGenuine { apk, error }),
+            }
+        }
+        // From here on the signed bytes count, and the first look was at the files as they came.
+        match Manifests::read(&mut signed) {
+            Ok(manifests) if manifests == self.manifests => Ok(signed),
+            _ => Err(ImportError::Changed.into()),
+        }
+    }
+
+    fn version_name(&self) -> Result<&str, ApkImportError> {
+        let base = &self.manifests.base;
+        let name = base.version_name().ok_or(ExtractError::NoVersionName)?;
+        if !install::plain_name(name) {
+            return Err(ImportError::from(NotAVersion::BadVersionName).into());
+        }
+        Ok(name)
+    }
+
+    /// Whether the files at `apks` are still the ones that were looked at, and as they were.
+    fn is_unchanged<P: AsRef<Path>>(&self, apks: &[P]) -> bool {
+        apks.iter().zip(&self.stamps).all(|(path, stamp)| {
+            fs::metadata(path).is_ok_and(|meta| meta.is_file() && Stamp::from(&meta) == *stamp)
+        })
+    }
+}
+
+/// What the APKs' manifests say they are.
+#[derive(PartialEq, Eq)]
+struct Manifests {
+    base: ApkInfo,
+    /// The split names in the other manifests.
+    splits: HashSet<String>,
+}
+
+impl Manifests {
+    fn read<R: Read + Seek>(apks: impl IntoIterator<Item = R>) -> Result<Self, ApkImportError> {
+        let mut base = None;
+        let mut splits = HashSet::new();
+        for (apk, reader) in apks.into_iter().enumerate() {
+            let info = apk::read_info_from(reader)
+                .map_err(|error| ExtractError::Manifest { apk, error })?;
             if let Some(split) = info.split() {
                 splits.insert(split.to_owned());
             } else if base.replace(info).is_some() {
@@ -184,11 +257,7 @@ impl Picked {
         if !(1..=MAX_VERSION_CODE).contains(&version_code) {
             return Err(ApkImportError::BadVersionCode { version_code });
         }
-        Ok(Self {
-            base,
-            splits,
-            stamps,
-        })
+        Ok(Self { base, splits })
     }
 
     /// Refuses files that lack a split `plan` has for every device. A missing arm64 split, which is one of those that
@@ -205,24 +274,6 @@ impl Picked {
         });
         missing.map_or(Ok(()), Err)
     }
-
-    fn version_name(&self) -> Result<&str, ApkImportError> {
-        let name = self
-            .base
-            .version_name()
-            .ok_or(ExtractError::NoVersionName)?;
-        if !install::plain_name(name) {
-            return Err(ImportError::from(NotAVersion::BadVersionName).into());
-        }
-        Ok(name)
-    }
-
-    /// Whether the files at `apks` are still the ones that were looked at, and as they were.
-    fn is_unchanged<P: AsRef<Path>>(&self, apks: &[P]) -> bool {
-        apks.iter().zip(&self.stamps).all(|(path, stamp)| {
-            fs::metadata(path).is_ok_and(|meta| meta.is_file() && Stamp::from(&meta) == *stamp)
-        })
-    }
 }
 
 /// Why APK files were not imported. Nothing of the import is left in the versions folder. Names an APK by its place in
@@ -237,6 +288,9 @@ pub enum ApkImportError {
     OtherApp { package: String },
     /// The base APK's version code is 0 or more than Android allows, so Google Play was not asked.
     BadVersionCode { version_code: u32 },
+    /// An APK, numbered from 0, does not carry Minecraft's own signature. Google Play was not asked and nothing was
+    /// written. The error is never a failure to read.
+    NotGenuine { apk: usize, error: SignatureError },
     /// Google Play did not confirm that the signed-in account may download this version. Nothing was written.
     Licence(DeliveryError),
     /// Google Play offers this version with the split `split`, not one that depends on the device, and no APK names it in
@@ -290,6 +344,11 @@ impl fmt::Display for ApkImportError {
             Self::BadVersionCode { version_code } => write!(
                 f,
                 "the base APK's versionCode {version_code} is not one an app can have"
+            ),
+            Self::NotGenuine { apk, error } => write!(
+                f,
+                "APK {} does not carry Minecraft's own signature, so bmac does not import it: {error}",
+                apk + 1
             ),
             Self::Licence(error) => licence_message(error, f),
             Self::MissingSplit { split, file } => write!(
@@ -360,6 +419,7 @@ impl std::error::Error for ApkImportError {
         match self {
             Self::Apks(error) => Some(error),
             Self::OtherApp { .. } | Self::BadVersionCode { .. } | Self::MissingSplit { .. } => None,
+            Self::NotGenuine { error, .. } => Some(error),
             Self::Licence(error) => Some(error),
             Self::Import(error) => Some(error),
         }

@@ -1,5 +1,6 @@
 //! Imports a game version the player already has into `<data dir>/versions/<versionName>/`: from an extracted folder
-//! (ADR-002, option A), or from its APK files, only behind a Google Play licence check (option B, [`import_apks`]).
+//! (ADR-002, option A), or from its APK files, only with Minecraft's own signature and behind a Google Play licence check
+//! (option B, [`import_apks`]).
 //!
 //! [`import_folder`] takes an extracted version, the layout of docs/upstream/client-cli.md, "The game folder". The
 //! folder can hold anything, so the work is in two passes, as in [`extract`](crate::apk::extract). [`source`] reads the
@@ -17,6 +18,7 @@
 
 mod apks;
 mod copy;
+mod genuine;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -41,6 +43,7 @@ use copy::TempDir;
 use source::Source;
 
 pub use apks::{ApkImportError, import_apks};
+pub use genuine::TRUSTED_SIGNER_ENV;
 
 /// How long an import waits for a delete or a download to let go of the versions folder, seconds of work each.
 const LOCK_WAIT: Duration = Duration::from_secs(30);

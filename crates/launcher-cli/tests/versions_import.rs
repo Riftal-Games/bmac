@@ -11,8 +11,11 @@ use std::process::{Command, Output};
 
 use launcher_core::apk::MANIFEST_ENTRY;
 use launcher_core::apk::extract::{GAME_LIBRARY, GAME_PACKAGES};
-use launcher_core::apk::fixture::{Encoding, Entry, Manifest, PACKAGE, SPLIT, Value, zip_entries};
+use launcher_core::apk::fixture::{
+    Encoding, Entry, KeyKind, Manifest, PACKAGE, SPLIT, Signer, Value, trusted_signer, zip_entries,
+};
 use launcher_core::paths;
+use launcher_core::version_import::TRUSTED_SIGNER_ENV;
 use mockito::{Matcher, Mock, ServerGuard};
 
 /// A test's folder, removed when the test ends, passed or failed.
@@ -57,8 +60,13 @@ impl Scratch {
         command
     }
 
-    /// A made-up base APK and its arm64 split, `base.apk` and `split.apk`.
+    /// A made-up base APK and its arm64 split, `base.apk` and `split.apk`, signed with the certificate that
+    /// [`Self::import`] has bmac trust.
     fn apks(&self) {
+        self.apks_signed_by(trusted_signer());
+    }
+
+    fn apks_signed_by(&self, signer: &Signer) {
         let of_game = |manifest: Manifest| {
             manifest
                 .with("package", false, Value::Str(GAME_PACKAGES[0].to_owned()))
@@ -73,7 +81,7 @@ impl Scratch {
         ] {
             let manifest = of_game(manifest).to_axml();
             let apk = zip_entries(&[Entry::File(MANIFEST_ENTRY, &manifest), entry]);
-            write(&self.0.join(name), &apk);
+            write(&self.0.join(name), &signer.sign(&apk));
         }
     }
 
@@ -85,6 +93,10 @@ impl Scratch {
             .env("BMAC_TOKEN_STORE", "memory")
             .env("BMAC_TOKEN_STORE_SEED", self.0.join("seed"))
             .env("BMAC_GOOGLE_BASE_URL", google)
+            .env(
+                TRUSTED_SIGNER_ENV,
+                trusted_signer().fingerprint().to_string(),
+            )
             .output()
             .expect("run bmac");
         let text = |bytes| String::from_utf8(bytes).unwrap();
@@ -282,6 +294,44 @@ fn versions_import_of_apks_without_the_arm64_split_names_it_and_leaves_nothing()
         refused("could not open APK 2: it is not a file")
     );
     assert_eq!(s.import(&server.url(), SEED, &[]).0, Some(2));
+}
+
+#[test]
+fn versions_import_refuses_apks_minecraft_did_not_sign_with_a_line_of_their_own_and_asks_google_nothing()
+ {
+    let s = Scratch::new("apks-not-genuine");
+    s.apks();
+    let genuine = fs::read(s.0.join("base.apk")).unwrap();
+    let mut server = mockito::Server::new();
+    let silent = ["GET", "POST"].map(|method| server.mock(method, Matcher::Any).expect(0).create());
+    let refused = |apk: u8, why: &str| {
+        let line = format!(
+            "bmac: APK {apk} does not carry Minecraft's own signature, so bmac does not import it: {why}\n"
+        );
+        (Some(1), String::new(), line)
+    };
+    let import = || s.import(&server.url(), SEED, &["base.apk", "split.apk"]);
+
+    s.apks_signed_by(&Signer::new(KeyKind::P256));
+    assert_eq!(
+        import(),
+        refused(1, "it is signed with another certificate")
+    );
+    write(&s.0.join("base.apk"), &genuine);
+    assert_eq!(
+        import(),
+        refused(2, "it is signed with another certificate")
+    );
+
+    s.apks();
+    let mut changed = fs::read(s.0.join("split.apk")).unwrap();
+    // The first entry's time.
+    changed[10] ^= 1;
+    write(&s.0.join("split.apk"), &changed);
+    assert_eq!(import(), refused(2, "it has changed since it was signed"));
+
+    assert!(!s.0.join("data").exists());
+    silent.iter().for_each(Mock::assert);
 }
 
 #[test]

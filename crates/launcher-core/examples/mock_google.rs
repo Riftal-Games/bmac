@@ -21,6 +21,10 @@
 //! `toc` keeps sending its terms after `acceptTos`, as Google's does. `POST /__mock/change-terms`, not logged
 //! either, makes it send other terms from then on.
 //!
+//! `POST /__mock/sign-apk` answers the APK in its body with a signature added, and `GET /__mock/apk-signer` the SHA-256
+//! of the certificate, for a debug build's `BMAC_TRUSTED_APK_SIGNER`. The key is made at the start and is another one
+//! each time. Neither is logged.
+//!
 //! `POST /__mock/hold/<path>`, not logged either, keeps every `GET /<path>` unanswered until
 //! `POST /__mock/release/<path>`. A held request is logged when it arrives.
 
@@ -33,7 +37,7 @@ use std::thread;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use launcher_core::apk::extract::GAME_LIBRARY;
-use launcher_core::apk::fixture::{Encoding, Entry, Manifest, Value, zip_entries};
+use launcher_core::apk::fixture::{Encoding, Entry, KeyKind, Manifest, Signer, Value, zip_entries};
 use launcher_core::google::play::delivery::PACKAGE;
 use launcher_core::google::proto::AndroidCheckinResponse;
 use launcher_core::google::proto::play::{
@@ -114,6 +118,7 @@ struct Mock {
     launch_files: Vec<(&'static str, Vec<u8>)>,
     launch_sources: String,
     launch_hashes: String,
+    apk_signer: Signer,
     state: Mutex<State>,
     /// Notified when a path leaves [`State::held`].
     released: Condvar,
@@ -352,6 +357,7 @@ impl Mock {
             launch_files,
             launch_sources,
             launch_hashes,
+            apk_signer: Signer::new(KeyKind::P256),
             origin,
             state: Mutex::default(),
             released: Condvar::new(),
@@ -453,6 +459,12 @@ impl Mock {
                 self.released.notify_all();
                 return ok("");
             }
+        }
+        if local && method == "POST" && path == "/__mock/sign-apk" {
+            return ok(self.apk_signer.sign(body));
+        }
+        if local && method == "GET" && path == "/__mock/apk-signer" {
+            return ok(self.apk_signer.fingerprint().to_string());
         }
         if local && method == "GET" && path == "/__mock/launch-sources" {
             return ok(self.launch_sources.clone());
@@ -657,6 +669,37 @@ mod tests {
             ]
         );
         assert!(state.requests.is_empty());
+    }
+
+    #[test]
+    fn an_apk_it_signs_is_signed_with_the_certificate_it_names() {
+        use launcher_core::apk::signature;
+
+        let mock = start().unwrap();
+        let host = &mock.hosts[0];
+        let apk = game_apk(NEWEST, None, Entry::File("assets/a", b"{}"));
+        let mut request = format!(
+            "POST /__mock/sign-apk HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n\r\n",
+            apk.len()
+        )
+        .into_bytes();
+        request.extend(apk);
+        let mut stream = TcpStream::connect(host).unwrap();
+        stream.write_all(&request).unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        let body = answer.windows(4).position(|at| at == b"\r\n\r\n").unwrap() + 4;
+
+        let path = std::env::temp_dir().join(format!("bmac-mock-signed-{}", std::process::id()));
+        std::fs::write(&path, &answer[body..]).unwrap();
+        let signer = signature::signer(&path);
+        std::fs::remove_file(&path).unwrap();
+        let named = raw(
+            &mock,
+            &format!("GET /__mock/apk-signer HTTP/1.1\r\nHost: {host}\r\n\r\n"),
+        );
+        assert!(named.ends_with(&format!("\r\n\r\n{}", signer.unwrap())));
+        assert!(mock.state().requests.is_empty());
     }
 
     #[cfg(debug_assertions)]
