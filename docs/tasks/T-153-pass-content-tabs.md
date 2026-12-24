@@ -37,3 +37,5 @@ The Worlds, Add-ons and Resource packs tabs pass T-152's design and keyboard che
   focused row to `nearest` again when the list's length or height changes would fix it. New lists here need the same.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): FAIL twice. First the view jumped back to the focused control at any size change; then, with that fixed, the cue below the profile list stayed on with nothing below it. Moved to Opus 5.6, review by Fable 5.2.
