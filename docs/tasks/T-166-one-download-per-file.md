@@ -3,7 +3,7 @@ id: T-166
 title: Refuse a second download of the same version
 milestone: M5
 area: backend
-status: in_progress
+status: done
 depends_on: []
 e2e: false
 paths:
@@ -40,3 +40,5 @@ Two bmac processes never write to the same partly downloaded file.
   retry fixes.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS. Of eight downloads started together, one ran and seven were refused in 15 ms with its files untouched; a killed download resumes. Accepted, all low: on a data folder that cannot be written, a second download of an installed version says permission denied instead of already installed; an emptied `downloads` folder is removed, which could fail a `launch-files fetch` started in the same instant once; a volume without `flock` cannot download, as other parts of bmac already need it. Not checked: the running app, a real download.
