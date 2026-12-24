@@ -3,7 +3,7 @@ id: T-152
 title: Make the sidebar and profile header usable without a mouse
 milestone: M5
 area: ui
-status: in_progress
+status: done
 depends_on: [T-133, T-136, T-139, T-148, T-159]
 e2e: false
 paths:
@@ -43,3 +43,5 @@ The sidebar and the profile header pass the design and keyboard check in Context
   touches the profile's name. Pressing Duplicate makes the open menu taller, because Delete gains its reason.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): FAIL, then PASS. Fixed after the first round: focus rings cut at the list's edges, contrast of the highlighted Delete, arrow keys skipping off menu items, a conflict with T-151, "Choose a version" shown twice, and no cue that more profiles follow. E2E 13 of 13. Not checked: VoiceOver, native Tab presses inside the app, reduced motion. One small finding moved to T-153.
