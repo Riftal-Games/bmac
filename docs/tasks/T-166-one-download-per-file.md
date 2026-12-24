@@ -3,7 +3,7 @@ id: T-166
 title: Refuse a second download of the same version
 milestone: M5
 area: backend
-status: todo
+status: in_progress
 depends_on: []
 e2e: false
 paths:
