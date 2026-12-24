@@ -3,12 +3,13 @@
 
 use super::*;
 use crate::apk::fixture::{Entry, KeyKind, SPLIT, Signer, zip_entries};
+use crate::apk::signature::Fingerprint;
 use crate::endpoints::Google;
 use crate::google::play::PlayError;
 use crate::google::play::delivery::DeliveryError;
 use crate::http::Http;
 use crate::keychain::MemoryStore;
-use crate::version_import::genuine::is_minecrafts;
+use crate::version_import::genuine::{MINECRAFT_CERTIFICATES, is_minecrafts};
 
 /// Where a child process of a test finds its APKs, and where it is to put its data.
 const CHILD: &str = "BMAC_GENUINE_TEST_CHILD";
@@ -65,6 +66,30 @@ fn in_a_child(name: &str, folder: &Path, trusted: &str) {
         stdout.contains("1 passed"),
         "the child ran no test: {stdout}"
     );
+}
+
+/// The certificate is written out again, so that the list cannot change without this test.
+#[test]
+fn mojangs_certificate_is_the_only_one_pinned() {
+    let mojangs = "31be40096f931cd7f11d5e262d2b2c437c44385fb4ecbc1013d95a7435816f9c";
+    let mojangs = Fingerprint::from_hex(mojangs).unwrap();
+    assert_eq!(MINECRAFT_CERTIFICATES, [mojangs]);
+    assert!(is_minecrafts(&mojangs));
+
+    // The kind of key the pinned certificate has.
+    let signer = Signer::new(KeyKind::Rsa2048);
+    assert!(!MINECRAFT_CERTIFICATES.contains(&signer.fingerprint()));
+    let s = Scratch::new("genuine-not-pinned");
+    write_apks(&s.0, &signer);
+    assert_not_genuine(&import(&s.0));
+
+    // Debug builds take this signer for Minecraft's, but not by the list, which is all a release build has.
+    #[cfg(debug_assertions)]
+    {
+        let trusted = fixture::trusted_signer().fingerprint();
+        assert!(is_minecrafts(&trusted));
+        assert!(!MINECRAFT_CERTIFICATES.contains(&trusted));
+    }
 }
 
 #[test]
