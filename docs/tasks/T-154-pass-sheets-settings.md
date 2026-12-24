@@ -3,7 +3,7 @@ id: T-154
 title: Make the sheets and Settings usable without a mouse
 milestone: M5
 area: ui
-status: in_progress
+status: done
 depends_on: [T-153]
 e2e: false
 paths:
@@ -52,3 +52,5 @@ Every sheet, every confirmation and the Settings page pass T-152's design and ke
   at 800x520). Cosmetic; useScrollCues.tsx measures to the content's padded end.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): round 1 FAIL (the terms dialog's buttons left it at 800x520 with two notices; Google Play's line missing after a folder import), fixed with four small findings, round 2 PASS. The whole E2E suite 15 of 15 on the rebased branch, with T-155's keyboard spec unchanged. Left as they are: deleting the last version at the bottom of a long list moves the view to the top, as on main before; versions.e2e.ts needs google-download.e2e.ts before it. Not checked: VoiceOver, Tab with macOS Keyboard navigation off, real Google answers.
