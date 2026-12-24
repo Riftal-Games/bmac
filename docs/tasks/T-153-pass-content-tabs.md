@@ -3,7 +3,7 @@ id: T-153
 title: Make the content tabs usable without a mouse
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-152]
 e2e: false
 paths:

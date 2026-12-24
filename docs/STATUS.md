@@ -294,6 +294,6 @@ Decided (Nasir, 2026-12-24):
 | id | title | area | depends on | status |
 |---|---|---|---|---|
 | T-152 | Make the sidebar and profile header usable without a mouse | ui | T-133, T-136, T-139, T-148, T-159 | done |
-| T-153 | Make the content tabs usable without a mouse | ui | T-152 | todo |
+| T-153 | Make the content tabs usable without a mouse | ui | T-152 | in_progress |
 | T-154 | Make the sheets and Settings usable without a mouse | ui | T-153 | todo |
 | T-155 | Drive the main flow end to end with the keyboard only | infra | T-154 | todo |
