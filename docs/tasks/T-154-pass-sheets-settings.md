@@ -47,5 +47,8 @@ Every sheet, every confirmation and the Settings page pass T-152's design and ke
   (3.98, ui/src/google/styles.ts) and Delete in Settings when off (60% opacity, SettingsVersions.tsx, not measured).
   T-153's shared style passes.
 - From T-153: Settings opens scrolled down, without its heading, when the profile's pane was scrolled down before.
+  In the same way, another profile's page opens 17 px down after a switch from the end of a long list.
+- From T-153: the pane's cue also shows when only the empty space under the last row is hidden (Settings with 4 versions
+  at 800x520). Cosmetic; useScrollCues.tsx measures to the content's padded end.
 
 ## Log

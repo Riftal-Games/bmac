@@ -3,7 +3,7 @@ id: T-153
 title: Make the content tabs usable without a mouse
 milestone: M5
 area: ui
-status: in_progress
+status: done
 depends_on: [T-152]
 e2e: false
 paths:
@@ -39,3 +39,5 @@ The Worlds, Add-ons and Resource packs tabs pass T-152's design and keyboard che
 ## Log
 
 Build (Sonnet 5.6), review (Opus 5.6): FAIL twice. First the view jumped back to the focused control at any size change; then, with that fixed, the cue below the profile list stayed on with nothing below it. Moved to Opus 5.6, review by Fable 5.2.
+
+Third round (Opus 5.6), review (Fable 5.2): PASS. The content of each scroll area sits in one child that clips what is drawn past it, so a sliding highlight no longer counts as something to scroll to. Right in 482 checked states and 10 of 10 on both failing paths; 118 screenshots identical to before the clip. The sidebar is 256 px wide and draws no scroll bar in the profile list. E2E 14 of 14. Accepted: scrolling and resizing in the same moment can hold the view on the focused row. Not checked: VoiceOver, a real trackpad, a live window drag.
