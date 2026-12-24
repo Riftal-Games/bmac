@@ -52,6 +52,12 @@ body {
   user-select: none;
 }
 
+/* No focus ring while the player works with the pointer (pointerMark.ts). Text fields keep theirs, as they show where
+   typing goes. Outside every layer, so that it outranks the utilities that draw the rings. */
+:root[data-pointer] :focus-visible:not(input, textarea) {
+  outline-style: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

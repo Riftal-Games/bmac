@@ -204,6 +204,14 @@ describe("Settings' game versions", () => {
     );
   });
 
+  it("moves focus to the row above after deleting the bottom one", async () => {
+    await openSettings();
+    await confirmDelete(OLDEST);
+    await succeed();
+
+    expect(deleteButton(MIDDLE)).toHaveFocus();
+  });
+
   it("moves focus to the heading after the last row, and drops the list with it", async () => {
     installed = [MIDDLE];
     await openSettings();

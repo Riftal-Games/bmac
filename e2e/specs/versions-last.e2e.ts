@@ -47,7 +47,7 @@ describe("Deleting game versions in Settings, down to none", () => {
     expect(storedProfile("Default").version).toBe(null);
   });
 
-  it("versions: deleting the bottom row moves focus to the heading", async () => {
+  it("versions: deleting the bottom row moves focus to the row above", async () => {
     makeVersion(OLDER);
     makeVersion(NEWER);
     await reloadToSettings();
@@ -58,7 +58,7 @@ describe("Deleting game versions in Settings, down to none", () => {
     await confirmDelete(OLDER);
     await expectDialogGone();
     await expectRows([idle(NEWER)]);
-    await expectFocus(headingFocus);
+    await expectFocus(buttonFocus(NEWER));
     expect(existsSync(versionDir(OLDER))).toBe(false);
     expect(snapshot(versionDir(NEWER))).toEqual(kept);
   });

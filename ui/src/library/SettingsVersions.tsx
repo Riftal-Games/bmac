@@ -101,8 +101,8 @@ export function SettingsVersions({
     if (asked !== null) lastAsked.current = asked;
   }, [asked]);
 
-  // A deleted row takes its focus with it: the row that was below gets it, else the heading. Focus the player has
-  // since put elsewhere stays.
+  // A deleted row takes its focus with it: the row that was below gets it, else the one above, else the heading. Focus
+  // the player has since put elsewhere stays.
   const before = useRef({ running, names });
   useLayoutEffect(() => {
     const was = before.current;
@@ -110,14 +110,12 @@ export function SettingsVersions({
     if (was.running === null || running !== null || names.includes(was.running)) return;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
     const index = was.names.indexOf(was.running);
-    const below = index < 0 ? undefined : was.names[index + 1];
-    const next = below === undefined ? undefined : buttons.current.get(below);
-    // A row beside the deleted one that is not in view means the player has scrolled away, where the view stays.
-    const beside = next ?? buttons.current.get(was.names[index - 1] ?? "");
+    const beside = buttons.current.get(was.names[index + 1] ?? "") ?? buttons.current.get(was.names[index - 1] ?? "");
+    // That row out of view means the player has scrolled away, where the view stays.
     const box = beside?.closest("main")?.getBoundingClientRect();
     const row = beside?.getBoundingClientRect();
     const away = box !== undefined && row !== undefined && (row.top < box.top - 1 || row.bottom > box.bottom + 1);
-    (next ?? headingRef.current)?.focus({ preventScroll: away });
+    (beside ?? headingRef.current)?.focus({ preventScroll: away });
   });
 
   // An import can end with focus on nothing, as after the panel; focus the player has since put elsewhere stays.
