@@ -55,3 +55,5 @@ Build (Sonnet 5.6), review (Opus 5.6): FAIL (the terms line went stale, and its 
 E2E (Sonnet 5.6): PASS. New spec apk-import (8 tests), version-import follows the menu and covers the signed-out state; the whole suite passes (14 of 14 files), each of the two specs three times in a row. Not covered in the app: a missing asset pack split, terms not accepted, no network, the off state while a download runs. Still to do: Nasir's answer about APKs that are not genuine, then the merge.
 
 After T-164 and T-165: a line for files Minecraft did not sign, and import wording for the item and the line under Import (Sonnet 5.6); review (Opus 5.6): PASS. E2E signs its made-up APKs and proves that an unsigned set and a changed file are refused without asking Google: 14 of 14 files, the two import specs 3 of 3 alone. The genuine base APK and its ten config splits carry the pinned certificate (apksigner). Not checked: the real file panel, an import of genuine files with a real account, what split_install_pack.apk calls itself.
+
+The genuine install pack names itself `install_pack` (bmac's reader, on the manifest at the start of the partly downloaded file), as the import expects.

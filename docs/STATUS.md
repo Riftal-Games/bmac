@@ -287,6 +287,7 @@ Decided (Nasir, 2026-12-24):
 | T-150 | Import game APK files picked in a native panel through a Tauri command | backend | T-149, T-147 | done |
 | T-164 | Import only APK files that carry Minecraft's own signature | backend | T-149, T-150 | done |
 | T-165 | Accept APK files signed with Minecraft's certificate | backend | T-164 | done |
+| T-166 | Refuse a second download of the same version | backend | - | todo |
 | T-151 | Import game APK files from Settings | ui | T-150, T-148, T-164, T-165 | done |
 
 ### Design and keyboard pass
