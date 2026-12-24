@@ -8,7 +8,7 @@ export function Empty({ icon, children }: { icon: ReactNode; children: string })
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease }}
-      className="flex flex-1 flex-col items-center justify-center gap-3 py-16"
+      className="flex flex-1 flex-col items-center justify-center gap-3 py-4"
     >
       <span
         aria-hidden
@@ -28,7 +28,7 @@ export function LoadFailed({ children, onRetry }: { children: string; onRetry: (
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease }}
       role="alert"
-      className="flex flex-1 items-center justify-center gap-3 py-16"
+      className="flex flex-1 items-center justify-center gap-3 py-4"
     >
       <span className="flex items-center gap-2 text-sm text-danger">
         <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger shadow-[var(--glow-danger)]" />

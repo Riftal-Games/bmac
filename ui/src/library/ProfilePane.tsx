@@ -29,17 +29,17 @@ function Backdrop({ dim }: { dim: boolean }) {
   );
 }
 
-// The header wraps in a window too narrow for one row. Under 1080 px the hint takes its own line, and under 900 px the
-// name takes a row of its own, with the picker and main action below it. From 900 px up those two fit beside the name at
+// The header wraps in a window too narrow for one row. Under 1104 px the hint takes its own line, and under 924 px the
+// name takes a row of its own, with the picker and main action below it. From 924 px up those two fit beside the name at
 // the main action's widest label, even with a scrollbar, so neither a label nor a scrollbar moves them between rows.
 // The queries are on the window's width, which a scrollbar leaves alone. The name's block keeps one height, so the name
 // stays put when a download takes the picker and main action away.
 const headerRow =
-  "flex h-14 min-w-0 items-center gap-4 max-[1080px]:h-auto max-[1080px]:min-h-14 max-[1080px]:flex-wrap max-[1080px]:gap-y-2";
+  "flex h-14 min-w-0 items-center gap-4 max-[1104px]:h-auto max-[1104px]:min-h-14 max-[1104px]:flex-wrap max-[1104px]:gap-y-2";
 const nameBlock =
-  "flex min-w-0 items-center gap-2 max-[1080px]:min-h-14 max-[1080px]:flex-1 max-[1080px]:basis-40 max-[900px]:basis-full";
-const spacer = "flex-1 max-[1080px]:hidden";
-const controlsBlock = "flex shrink-0 items-center gap-4 max-[1080px]:ml-auto";
+  "flex min-w-0 items-center gap-2 max-[1104px]:min-h-14 max-[1104px]:flex-1 max-[1104px]:basis-40 max-[924px]:basis-full";
+const spacer = "flex-1 max-[1104px]:hidden";
+const controlsBlock = "flex shrink-0 items-center gap-4 max-[1104px]:ml-auto";
 
 /** The header's outline with nothing in it: pulsing while the profiles load, still when there is no profile. */
 function Outline({ pulse }: { pulse: boolean }) {
@@ -51,7 +51,7 @@ function Outline({ pulse }: { pulse: boolean }) {
       </span>
       <span className={spacer} />
       {/* As wide as the picker and main action when narrow, so it wraps as they do. */}
-      <span className={`${controlsBlock} max-[1080px]:w-93 max-[1080px]:justify-end`}>
+      <span className={`${controlsBlock} max-[1104px]:w-93 max-[1104px]:justify-end`}>
         <span className={`h-14 w-45 rounded-md ${shade}`} />
       </span>
     </div>
@@ -291,7 +291,7 @@ function Header({
             className={
               reason.text === CHOOSE_VERSION
                 ? "sr-only"
-                : "max-w-44 shrink text-right text-[13px] leading-snug text-text-muted max-[1080px]:order-last max-[1080px]:w-full max-[1080px]:max-w-none"
+                : "max-w-44 shrink-0 text-right text-[13px] leading-snug text-text-muted max-[1104px]:order-last max-[1104px]:w-full max-[1104px]:max-w-none"
             }
           >
             {reason.text}

@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
 import { Tabs } from "radix-ui";
-import { useId, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, type FocusEvent, type ReactNode } from "react";
 import { contentPacks, contentWorlds, type ContentItemKind, type Pack, type PackKind } from "../ipc/content";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { Empty, LoadFailed } from "./contentParts";
@@ -127,6 +127,8 @@ export function ContentTabs({
   const indicator = useId();
   const failureId = useId();
   const root = useRef<HTMLDivElement>(null);
+  // The row button or panel that has focus, or had it until its menu or confirmation took it.
+  const heldFocus = useRef<{ element: HTMLElement; row: { kind: string; index: number } | null } | null>(null);
   // The row the confirmation was opened from, and its last place in its tab's list.
   const origin = useRef<{ kind: ContentItemKind; id: string; index: number } | null>(null);
   // Both only ever grow, so the sum changes whenever either does.
@@ -187,17 +189,74 @@ export function ContentTabs({
     });
   };
 
+  const rowButtons = (kind: string | undefined) =>
+    [...(root.current?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].filter(
+      (button) => button.dataset.rowKind === kind,
+    );
+  const selectedTab = () => root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+
   // The row's button, else the one now in its place, else the selected tab.
   const afterDelete = () => {
     const from = origin.current;
-    const buttons = [...(root.current?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].filter(
-      (button) => button.dataset.rowKind === from?.kind,
-    );
+    const buttons = rowButtons(from?.kind);
     const target =
       buttons.find((button) => button.dataset.rowId === from?.id) ??
       buttons[Math.min(from?.index ?? 0, buttons.length - 1)] ??
-      root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      selectedTab();
     target?.focus();
+  };
+
+  // A reload can take the focused row away, and a change of tab its whole panel. Focus then goes to the row in its
+  // place, or to the selected tab, rather than to nowhere.
+  useLayoutEffect(() => {
+    const last = heldFocus.current;
+    if (last === null) return;
+    const { element, row } = last;
+    const left = element.closest('[role="tabpanel"]')?.getAttribute("data-state") === "inactive";
+    if (element.isConnected && !left) {
+      if (row) row.index = rowButtons(element.dataset.rowKind).indexOf(element);
+      return;
+    }
+    heldFocus.current = null;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active !== element) return;
+    const buttons = left || !row ? [] : rowButtons(row.kind);
+    (buttons[Math.min(row?.index ?? 0, buttons.length - 1)] ?? selectedTab())?.focus();
+  });
+
+  const trackFocus = ({ target }: FocusEvent<HTMLElement>) => {
+    // A menu or a confirmation is drawn outside the tabs, and gives focus back to the row it came from.
+    if (!root.current?.contains(target)) return;
+    const kind = target.dataset.rowKind;
+    heldFocus.current =
+      kind !== undefined || target.getAttribute("role") === "tabpanel"
+        ? { element: target, row: kind === undefined ? null : { kind, index: rowButtons(kind).indexOf(target) } }
+        : null;
+  };
+
+  // Focus gone to another part of the window leaves the row behind, unless it is in that row's own menu or
+  // confirmation, which give it back.
+  useEffect(() => {
+    const moved = ({ target }: Event) => {
+      const last = heldFocus.current;
+      if (last === null || !(target instanceof Element) || root.current?.contains(target)) return;
+      if (target.closest('[role="menu"]')?.getAttribute("aria-labelledby") === last.element.id) return;
+      if (deletions.pending !== null && target.closest('[role="alertdialog"]')) return;
+      heldFocus.current = null;
+    };
+    document.addEventListener("focusin", moved);
+    return () => document.removeEventListener("focusin", moved);
+  });
+
+  // Focus the player takes off a row that stays is not to be brought back.
+  const forgetFocus = ({ target, relatedTarget }: FocusEvent<HTMLElement>) => {
+    if (relatedTarget !== null) return;
+    // Asked once the draw is over, as a row being taken away is still there while it blurs.
+    queueMicrotask(() => {
+      if (heldFocus.current?.element === target && target.isConnected && document.activeElement !== target) {
+        heldFocus.current = null;
+      }
+    });
   };
 
   return (
@@ -205,6 +264,8 @@ export function ContentTabs({
       ref={root}
       value={tab}
       onValueChange={(value) => setTab(value as ContentTab)}
+      onFocus={trackFocus}
+      onBlur={forgetFocus}
       className="flex flex-1 flex-col gap-4"
     >
       <div className="flex items-center justify-between gap-3 border-b border-border pb-3">

@@ -88,7 +88,7 @@ export function ConfirmDelete({
                 }}
                 aria-busy={deleting || undefined}
                 aria-disabled={off || undefined}
-                className={`${danger} aria-disabled:cursor-not-allowed aria-disabled:opacity-60`}
+                className={`${danger} aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-transparent aria-disabled:text-text-muted aria-disabled:hover:border-border aria-disabled:hover:bg-transparent aria-disabled:hover:shadow-none`}
               >
                 {deleting && <Spinner />}
                 {DELETE}

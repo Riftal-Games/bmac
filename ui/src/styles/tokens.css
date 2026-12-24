@@ -39,7 +39,8 @@
     0 8px 28px color-mix(in oklab, var(--color-accent) 18%, transparent);
   --glow-danger: 0 0 24px -8px var(--color-danger);
 
-  --sidebar-width: 232px;
+  /* Wide enough for a profile's version and state, as "1.26.100.23 · Not downloaded". */
+  --sidebar-width: 256px;
   /* The smallest height of anything the player clicks. */
   --control-height: 44px;
   --progress-height: 6px;

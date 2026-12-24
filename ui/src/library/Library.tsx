@@ -40,6 +40,7 @@ import { useInstalledVersions } from "./useInstalledVersions";
 import { useLibraryDownload } from "./useLibraryDownload";
 import { modalOpen, useModalOpen } from "./useModalOpen";
 import { useProfiles } from "./useProfiles";
+import { scrollContent, useScrollCues } from "./useScrollCues";
 import { versionChoices } from "./versionChoices";
 import { importBlock, WAIT_FOR_DOWNLOAD, WAIT_FOR_IMPORT } from "./versionText";
 import { WindowSizeDialog } from "./WindowSize";
@@ -192,6 +193,7 @@ export function Library() {
   const reviewedFromHeader = useRef(false);
   const settingsReview = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLElement>(null);
+  const paneScroll = useScrollCues(main, { top: "top-0", bottom: "bottom-0", from: "from-bg" });
   const nav = useRef<HTMLElement>(null);
   const [creating, setCreating] = useState(false);
   const newProfileButton = useRef<HTMLButtonElement>(null);
@@ -590,64 +592,73 @@ export function Library() {
       </nav>
       {/* Holds the outline still over the part of the pane on screen, however far the pane is scrolled. */}
       <div className="relative flex min-w-0 flex-1 flex-col">
-        <main ref={main} className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
-          {place === "profile" && (
-            <Pane>
-              <ProfilePane
-                view={view}
-                profile={profile}
-                version={version}
-                control={control}
-                options={options}
-                playing={playing}
-                imports={imports}
-                deletions={deletions}
-                reviewRef={headerReview}
-              />
-            </Pane>
-          )}
-          {place === "settings" && (
-            <Pane>
-              <SettingsPane
-                versions={{
-                  installed: installed.state,
-                  onRetry: () => {
-                    setRetriedInSettings(true);
-                    installed.retry();
-                  },
-                  deletion: versionDeletion,
-                  off:
-                    game.session.status !== "idle"
-                      ? STOP_GAME_FIRST
-                      : versionWork !== null && versionWork !== "delete"
-                        ? versionWaits[versionWork]
-                        : null,
-                  check: latestCheck,
-                  importing: versionImport,
-                  importOff: versionWork !== null && versionWork !== "import" ? versionWaits[versionWork] : null,
-                  apksOff: importPlayBlock?.text ?? null,
-                  play: retried ?? settingsPlayBlock,
-                  retrying: retried !== null,
-                  onReview: () => {
-                    setTermsFromSettings(true);
-                    terms.review();
-                  },
-                  onRetrySetup: () => {
-                    setTermsFromSettings(true);
-                    setRetried(settingsPlayBlock);
-                    terms.retry();
-                  },
-                  reviewRef: settingsReview,
-                }}
-              />
-            </Pane>
-          )}
-          {/* The frame's one live region for downloads, wherever they started. Not a status role: the account corner's
-              region is the frame's status. */}
-          <p aria-live="polite" aria-atomic="true" data-testid="download-announcer" className="sr-only">
-            {announcement}
-          </p>
+        {/* The scroll padding keeps a row scrolled to, and its focus ring, clear of the edges and their cues. */}
+        <main
+          ref={main}
+          onScroll={paneScroll.onScroll}
+          onFocus={paneScroll.onFocus}
+          className="relative flex min-w-0 flex-1 scroll-py-5 flex-col overflow-x-hidden overflow-y-auto"
+        >
+          <div className={`${scrollContent} grow`}>
+            {place === "profile" && (
+              <Pane>
+                <ProfilePane
+                  view={view}
+                  profile={profile}
+                  version={version}
+                  control={control}
+                  options={options}
+                  playing={playing}
+                  imports={imports}
+                  deletions={deletions}
+                  reviewRef={headerReview}
+                />
+              </Pane>
+            )}
+            {place === "settings" && (
+              <Pane>
+                <SettingsPane
+                  versions={{
+                    installed: installed.state,
+                    onRetry: () => {
+                      setRetriedInSettings(true);
+                      installed.retry();
+                    },
+                    deletion: versionDeletion,
+                    off:
+                      game.session.status !== "idle"
+                        ? STOP_GAME_FIRST
+                        : versionWork !== null && versionWork !== "delete"
+                          ? versionWaits[versionWork]
+                          : null,
+                    check: latestCheck,
+                    importing: versionImport,
+                    importOff: versionWork !== null && versionWork !== "import" ? versionWaits[versionWork] : null,
+                    apksOff: importPlayBlock?.text ?? null,
+                    play: retried ?? settingsPlayBlock,
+                    retrying: retried !== null,
+                    onReview: () => {
+                      setTermsFromSettings(true);
+                      terms.review();
+                    },
+                    onRetrySetup: () => {
+                      setTermsFromSettings(true);
+                      setRetried(settingsPlayBlock);
+                      terms.retry();
+                    },
+                    reviewRef: settingsReview,
+                  }}
+                />
+              </Pane>
+            )}
+            {/* The frame's one live region for downloads, wherever they started. Not a status role: the account corner's
+                region is the frame's status. */}
+            <p aria-live="polite" aria-atomic="true" data-testid="download-announcer" className="sr-only">
+              {announcement}
+            </p>
+          </div>
         </main>
+        {paneScroll.cues}
         <DropOutline shown={filesOver && takesDrop && !playing && !underModal} />
       </div>
       {/* On a profile, focus goes to the header's Review terms if it shows one, or to the main action when the terms

@@ -1,8 +1,9 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { Profile } from "../ipc/profiles";
 import { ease, focusRing } from "./motion";
 import { notDownloaded, versionLine } from "./profileText";
+import { scrollContent, useScrollCues } from "./useScrollCues";
 
 /** What the sidebar knows about the profiles: still loading, failed, or the list with the installed versions. */
 export type ProfilesView =
@@ -145,52 +146,28 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-const fade =
-  "pointer-events-none absolute inset-x-0 h-4 border-border from-bg-raised to-transparent transition-opacity duration-(--duration-fast) ease-(--ease-out)";
-
-/**
- * The profiles in a box that scrolls, so a long list never pushes Settings and the account out of the window. A line
- * and a short fade mark each edge with more behind it, as macOS mostly hides scroll bars. The fade alone is invisible
- * when the edge falls between two profiles.
- */
+/** The profiles in a box that scrolls, so a long list never pushes Settings and the account out of the window. */
 function Scroller({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  const [above, setAbove] = useState(false);
-  const [below, setBelow] = useState(false);
-  const measure = () => {
-    const element = box.current;
-    if (!element) return;
-    // A pixel of slack, as a scrolled position can be a fraction.
-    setAbove(element.scrollTop > 1);
-    setBelow(element.scrollTop + element.clientHeight < element.scrollHeight - 1);
-  };
-  // After every draw, as the list can change length, and on resize, as the window can change its height.
-  useLayoutEffect(() => {
-    measure();
-    if (!box.current || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(box.current);
-    return () => observer.disconnect();
-  });
+  const { onScroll, onFocus, cues } = useScrollCues(box, { top: "-top-1", bottom: "-bottom-1", from: "from-bg-raised" });
   return (
     <div className="relative flex min-h-0 flex-col">
-      {/* The padding holds the focus ring of the first and last profile. The larger scroll padding keeps any profile
-          scrolled to, by focus or by selection, and its ring clear of the edge and the fade. */}
+      {/* A scroll bar that takes space would cut a profile's version and state off, so none is drawn: the cues show
+          that there is more. */}
+      {/* The scroll padding keeps any profile scrolled to, by focus or by selection, and its ring clear of the edge and
+          the fade. */}
       <motion.div
         ref={box}
         layoutScroll
         data-testid="profile-scroll"
-        onScroll={measure}
-        className="-m-1 flex min-h-0 scroll-py-5 flex-col gap-1 overflow-y-auto p-1"
+        onScroll={onScroll}
+        onFocus={onFocus}
+        className="-m-1 flex min-h-0 scroll-py-5 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {children}
+        {/* The padding holds the focus ring of the first and last profile. */}
+        <div className={`${scrollContent} gap-1 p-1`}>{children}</div>
       </motion.div>
-      <span aria-hidden data-testid="more-above" className={`${fade} -top-1 border-t bg-linear-to-b ${above ? "" : "opacity-0"}`} />
-      <span
-        aria-hidden
-        data-testid="more-below"
-        className={`${fade} -bottom-1 border-b bg-linear-to-t ${below ? "" : "opacity-0"}`}
-      />
+      {cues}
     </div>
   );
 }
