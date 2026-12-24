@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-154 (sheets, confirmations and Settings without a mouse)
-In progress: T-120, merged; it waits on Nasir's drop of a real file from Finder.
-Next: the remaining features, S-17 to S-19 and T-128 to T-165 (planned 2026-12-23, last section).
+In progress: T-167. T-120 is merged; it waits on Nasir's drop of a real file from Finder.
+Next: nothing planned; the features planned on 2026-12-23 are built.
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -298,3 +298,4 @@ Decided (Nasir, 2026-12-24):
 | T-153 | Make the content tabs usable without a mouse | ui | T-152 | done |
 | T-154 | Make the sheets and Settings usable without a mouse | ui | T-153 | done |
 | T-155 | Drive the main flow end to end with the keyboard only | infra | T-154 | done |
+| T-167 | No keyboard ring after a mouse click, no jump after deleting the last version | ui | T-154 | in_progress |
