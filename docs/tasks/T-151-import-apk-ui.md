@@ -35,5 +35,14 @@ The Import button in Settings also takes APK files.
   files are genuine, so a changed APK's code would run at the next launch. Two ways to close it in launcher-core: check
   the APKs' signature against the game's known signing certificate (also right for files made for another device), or
   compare them with the sizes and digests in Google's offer (refuses those). Ask before this button is merged.
+- `versions_import_apks` (T-150) resolves to `{name}` or null and rejects with an object, `{kind, file}`, not with a
+  string like the other commands; the usual wrapper would turn every failure into "unknown". `file` is set only for
+  `missing_apk` and holds the name a download gives that APK (`fileLabel` in downloadText.ts knows them).
+- Its own kinds: `missing_apk`, `mixed_apks`, `bad_apk`, `other_app`; from the licence check `not_signed_in`,
+  `terms_not_accepted`, `not_offered`, `network`, `unusable`, `refused`, `store`; the rest as for a folder import.
+- The APK import needs a signed-in account whose setup is done, as Download does. Show what blocks it in the same way.
+- After the panel closes an import cannot be cancelled, and with no answer from Google it can take minutes to give up.
+- For E2E the APKs to pick are listed in the file that `BMAC_PICK_FILES` names. The hand check of the real panel covers
+  the `.apk` filter and picking several files.
 
 ## Log
