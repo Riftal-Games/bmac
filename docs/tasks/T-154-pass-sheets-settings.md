@@ -7,6 +7,7 @@ status: todo
 depends_on: [T-153]
 e2e: false
 paths:
+  - ui/src/versions/Download.tsx
   - ui/src/library/**
   - ui/src/google/**
   - ui/src/styles/**
@@ -35,8 +36,10 @@ Every sheet, every confirmation and the Settings page pass T-152's design and ke
   its line out of view. A finished import is announced only by the button's name.
 - From T-151: signing out while Retry under Import is busy puts focus on Import instead of "Sign in"
   (ui/src/library/SettingsVersions.tsx takes focus before the account corner can).
-- From T-151: signed out, the "APK files" item in the Import menu says "Sign in to download.", the Download button's
-  line, which does not fit an import.
+- From T-151: Google's terms dialog says "Read them, then accept to download." also when it opens from Settings, after
+  "Accept Google Play's terms to import".
+- From T-152: while a download unpacks, focus moves to its card, which shows no ring. It is in
+  ui/src/versions/Download.tsx, which this task may change for that.
 - From T-151: with Google's terms waiting or its setup failed, Settings shows the reason and its button under Import to
   everyone who is signed in, also to a player who only plays offline and imports nothing. Judge whether it should show
   only once the player goes for the APK import, without losing the button for a player on a fresh Mac.
