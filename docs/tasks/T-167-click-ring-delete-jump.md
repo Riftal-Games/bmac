@@ -8,6 +8,7 @@ depends_on: [T-154]
 e2e: false
 paths:
   - ui/src/**
+  - e2e/specs/versions-last.e2e.ts
 ---
 
 ## Goal
@@ -38,5 +39,7 @@ a long list leaves the view where it was.
 - The jump is in ui/src/library/SettingsVersions.tsx, where focus goes to the heading when no row is below the deleted
   one: 13 versions at 800x520, delete the last while at the bottom, and the pane goes from 613 to 0. T-154's rule for a
   player who scrolled away stays.
+- versions-last.e2e.ts expects the heading to get focus after the bottom of two versions is deleted. This task changes
+  that rule, so it changes that test with it.
 
 ## Log
