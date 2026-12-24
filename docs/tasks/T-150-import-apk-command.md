@@ -3,7 +3,7 @@ id: T-150
 title: Import game APK files picked in a native panel through a Tauri command
 milestone: M3b
 area: backend
-status: done
+status: in_progress
 depends_on: [T-149, T-147]
 e2e: false
 paths:
