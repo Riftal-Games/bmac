@@ -41,5 +41,8 @@ The sidebar and the profile header pass the design and keyboard check in Context
 - If the fixes pass 400 lines, stop and report the split.
 - From T-136: two duplicates of one profile get the same name, "<name> copy". The focus ring of the options button
   touches the profile's name. Pressing Duplicate makes the open menu taller, because Delete gains its reason.
+- From T-151: with Google's terms waiting or its setup failed, Settings shows the reason and its button under Import to
+  everyone who is signed in, also to a player who only plays offline and imports nothing. Judge whether it should show
+  only once the player goes for the APK import, without losing the button for a player on a fresh Mac.
 
 ## Log
