@@ -16,6 +16,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { explainStall, requireDrawing } from "./drawing";
 import { keychainState, UNREADABLE } from "./keychain";
+import { requireBackground } from "./nativeKeys";
 import { ignoreWindowBlur } from "./windowBlur";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,8 +27,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // installs the newest version that play, content, duplicate, versions and library use. content removes what it imports,
 // duplicate
 // removes the profiles it adds, versions removes its profiles and its made-up versions, delete-profile needs the
-// sign-in and the installed version and puts the profiles file back as it found it, apk-import uses the sign-in (or
-// signs in when run alone) and sets aside the versions it imports, and library signs out. The app
+// sign-in and the installed version and puts the profiles file back as it found it, keyboard needs the same two (or
+// signs in and downloads when run alone), deletes the profile it makes and sets aside its made-up version, apk-import
+// uses the sign-in (or signs in when run alone) and sets aside the versions it imports, and library signs out. The app
 // quits after window-size, which loses the in-memory sign-in, so it and window-size-relaunch run last.
 const specOrder = [
   "app-version",
@@ -40,6 +42,7 @@ const specOrder = [
   "duplicate",
   "versions",
   "delete-profile",
+  "keyboard",
   "apk-import",
   "library",
   "window-size",
@@ -118,6 +121,9 @@ let mock: ChildProcess | undefined;
 // the data folder; the specs read both from these variables.
 if (!process.env.BMAC_E2E_MOCK_URL) {
   if (!existsSync(mockBinary)) throw new Error(`${mockBinary} is missing: run \`pnpm -C e2e build-app\` first`);
+  if (spawnSync("clang", ["--version"]).status !== 0) {
+    throw new Error("clang is missing: install Apple's Command Line Tools with `xcode-select --install`");
+  }
   // An unreadable item fails the spec's Keychain test, not the whole run.
   try {
     process.env.BMAC_E2E_KEYCHAIN_BEFORE = keychainState();
@@ -143,6 +149,15 @@ if (!process.env.BMAC_E2E_MOCK_URL) {
   process.env.BMAC_E2E_PICK_FILES = path.join(pick, "files.txt");
   writeFileSync(path.join(pick, "folder.txt"), "");
   process.env.BMAC_E2E_PICK_FOLDER = path.join(pick, "folder.txt");
+  // A short folder name, as a socket's path may have only 103 characters.
+  const keys = realpathSync(mkdtempSync(path.join(os.tmpdir(), "bmac-e2e-keys-")));
+  process.env.BMAC_E2E_APP_LIBRARY = path.join(keys, "inApp.dylib");
+  process.env.BMAC_E2E_KEYS_SOCKET = path.join(keys, "socket");
+  run("clang", [
+    ...["-dynamiclib", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-framework", "AppKit", "-framework", "WebKit"],
+    ...["-o", process.env.BMAC_E2E_APP_LIBRARY],
+    ...["nativeKeys.m", "background.m"].map((file) => path.join(root, "e2e", file)),
+  ]);
   const child = spawn(mockBinary, [], { stdio: ["pipe", "pipe", "pipe"] });
   mock = child;
   mkdirSync(logs, { recursive: true });
@@ -182,9 +197,12 @@ const pickFolder = process.env.BMAC_E2E_PICK_FOLDER;
 const launchSources = process.env.BMAC_E2E_LAUNCH_SOURCES;
 const launchHashes = process.env.BMAC_E2E_LAUNCH_HASHES;
 const apkSigner = process.env.BMAC_E2E_APK_SIGNER;
+const appLibrary = process.env.BMAC_E2E_APP_LIBRARY;
+const keysSocket = process.env.BMAC_E2E_KEYS_SOCKET;
 if (!mockUrl || !dataDir || !gameClient || !pickFiles || !pickFolder || !launchSources || !launchHashes || !apkSigner) {
   throw new Error("something mock_google or this config makes for a run is unknown");
 }
+if (!appLibrary || !keysSocket) throw new Error("the library loaded into the app, or its socket, is unknown");
 
 export const config: WebdriverIO.Config = {
   runner: "local",
@@ -222,6 +240,11 @@ export const config: WebdriverIO.Config = {
           BMAC_STAND_IN_CHECKS_FILES: "1",
           BMAC_LAUNCH_SOURCES: launchSources,
           BMAC_LAUNCH_HASHES: launchHashes,
+          // e2e/background.m keeps the app in the background, and e2e/nativeKeys.m presses a key in the app's window
+          // when nativeKeys.ts asks over the socket. Only for the app: a library named for this process would load
+          // into everything it starts.
+          DYLD_INSERT_LIBRARIES: appLibrary,
+          BMAC_E2E_KEYS_SOCKET: keysSocket,
           // Only for the app, never this process: ureq then sends a request for any other host to the mock as a
           // CONNECT, which the mock refuses and records, and the spec fails on it.
           ALL_PROXY: mockUrl.replace("//localhost:", "//127.0.0.1:"),
@@ -238,7 +261,11 @@ export const config: WebdriverIO.Config = {
     ui: "bdd",
     timeout: 60_000,
     // Before a spec's own hooks, which open menus too, and before each test, in case the page is a new one.
-    rootHooks: { beforeAll: ignoreWindowBlur, beforeEach: [requireDrawing, ignoreWindowBlur] },
+    rootHooks: {
+      beforeAll: ignoreWindowBlur,
+      beforeEach: [requireDrawing, ignoreWindowBlur],
+      afterAll: requireBackground,
+    },
   },
   // The relaunch for window-size-relaunch: after the session, which needs the app to end, and before the next spec
   // file, for which the Tauri service starts an app that no longer answers.
@@ -254,6 +281,7 @@ export const config: WebdriverIO.Config = {
       rmSync(path.dirname(gameClient), { recursive: true, force: true });
       rmSync(path.dirname(pickFiles), { recursive: true, force: true });
       rmSync(path.dirname(launchSources), { recursive: true, force: true });
+      rmSync(path.dirname(keysSocket), { recursive: true, force: true });
     }
   },
   // WebDriver screenshots need no macOS Screen Recording permission, unlike `screencapture`.
