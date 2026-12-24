@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-164 (import only APK files that carry Minecraft's own signature)
-In progress: T-152, T-165 and T-151. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Last merged: T-165 (accept APK files signed with Minecraft's certificate)
+In progress: T-152 and T-151. T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-165 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -286,7 +286,7 @@ Decided (Nasir, 2026-12-24):
 | T-149 | Import a game version from APK files with bmac versions import | backend | T-146 | done |
 | T-150 | Import game APK files picked in a native panel through a Tauri command | backend | T-149, T-147 | done |
 | T-164 | Import only APK files that carry Minecraft's own signature | backend | T-149, T-150 | done |
-| T-165 | Accept APK files signed with Minecraft's certificate | backend | T-164 | in_progress |
+| T-165 | Accept APK files signed with Minecraft's certificate | backend | T-164 | done |
 | T-151 | Import game APK files from Settings | ui | T-150, T-148, T-164, T-165 | in_progress |
 
 ### Design and keyboard pass
