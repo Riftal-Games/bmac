@@ -33,3 +33,5 @@ Stopping a game never answers with a disk error because the game's record was re
   cause is from reading the code. `ps` failing under load would give the same answer, so look at which one it is.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS, waits for its merge. The cause is the race the task names: a failing ps gives another error. The record is opened in one step, so a removed one means no game and a link is refused at the open. Known and unchanged: a named pipe in the record's place would block the read.

@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-149 (import a version from APK files with bmac versions import)
-In progress: T-151, T-163. T-150 is reviewed (PASS) and waits for its merge: the E2E suite needs an unlocked screen. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+In progress: T-151. T-150 and T-163 are reviewed (PASS) and wait for their merge: the E2E suite needs an unlocked screen. T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-163 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
