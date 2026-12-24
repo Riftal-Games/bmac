@@ -3,7 +3,7 @@ id: T-144
 title: Send a crash's cause with the app's exited event
 milestone: M5
 area: backend
-status: todo
+status: later
 depends_on: [T-143]
 e2e: false
 paths:
@@ -30,3 +30,5 @@ The app's `exited` event says why a crashed game ended.
 - `GameEvent::Exited` and `watch` in src-tauri/src/game.rs. ui/src/ipc/game.ts copies only `outcome` today.
 
 ## Log
+
+Set aside (Nasir, 2026-12-24): the crash line stays as it is for now (ADR-019).

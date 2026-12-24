@@ -3,7 +3,7 @@ id: T-143
 title: Name a crash's cause from the game's exit and log
 milestone: M5
 area: backend
-status: todo
+status: later
 depends_on: [S-19]
 e2e: false
 paths:
@@ -39,3 +39,5 @@ When a game crashes, `bmac launch` prints the cause ADR-019 defines for it.
   do not start before his answer. The function also needs the launch's substitute names.
 
 ## Log
+
+Set aside (Nasir, 2026-12-24): the crash line stays as it is for now (ADR-019).

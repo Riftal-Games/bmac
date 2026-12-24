@@ -3,7 +3,7 @@ id: T-142
 title: Choose a profile's graphics options beside its window size
 milestone: M2
 area: ui
-status: todo
+status: dropped
 depends_on: [T-141, T-133]
 e2e: true
 paths:
@@ -34,3 +34,5 @@ The window size sheet also holds the graphics options ADR-018 offers.
   scroll. Adding to it needs a layout that keeps Save reachable there (T-133's review).
 
 ## Log
+
+Dropped (Nasir, 2026-12-24): full screen stays with the green window button (ADR-018, option A).

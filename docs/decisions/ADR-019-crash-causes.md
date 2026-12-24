@@ -261,7 +261,7 @@ program failed with unix signal number: 6
 
 - Nearly every crash stays "The game closed unexpectedly", some damaged game files included (`uniforms.json`). T-143
   to T-145 now buy one line, for a version folder that lost or damaged a library or its start-up asset. Whether that
-  is worth three tasks is Nasir's decision.
+  is worth three tasks is Nasir's decision. Answer (Nasir, 2026-12-24): not for now. T-143 to T-145 are set aside.
 - The line needs T-139 (Delete in Settings), so T-145 should land after it. bmac's own check looks only at the
   manifest and `libminecraftpe.so`: with another library gone it still answers `ready` and offers Play, never
   Download. A check before the launch could find such damage without a crash, but bmac keeps no list of the files a

@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-163 (read the running-game record in one step)
-In progress: T-151 (reviewed and E2E-tested, PASS; its merge needs an answer from Nasir). T-120 is merged and waits on Nasir's drop of a real file from Finder.
-Next: the remaining features, S-17 to S-19 and T-128 to T-163 (planned 2026-12-23, last section).
+In progress: T-164 and T-152. T-151 is reviewed and E2E-tested (PASS) and waits for T-164. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Next: the remaining features, S-17 to S-19 and T-128 to T-164 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -227,8 +227,10 @@ Decided (Nasir, 2026-12-23):
 - No 1.27 beta: wait for the release.
 - Deleting a profile deletes its worlds too, after a clear warning (T-158, T-159).
 
-Waiting on Nasir: whether to build the crash summary (T-143 to T-145) now that ADR-019 leaves one cause to name, and
-whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
+Decided (Nasir, 2026-12-24):
+- APK files import only with Minecraft's own signature (T-164). It needs one genuine APK from him.
+- Full screen stays with the green window button: T-140 to T-142 are dropped (ADR-018).
+- The crash message waits: T-143 to T-145 are set aside (ADR-019).
 
 ### Ready for the next Minecraft version
 
@@ -256,9 +258,9 @@ whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
 | T-138 | Expose deleting an installed game version as a Tauri command | backend | T-137 | done |
 | T-139 | Delete installed game versions from Settings | ui | T-138, T-160 | done |
 | S-18 | Find which graphics options change 1.26.71.1 when bmac sets them (ADR-018) | docs | - | done |
-| T-140 | Set a profile's graphics options with bmac profiles set-graphics | backend | S-18, T-131 | todo |
-| T-141 | Expose a profile's graphics options as Tauri commands | backend | T-140 | todo |
-| T-142 | Choose a profile's graphics options beside its window size | ui | T-141, T-133 | todo |
+| T-140 | Set a profile's graphics options with bmac profiles set-graphics | backend | S-18, T-131 | dropped |
+| T-141 | Expose a profile's graphics options as Tauri commands | backend | T-140 | dropped |
+| T-142 | Choose a profile's graphics options beside its window size | ui | T-141, T-133 | dropped |
 | T-158 | Delete a profile's worlds and game data when asked to | backend | - | done |
 | T-159 | Warn that deleting a profile deletes its worlds | ui | T-158, T-136, T-161 | done |
 | T-161 | Look for the profile again after a launch or import has waited | backend | T-158 | done |
@@ -270,9 +272,9 @@ whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
 | id | title | area | depends on | status |
 |---|---|---|---|---|
 | S-19 | Find which crash causes bmac can tell from a game's exit and log (ADR-019) | docs | - | done |
-| T-143 | Name a crash's cause from the game's exit and log | backend | S-19 | todo |
-| T-144 | Send a crash's cause with the app's exited event | backend | T-143 | todo |
-| T-145 | Say why the game crashed in the profile header | ui | T-144 | todo |
+| T-143 | Name a crash's cause from the game's exit and log | backend | S-19 | later |
+| T-144 | Send a crash's cause with the app's exited event | backend | T-143 | later |
+| T-145 | Say why the game crashed in the profile header | ui | T-144 | later |
 
 ### Import a game file
 
@@ -283,13 +285,14 @@ whether a profile can open its game in full screen (ADR-018, T-140 to T-142).
 | T-148 | Import a game version folder from Settings | ui | T-147, T-139 | done |
 | T-149 | Import a game version from APK files with bmac versions import | backend | T-146 | done |
 | T-150 | Import game APK files picked in a native panel through a Tauri command | backend | T-149, T-147 | done |
-| T-151 | Import game APK files from Settings | ui | T-150, T-148 | in_progress |
+| T-164 | Import only APK files that carry Minecraft's own signature | backend | T-149, T-150 | in_progress |
+| T-151 | Import game APK files from Settings | ui | T-150, T-148, T-164 | in_progress |
 
 ### Design and keyboard pass
 
 | id | title | area | depends on | status |
 |---|---|---|---|---|
-| T-152 | Make the sidebar and profile header usable without a mouse | ui | T-133, T-136, T-139, T-142, T-145, T-148, T-159 | todo |
+| T-152 | Make the sidebar and profile header usable without a mouse | ui | T-133, T-136, T-139, T-148, T-159 | in_progress |
 | T-153 | Make the content tabs usable without a mouse | ui | T-152 | todo |
 | T-154 | Make the sheets and Settings usable without a mouse | ui | T-153 | todo |
 | T-155 | Drive the main flow end to end with the keyboard only | infra | T-154 | todo |

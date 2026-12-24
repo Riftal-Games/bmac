@@ -3,7 +3,7 @@ id: T-145
 title: Say why the game crashed in the profile header
 milestone: M5
 area: ui
-status: todo
+status: later
 depends_on: [T-144]
 e2e: true
 paths:
@@ -36,3 +36,5 @@ After a crash the profile header shows ADR-019's line for its cause, with the lo
   line with the crashing stand-in.
 
 ## Log
+
+Set aside (Nasir, 2026-12-24): the crash line stays as it is for now (ADR-019).

@@ -3,8 +3,8 @@ id: T-152
 title: Make the sidebar and profile header usable without a mouse
 milestone: M5
 area: ui
-status: todo
-depends_on: [T-133, T-136, T-139, T-142, T-145, T-148, T-159]
+status: in_progress
+depends_on: [T-133, T-136, T-139, T-148, T-159]
 e2e: false
 paths:
   - ui/src/library/**
@@ -37,12 +37,9 @@ The sidebar and the profile header pass the design and keyboard check in Context
   and their bottom 32 pt are blank (ADR-004).
 - Not checked: whether Tab reaches buttons in the app's web view when macOS's "Keyboard navigation" setting is off,
   its default. Find out first and write it in the report. If it does not, stop and report before changing anything.
-- If a dependency was closed as not needed (T-142), this task does not wait for it.
+- T-151 waits on its own branch and changes Library.tsx, ProfilePane.tsx and the Settings files. Keep changes there small.
 - If the fixes pass 400 lines, stop and report the split.
 - From T-136: two duplicates of one profile get the same name, "<name> copy". The focus ring of the options button
   touches the profile's name. Pressing Duplicate makes the open menu taller, because Delete gains its reason.
-- From T-151: with Google's terms waiting or its setup failed, Settings shows the reason and its button under Import to
-  everyone who is signed in, also to a player who only plays offline and imports nothing. Judge whether it should show
-  only once the player goes for the APK import, without losing the button for a player on a fresh Mac.
 
 ## Log

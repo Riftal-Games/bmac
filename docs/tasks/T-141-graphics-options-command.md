@@ -3,7 +3,7 @@ id: T-141
 title: Expose a profile's graphics options as Tauri commands
 milestone: M2
 area: backend
-status: todo
+status: dropped
 depends_on: [T-140]
 e2e: false
 paths:
@@ -34,3 +34,5 @@ The app can read or set a profile's graphics options through thin commands over 
 - Shape as `profiles_set_version` in src-tauri/src/profiles.rs and its `*_from` function.
 
 ## Log
+
+Dropped (Nasir, 2026-12-24): full screen stays with the green window button (ADR-018, option A).

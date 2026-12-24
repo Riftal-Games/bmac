@@ -1,6 +1,6 @@
 # ADR-018: Which graphics options bmac offers
 
-Status: proposed
+Status: accepted
 Date: 2026-12-23
 Spike: S-18 (docs/tasks/S-18-graphics-options.md)
 
@@ -121,8 +121,10 @@ and refuse while that profile's game runs.
    - **C. Yes, as the engine is now.** T-140 offers it with the softer picture and the minimizing.
    - **D. Yes, sharp, as the engine is now.** As C, but bmac also writes `videoMode` with the screen's own size. That
      was sharp on the built-in screen. bmac has to find the right value for each screen, and the minimizing stays.
+
+   Answer (Nasir, 2026-12-24): A. T-140 to T-142 are dropped.
 2. Do you want a frame counter you can turn on per profile? It works today, and the game's Video page has none.
-   Recommended: no.
+   Recommended: no. Not answered; bmac offers none unless he asks for it.
 
 ## Consequences
 

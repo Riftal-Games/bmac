@@ -179,6 +179,8 @@ M3 install path, in order:
    folders (option A), or import APKs only behind a Play licence check (which brings question 1 back)?
    Answer (Nasir, 2026-12-23): only behind a Play licence check. Importing a version folder (option A) stays without
    one.
+   Added (Nasir, 2026-12-24): the APK files must also carry Minecraft's own signature (T-164), as the licence check
+   does not show that they are genuine.
 3. **Shared folder.** Should bmac read the upstream launcher's `versions/` folder in place, copy from it, or
    keep its own folder and data dir? Sharing the data dir also shares worlds and `options.txt`.
 4. **Microsoft/Mojang terms.** Running the Android build on macOS through a compatibility layer is what this

@@ -3,7 +3,7 @@ id: T-140
 title: Set a profile's graphics options with bmac profiles set-graphics
 milestone: M2
 area: backend
-status: todo
+status: dropped
 depends_on: [S-18, T-131]
 e2e: false
 paths:
@@ -46,3 +46,5 @@ paths:
   before his answer; with option A, T-140 to T-142 are dropped and T-152 no longer depends on T-142.
 
 ## Log
+
+Dropped (Nasir, 2026-12-24): full screen stays with the green window button (ADR-018, option A).

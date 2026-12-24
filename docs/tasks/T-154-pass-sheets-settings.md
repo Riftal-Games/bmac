@@ -37,5 +37,8 @@ Every sheet, every confirmation and the Settings page pass T-152's design and ke
   (ui/src/library/SettingsVersions.tsx takes focus before the account corner can).
 - From T-151: signed out, the "APK files" item in the Import menu says "Sign in to download.", the Download button's
   line, which does not fit an import.
+- From T-151: with Google's terms waiting or its setup failed, Settings shows the reason and its button under Import to
+  everyone who is signed in, also to a player who only plays offline and imports nothing. Judge whether it should show
+  only once the player goes for the APK import, without losing the button for a player on a fresh Mac.
 
 ## Log
