@@ -3,7 +3,7 @@ id: T-165
 title: Accept APK files signed with Minecraft's certificate
 milestone: M3b
 area: backend
-status: todo
+status: in_progress
 depends_on: [T-164]
 e2e: false
 paths:
@@ -23,8 +23,8 @@ files. Until then it is empty and every APK is refused.
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Context
-- Waits on Nasir: one genuine APK, left behind by a stopped `bmac versions download` into a folder of its own. It never
-  goes into the repo.
+- Nasir downloaded one with bmac on 2026-12-24: the base APK of 1.26.71.1. It is signed with v3 only, RSA 2048, by a
+  certificate of Mojang AB; bmac and `apksigner` 36.0.0 print the same SHA-256. The file never goes into the repo.
 - The same file settles T-151's open point about `split_install_pack.apk`, if that split is among the finished ones.
 
 ## Log
