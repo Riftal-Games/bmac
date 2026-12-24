@@ -1,8 +1,8 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-163 (read the running-game record in one step)
-In progress: T-164 and T-152. T-151 is reviewed and E2E-tested (PASS) and waits for T-164. T-120 is merged and waits on Nasir's drop of a real file from Finder.
-Next: the remaining features, S-17 to S-19 and T-128 to T-164 (planned 2026-12-23, last section).
+Last merged: T-164 (import only APK files that carry Minecraft's own signature)
+In progress: T-152. T-165 waits on a genuine APK from Nasir; T-151 is reviewed and E2E-tested (PASS) and waits for T-165. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Next: the remaining features, S-17 to S-19 and T-128 to T-165 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
@@ -228,7 +228,7 @@ Decided (Nasir, 2026-12-23):
 - Deleting a profile deletes its worlds too, after a clear warning (T-158, T-159).
 
 Decided (Nasir, 2026-12-24):
-- APK files import only with Minecraft's own signature (T-164). It needs one genuine APK from him.
+- APK files import only with Minecraft's own signature (T-164). It needs one genuine APK from him (T-165).
 - Full screen stays with the green window button: T-140 to T-142 are dropped (ADR-018).
 - The crash message waits: T-143 to T-145 are set aside (ADR-019).
 
@@ -285,8 +285,9 @@ Decided (Nasir, 2026-12-24):
 | T-148 | Import a game version folder from Settings | ui | T-147, T-139 | done |
 | T-149 | Import a game version from APK files with bmac versions import | backend | T-146 | done |
 | T-150 | Import game APK files picked in a native panel through a Tauri command | backend | T-149, T-147 | done |
-| T-164 | Import only APK files that carry Minecraft's own signature | backend | T-149, T-150 | in_progress |
-| T-151 | Import game APK files from Settings | ui | T-150, T-148, T-164 | in_progress |
+| T-164 | Import only APK files that carry Minecraft's own signature | backend | T-149, T-150 | done |
+| T-165 | Accept APK files signed with Minecraft's certificate | backend | T-164 | todo |
+| T-151 | Import game APK files from Settings | ui | T-150, T-148, T-164, T-165 | in_progress |
 
 ### Design and keyboard pass
 

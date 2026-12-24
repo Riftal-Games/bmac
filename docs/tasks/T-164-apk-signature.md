@@ -3,7 +3,7 @@ id: T-164
 title: Import only APK files that carry Minecraft's own signature
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-149, T-150]
 e2e: false
 paths:
@@ -34,8 +34,7 @@ An APK import refuses every file that Minecraft's own signing key did not sign, 
       app, `not_genuine`. Tests.
 - [ ] `bmac apk info <file>` also prints the SHA-256 of the signing certificate, or that the file has no valid
       signature.
-- [ ] Checked by the main session with a genuine base APK: it passes, and the same file with one byte changed is
-      refused.
+- [ ] With no certificate pinned, every APK import is refused. T-165 pins the genuine one and checks a genuine APK.
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Out of scope
@@ -58,3 +57,5 @@ An APK import refuses every file that Minecraft's own signing key did not sign, 
   such. No real APK or part of one goes into the repo.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): FAIL (bmac apk info panicked on a certificate whose key macOS cannot read), then PASS. Nothing got past the import: 26 crafted files and about 340,000 mutated ones in two rounds. Compared with Google's apksigner by the reviewer and the main session: same certificate and same verdict on every made-up file. One pinned signature in v2 or v3 is enough; v3.1 and key rotation proofs are not read. For T-151's E2E: the mock has GET /__mock/apk-signer (for BMAC_TRUSTED_APK_SIGNER, debug builds only) and POST /__mock/sign-apk.

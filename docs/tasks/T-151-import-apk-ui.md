@@ -4,7 +4,7 @@ title: Import game APK files from Settings
 milestone: M3b
 area: ui
 status: in_progress
-depends_on: [T-150, T-148, T-164]
+depends_on: [T-150, T-148, T-164, T-165]
 e2e: true
 paths:
   - ui/src/ipc/versions.ts
@@ -45,7 +45,8 @@ The Import button in Settings also takes APK files.
 - For E2E the APKs to pick are listed in the file that `BMAC_PICK_FILES` names. The hand check of the real panel covers
   the `.apk` filter and picking several files.
 - Answered (Nasir, 2026-12-24): APK files need Minecraft's own signature. T-164 builds the check and its kind,
-  `not_genuine`; this task then gives that kind a line and signs the E2E spec's made-up APKs. It merges after T-164.
+  `not_genuine`; this task then gives that kind a line and signs the E2E spec's made-up APKs. It merges after
+  T-165, as until then every APK is refused.
 
 ## Log
 
