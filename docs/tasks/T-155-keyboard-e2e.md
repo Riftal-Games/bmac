@@ -3,7 +3,7 @@ id: T-155
 title: Drive the main flow end to end with the keyboard only
 milestone: M5
 area: infra
-status: todo
+status: in_progress
 depends_on: [T-154]
 e2e: true
 paths:
@@ -32,3 +32,5 @@ An E2E spec fails when a step of the main flow can no longer be done without a m
   not, stop and report what they can do.
 
 ## Log
+
+Started before T-154 is merged, to find out early whether the WebDriver's Tab moves focus; its last run comes after T-154.
