@@ -50,3 +50,5 @@ The app can ask the player for a game version folder and import it through a thi
 ## Log
 
 Build (Opus 5.6), review (Fable 5.2): PASS twice. The answer adds five kinds to the task's list: not_a_version, own_folder, changed, uncopyable, too_large. An import counts as running from before the panel opens. The debug override is compiled only into debug builds; removing its three cfg lines together would pass the gate. Not verified: the real panel for this command and for content_import, whose panel code moved, including closing the window or quitting while it is open. T-148 checks it by hand.
+
+2026-12-24, by hand with the real macOS panel (debug build of 1189997): only a folder can be picked, Cancel changes nothing, and a made-up version folder imports.

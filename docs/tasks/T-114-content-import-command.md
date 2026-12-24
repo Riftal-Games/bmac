@@ -66,3 +66,5 @@ Second build (d2731c0): `rfd` 0.17.2 (MIT) alone, through its async API, created
 Second review (Fable 5.2) of d2731c0: PASS. With the real panel open the page and `app_version` still answer, and closing the main window ends the app cleanly. A second `content_import` waits behind the first, so T-116 must keep the button off while one runs. Not tried: picking, Cancel and the filter in the real panel, Cmd+Q with it open, and the main window going away while the sign-in window stays.
 Rebased onto T-112 (8be5e17): `RepeatedPack` is `not_content`, `DirectoryTooLarge` is `too_large`, and a test imports a `.mcaddon` through `content_import_from`. The main session read the rebase's changes; the panel code is as reviewed.
 3aece85 Merged. Full gate PASS.
+
+2026-12-24, by hand with the real macOS panel (debug build of 1189997, made-up files): only .mcworld, .mcpack and .mcaddon can be picked, three at once import, Escape changes nothing and returns focus to Import, and Cmd-Q with the panel open ends the app with exit code 0 and imports nothing. Import opens again after a restart.
