@@ -3,7 +3,7 @@ id: T-154
 title: Make the sheets and Settings usable without a mouse
 milestone: M5
 area: ui
-status: todo
+status: in_progress
 depends_on: [T-153]
 e2e: false
 paths:
