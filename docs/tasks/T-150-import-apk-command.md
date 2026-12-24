@@ -3,7 +3,7 @@ id: T-150
 title: Import game APK files picked in a native panel through a Tauri command
 milestone: M3b
 area: backend
-status: in_progress
+status: done
 depends_on: [T-149, T-147]
 e2e: false
 paths:
@@ -42,3 +42,5 @@ The app can ask the player for APK files and import them through a thin `version
   for version work is `start_import` in download.rs. All three come from T-147.
 
 ## Log
+
+Build (Opus 5.6), review (Fable 5.2): PASS twice; the reviewer drove the command in the running app against the mock Google. Rejects with {kind, file}. A 401 from Google Play is now not_signed_in everywhere, downloads, setup and terms included; one from the device check-in is still network. Not verified: the real panel's .apk filter and picking several files, real Google, a real APK. Whether bmac also refuses APKs that are not genuine is open for Nasir (T-151).
