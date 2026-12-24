@@ -3,7 +3,7 @@ id: T-167
 title: No keyboard ring after a mouse click, no jump after deleting the last version
 milestone: M5
 area: ui
-status: in_progress
+status: done
 depends_on: [T-154]
 e2e: false
 paths:
@@ -43,3 +43,5 @@ a long list leaves the view where it was.
   that rule, so it changes that test with it.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): round 1 FAIL (the ring stayed on menu buttons, as the main session had narrowed the fix to the tabs), then fixed for the whole page with a mark on the root element while the pointer is in use, round 2 PASS. E2E 15 of 15. Cause: Radix gives focus by script, and WebKit shows the ring for that until a click has focused something. Gaps: no test notices if main.tsx stops calling markPointer; after a mouse press the ring may stay hidden for VoiceOver, Full Keyboard Access and Switch Control, not checked; mouse results come from an off-screen WebKit window.
