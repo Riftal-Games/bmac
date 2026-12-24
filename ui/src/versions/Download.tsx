@@ -66,7 +66,7 @@ export function DownloadCard({
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.26, ease }}
-      className="flex flex-col gap-3 rounded-lg border border-border bg-bg-raised px-6 pt-5 pb-3 shadow-[var(--shadow-raised)] outline-none"
+      className={`flex flex-col gap-3 rounded-lg border border-border bg-bg-raised px-6 pt-5 pb-3 shadow-[var(--shadow-raised)] ${focusRing}`}
     >
       <div className="flex items-baseline justify-between gap-4">
         <h2 id={titleId} className="truncate text-base font-semibold">

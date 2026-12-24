@@ -212,7 +212,7 @@ function SignedIn({
               <DropdownMenu.Item
                 disabled={busy}
                 onSelect={() => setConfirming(true)}
-                className="flex h-(--control-height) cursor-default items-center gap-2.5 rounded-sm px-3 text-sm text-text outline-none transition-colors duration-(--duration-fast) ease-(--ease-out) data-disabled:opacity-50 data-highlighted:bg-surface-strong"
+                className="flex h-(--control-height) cursor-default items-center gap-2.5 rounded-sm px-3 text-sm text-text outline-none transition-colors duration-(--duration-fast) ease-(--ease-out) data-disabled:text-text-muted data-highlighted:bg-surface-strong"
               >
                 <SignOutIcon />
                 Sign out

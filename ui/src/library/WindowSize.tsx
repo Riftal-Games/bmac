@@ -7,7 +7,7 @@ import { DEFAULT_SIZE, SAVE, sizeLabel, WINDOW_SIZE, windowFailure } from "./pro
 import { FailureLine, primary, quiet, Sheet } from "./Sheet";
 import { DEFAULT_WINDOW, sameSize, windowSizes } from "./windowSizes";
 
-function Choice({ size, onEnter }: { size: WindowSize; onEnter: (event: KeyboardEvent) => void }) {
+function Choice({ size, onKey }: { size: WindowSize; onKey: (event: KeyboardEvent) => void }) {
   const id = useId();
   const isDefault = sameSize(size, DEFAULT_WINDOW);
   return (
@@ -15,7 +15,7 @@ function Choice({ size, onEnter }: { size: WindowSize; onEnter: (event: Keyboard
       value={sizeLabel(size)}
       aria-labelledby={`${id}-size`}
       aria-describedby={isDefault ? `${id}-default` : undefined}
-      onKeyDown={onEnter}
+      onKeyDown={onKey}
       className={`group flex h-12 shrink-0 items-center gap-3 rounded-md border border-border px-3.5 text-left text-[15px] text-text transition-[background-color,border-color,scale] duration-(--duration-fast) ease-(--ease-out) hover:border-text-faint hover:bg-surface active:scale-[0.98] data-[state=checked]:border-accent/60 data-[state=checked]:bg-surface data-[state=checked]:font-semibold ${focusRing}`}
     >
       <span
@@ -84,10 +84,17 @@ function WindowForm({
   };
 
   // A radio takes Enter for itself, so it submits the sheet by hand, as Enter in the other sheets' fields does.
-  const onEnter = (event: KeyboardEvent) => {
+  // The group around the sizes is itself the sheet's first Tab stop, so Shift+Tab out of a size finds nothing before
+  // it in the sheet and stays put. It wraps to Save by hand.
+  const onKey = (event: KeyboardEvent) => {
+    const form = event.currentTarget.closest("form");
+    if (event.key === "Tab" && event.shiftKey) {
+      event.preventDefault();
+      form?.querySelector<HTMLElement>('[type="submit"]')?.focus();
+    }
     if (event.key !== "Enter") return;
     event.preventDefault();
-    event.currentTarget.closest("form")?.requestSubmit();
+    form?.requestSubmit();
   };
 
   return (
@@ -103,7 +110,7 @@ function WindowForm({
         className="flex flex-col gap-2"
       >
         {sizes.map((size) => (
-          <Choice key={sizeLabel(size)} size={size} onEnter={onEnter} />
+          <Choice key={sizeLabel(size)} size={size} onKey={onKey} />
         ))}
       </RadioGroup.Root>
       {failure && <FailureLine>{failure}</FailureLine>}

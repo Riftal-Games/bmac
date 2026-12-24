@@ -204,6 +204,11 @@ describe("the Import menu", () => {
 });
 
 describe("Google Play's step in Settings", () => {
+  // With no version installed the step shows as Settings opens.
+  beforeEach(() => {
+    installed = [];
+  });
+
   it.each(["{Enter}", " ", "click"])("opens the terms after Not now with %s, and accepts nothing", async (how) => {
     terms = WAITING;
     await openSettings();

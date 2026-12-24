@@ -67,7 +67,7 @@ describe("Google Play terms screen", () => {
     renderLibrary();
 
     const dialog = await termsDialog();
-    expect(dialog).toHaveAccessibleDescription("Read them, then accept to download.");
+    expect(dialog).toHaveAccessibleDescription("Read them, then accept.");
     const text = within(dialog).getByRole("region", { name: "Terms from Google" });
     expect(within(text).getAllByRole("paragraph").map((p) => p.textContent)).toEqual([
       "Google Play Terms of Service",
@@ -195,6 +195,38 @@ describe("Google Play terms screen", () => {
 
     await acceptedAndReady();
     expect(accepts().map(([, args]) => args)).toEqual([{ shown: "Old terms" }, { shown: "New terms" }]);
+  });
+
+  it("drops the changed-terms warning once accepting the new ones has failed", async () => {
+    let setups = 0;
+    backend({
+      google_status: signedIn,
+      google_setup: async () => {
+        setups += 1;
+        return { state: "required", content: setups === 1 ? "Old terms" : "New terms" };
+      },
+      google_accept_terms: async (args) => Promise.reject(args?.shown === "New terms" ? "refused" : "terms_changed"),
+    });
+    renderLibrary();
+    await userEvent.click(within(await termsDialog()).getByRole("button", { name: "Accept" }));
+    const dialog = await termsDialog();
+    await within(dialog).findByRole("alert", { name: "Google changed its terms" });
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Accept" }));
+
+    await within(dialog).findByRole("alert", { name: "Couldn't accept the terms" });
+    expect(within(dialog).queryByRole("alert", { name: "Google changed its terms" })).toBeNull();
+  });
+
+  it("shows the progress cursor, not the refusing one, while accepting", async () => {
+    backend({ google_status: signedIn, google_setup: required(terms), google_accept_terms: () => new Promise(() => {}) });
+    renderLibrary();
+    const accept = within(await termsDialog()).getByRole("button", { name: "Accept" });
+
+    await userEvent.click(accept);
+
+    expect(accept).toHaveClass("cursor-progress");
+    expect(accept).not.toHaveClass("aria-disabled:cursor-not-allowed");
   });
 
   it("reports a failed accept and accepts again only on another click", async () => {

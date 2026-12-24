@@ -55,14 +55,29 @@ export function ImportButton({ label, busy, off, describedBy, onPress, buttonRef
 
 /**
  * {@link ImportButton} with a menu of what to import from, given as `children`. It stays focusable while it is off,
- * and opens nothing then.
+ * and opens nothing then. `onClose` runs as the player dismisses the menu, not as a choice starts an import: Radix
+ * draws that choice before it closes the menu, which by then is off and closed.
  */
-export function ImportMenuButton({ label, busy, off, describedBy, buttonRef, children }: Look & { children: ReactNode }) {
+export function ImportMenuButton({
+  label,
+  busy,
+  off,
+  describedBy,
+  buttonRef,
+  onClose,
+  children,
+}: Look & { onClose: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   // Work that starts elsewhere closes the menu for good, not until the work ends.
   if (open && off) setOpen(false);
   return (
-    <DropdownMenu.Root open={open && !off} onOpenChange={(next) => setOpen(next && !off)}>
+    <DropdownMenu.Root
+      open={open && !off}
+      onOpenChange={(next) => {
+        setOpen(next && !off);
+        if (!next) onClose();
+      }}
+    >
       {/* A plain button: motion's tap gesture sends its own pointerdown on Enter, so the menu would toggle twice. */}
       <DropdownMenu.Trigger asChild>
         <button

@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { GameCheck } from "../game/gameView";
 import { versionsDelete, type InstalledErrorKind, type VersionDeleteErrorKind } from "../ipc/versions";
 import type { Loaded } from "./useLoad";
+import { SAID_MS } from "./versionText";
 
 type Installed = Loaded<string[], InstalledErrorKind>;
 // `answeredOn` is the installed list on screen when the backend answered, null until then.
@@ -14,8 +15,8 @@ type Failure = { name: string; kind: VersionDeleteErrorKind; refusedOn: GameChec
  * leaving Settings neither ends nor forgets it. A delete counts as running until the installed list read after its
  * answer lands, so its row never offers itself again in between. `onAnswer` runs as the backend answers.
  *
- * A failure lasts until Delete is pressed again, Settings is left (`shown` turns false) or its version finishes
- * downloading (`downloaded`).
+ * A failure waits until Settings has shown it (`takeNews`), and then goes when Settings is left (`shown` turns false).
+ * Pressing Delete, another import, or its version finishing a download (`downloaded`) or leaving the list ends it too.
  */
 export function useDeleteVersion(
   installed: Installed,
@@ -27,6 +28,9 @@ export function useDeleteVersion(
   const [asked, setAsked] = useState<string | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  // Whether the failure has yet to be on screen.
+  const [unseen, setUnseen] = useState(false);
   const [wasShown, setWasShown] = useState(shown);
   // Counts the deletes refused for a running game, each of which checks the game again.
   const [refusals, setRefusals] = useState(0);
@@ -41,13 +45,19 @@ export function useDeleteVersion(
   if (run !== null && run.answeredOn !== null && run.answeredOn !== installed) setRun(null);
   if (wasShown !== shown) {
     setWasShown(shown);
-    if (!shown) setFailure(null);
+    if (!shown && !unseen) setFailure(null);
   }
   if (failure !== null && failure.name === downloaded) setFailure(null);
-  // A `disk` failure may or may not have taken the version off the list, so its line waits for the list read after it,
-  // and leaves the player nothing to do about a version that is off it.
+  // A line leaves the player nothing to do about a version that is off the list. A `disk` failure may or may not have
+  // taken it off, so its line waits for the list read after it.
   const offList = installed.status === "ready" && failure !== null && !installed.value.includes(failure.name);
-  if (failure?.kind === "disk" && run === null && offList) setFailure(null);
+  if (run === null && offList) setFailure(null);
+
+  useEffect(() => {
+    if (done === null) return;
+    const timer = setTimeout(() => setDone(null), SAID_MS);
+    return () => clearTimeout(timer);
+  }, [done]);
 
   const confirm = (check: RefObject<GameCheck>) => {
     const name = asked;
@@ -55,6 +65,7 @@ export function useDeleteVersion(
     calling.current = true;
     setAsked(null);
     setFailure(null);
+    setDone(null);
     setRun({ name, answeredOn: null });
     const answered = (kind: VersionDeleteErrorKind | null) => {
       calling.current = false;
@@ -62,6 +73,9 @@ export function useDeleteVersion(
       if (kind !== null && kind !== "unknown_version") {
         setFailure({ name, kind, refusedOn: kind === "playing" ? check.current : null });
         if (kind === "playing") setRefusals((count) => count + 1);
+        setUnseen(true);
+      } else {
+        setDone(name);
       }
       onAnswer(name);
       setRun({ name, answeredOn: latest.current });
@@ -79,6 +93,13 @@ export function useDeleteVersion(
     /** The version being deleted. */
     running: run?.name ?? null,
     failure: failure?.kind === "disk" && run !== null ? null : failure,
+    /** The version the last delete removed, once the list without it has landed. */
+    finished: run === null ? done : null,
+    /** Whether the failure is being shown for the first time; asking marks it seen. */
+    takeNews: () => {
+      setUnseen(false);
+      return unseen;
+    },
     refusals,
     ask: (name: string) => {
       setFailure(null);
@@ -86,7 +107,10 @@ export function useDeleteVersion(
     },
     cancel: () => setAsked(null),
     confirm,
-    clearFailure: () => setFailure(null),
+    clearOutcome: () => {
+      setFailure(null);
+      setDone(null);
+    },
   };
 }
 

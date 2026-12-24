@@ -484,6 +484,8 @@ function Versions({ names, off }: { names: string[]; off: string | null }) {
         apksOff={null}
         play={null}
         retrying={false}
+        retryPressed={false}
+        onRetryShown={() => {}}
         onReview={() => {}}
         onRetrySetup={() => {}}
         headingRef={headingRef}

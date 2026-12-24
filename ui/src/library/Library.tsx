@@ -42,7 +42,7 @@ import { modalOpen, useModalOpen } from "./useModalOpen";
 import { useProfiles } from "./useProfiles";
 import { scrollContent, useScrollCues } from "./useScrollCues";
 import { versionChoices } from "./versionChoices";
-import { importBlock, WAIT_FOR_DOWNLOAD, WAIT_FOR_IMPORT } from "./versionText";
+import { deletedVersion, importBlock, importedVersion, WAIT_FOR_DOWNLOAD, WAIT_FOR_IMPORT } from "./versionText";
 import { WindowSizeDialog } from "./WindowSize";
 
 type Place = "profile" | "settings";
@@ -193,7 +193,6 @@ export function Library() {
   const reviewedFromHeader = useRef(false);
   const settingsReview = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLElement>(null);
-  const paneScroll = useScrollCues(main, { top: "top-0", bottom: "bottom-0", from: "from-bg" });
   const nav = useRef<HTMLElement>(null);
   const [creating, setCreating] = useState(false);
   const newProfileButton = useRef<HTMLButtonElement>(null);
@@ -261,6 +260,15 @@ export function Library() {
     else nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
   });
 
+  // Settings and each profile's page share one scrolling box, and each opens at its top. Declared before the box's cues,
+  // so that they look at it there.
+  const page = place === "settings" ? place : (profile?.id ?? null);
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0;
+  }, [page]);
+  // A page ends in 32 px of padding, of which the last 4 can hold a focus ring.
+  const paneScroll = useScrollCues(main, { top: "top-0", bottom: "bottom-0", from: "from-bg", end: 28 });
+
   const installedNames = installed.state.status === "ready" ? installed.state.value : null;
   const savingVersion = profile !== null && chooser.savingId === profile.id;
   // A new version, a changed installed list or a finished download can change whether the shown profile's game can
@@ -288,7 +296,7 @@ export function Library() {
     game.check.state.state !== "playing";
   if (optionFailure?.refusedOn !== undefined && noGameSince(optionFailure.refusedOn)) setOptionFailure(null);
   const versionRefusedOn = versionDeletion.failure?.refusedOn ?? null;
-  if (versionRefusedOn !== null && noGameSince(versionRefusedOn)) versionDeletion.clearFailure();
+  if (versionRefusedOn !== null && noGameSince(versionRefusedOn)) versionDeletion.clearOutcome();
   const version: VersionControl = {
     choices: versionChoices(installedNames, remote.state.status === "ready" ? remote.state.versions : null),
     loading: remote.state.status === "loading",
@@ -529,7 +537,8 @@ export function Library() {
 
   const playBlock = downloadBlock(account.state, terms, download.state, deletingVersion);
   const importPlayBlock = importBlock(playBlock, account.state.status);
-  // Settings shows Google Play's step whenever there is one, and after an import it shut out, any reason still left.
+  // Google Play's step for Settings, which picks when it shows: one there is to take, or after an import it shut out,
+  // any reason still left.
   const settingsPlayBlock =
     importPlayBlock !== null && !importPlayBlock.waiting && (importPlayBlock.action !== null || versionImport.blocked)
       ? importPlayBlock
@@ -539,6 +548,15 @@ export function Library() {
   // the list up, and a Delete under the pointer.
   const [retried, setRetried] = useState<Block | null>(null);
   if (retried !== null && terms.state.status !== "checking") setRetried(null);
+  // A pressed Retry's ending is held until Settings has shown it and is left, as a failed import's line is.
+  const [retryNews, setRetryNews] = useState<"unseen" | "seen" | null>(null);
+  const [wasInSettings, setWasInSettings] = useState(inSettings);
+  if (wasInSettings !== inSettings) {
+    setWasInSettings(inSettings);
+    if (!inSettings && retryNews === "seen") setRetryNews(null);
+  }
+  const retryMoot = retried === null && (terms.ready || account.state.status !== "signed_in");
+  if (retryNews !== null && retryMoot) setRetryNews(null);
 
   // The dialog opens by itself, so it may close over another place. Focus then stays on what is showing.
   const afterTerms = () => {
@@ -637,6 +655,9 @@ export function Library() {
                     apksOff: importPlayBlock?.text ?? null,
                     play: retried ?? settingsPlayBlock,
                     retrying: retried !== null,
+                    retryPressed: retryNews !== null,
+                    // Offered only while unseen: an update left pending by a repeat would bring the line back as it is let go.
+                    onRetryShown: retryNews === "unseen" ? () => setRetryNews("seen") : null,
                     onReview: () => {
                       setTermsFromSettings(true);
                       terms.review();
@@ -644,6 +665,7 @@ export function Library() {
                     onRetrySetup: () => {
                       setTermsFromSettings(true);
                       setRetried(settingsPlayBlock);
+                      setRetryNews("unseen");
                       terms.retry();
                     },
                     reviewRef: settingsReview,
@@ -655,6 +677,12 @@ export function Library() {
                 region is the frame's status. */}
             <p aria-live="polite" aria-atomic="true" data-testid="download-announcer" className="sr-only">
               {announcement}
+            </p>
+            {/* Held by the frame, so an import or delete that ends away from Settings is still said. */}
+            <p aria-live="polite" aria-atomic="true" data-testid="version-announcer" className="sr-only">
+              {versionImport.finished !== null
+                ? importedVersion(versionImport.finished)
+                : versionDeletion.finished !== null && deletedVersion(versionDeletion.finished)}
             </p>
           </div>
         </main>

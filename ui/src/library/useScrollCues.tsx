@@ -18,11 +18,12 @@ export const scrollContent = "relative flex shrink-0 flex-col overflow-clip";
  * shrinks, or a window that changes size, scrolls the box's focused element back into view if it was in view before,
  * and leaves a box the player has scrolled away from it. The box's content sits in one {@link scrollContent}: with it,
  * the cues depend on nothing but that child's size, the box's own and its scrolling. The box's scroll padding keeps the
- * element and its focus ring clear of the edges.
+ * element and its focus ring clear of the edges. `end` is how much empty space the content ends with, which hidden on
+ * its own is not more to see.
  */
 export function useScrollCues(
   boxRef: RefObject<HTMLElement | null>,
-  { top, bottom, from }: { top: string; bottom: string; from: string },
+  { top, bottom, from, end = 0 }: { top: string; bottom: string; from: string; end?: number },
 ) {
   const [above, setAbove] = useState(false);
   const [below, setBelow] = useState(false);
@@ -43,7 +44,7 @@ export function useScrollCues(
     if (!element) return;
     // A pixel of slack, as a scrolled position can be a fraction.
     setAbove(element.scrollTop > 1);
-    setBelow(element.scrollTop + element.clientHeight < element.scrollHeight - 1);
+    setBelow(element.scrollTop + element.clientHeight < element.scrollHeight - 1 - end);
     // At a new size, where the element is now says nothing of where the player had it: the browser can have moved the
     // box itself, and can report that scroll before the change of size.
     const now = `${element.clientHeight} ${element.scrollHeight}`;

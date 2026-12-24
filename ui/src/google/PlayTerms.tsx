@@ -8,7 +8,7 @@ import type { useGoogleTerms } from "./useGoogleTerms";
 
 type Terms = ReturnType<typeof useGoogleTerms>;
 
-function TermsText({ paragraphs }: { paragraphs: string[][] | null }) {
+function TermsText({ paragraphs, unshownId }: { paragraphs: string[][] | null; unshownId: string }) {
   if (paragraphs === null) {
     return (
       <div aria-hidden className="flex flex-col gap-2.5">
@@ -25,7 +25,7 @@ function TermsText({ paragraphs }: { paragraphs: string[][] | null }) {
   }
   if (paragraphs.length === 0) {
     return (
-      <p className="flex items-start gap-2.5 text-warning">
+      <p id={unshownId} className="flex items-start gap-2.5 text-warning">
         <span aria-hidden className="font-bold">
           !
         </span>
@@ -71,6 +71,8 @@ export function PlayTermsDialog({ terms, onClosed }: { terms: Terms; onClosed: (
   const changed = required?.changed ?? (state.status === "checking" && state.changed);
   const accepting = required?.accepting ?? false;
   const paragraphs = required?.paragraphs ?? null;
+  const unshownId = useId();
+  const unshown = paragraphs !== null && paragraphs.length === 0;
   const canAccept = required !== null && !accepting && required.paragraphs.length > 0;
 
   useEffect(() => {
@@ -118,18 +120,19 @@ export function PlayTermsDialog({ terms, onClosed }: { terms: Terms; onClosed: (
                   Accept Google Play's terms
                 </Dialog.Title>
                 <Dialog.Description className="text-sm text-text-muted">
-                  Read them, then accept to download.
+                  Read them, then accept.
                 </Dialog.Description>
               </div>
               <Dialog.Close
                 aria-label="Close"
-                className={`grid size-7 shrink-0 place-items-center rounded-full text-text-faint transition-colors duration-(--duration-fast) ease-(--ease-out) hover:bg-surface hover:text-text ${focusRing}`}
+                className={`grid size-(--control-height) shrink-0 place-items-center rounded-full text-text-muted transition-colors duration-(--duration-fast) ease-(--ease-out) hover:bg-surface hover:text-text ${focusRing}`}
               >
                 <span aria-hidden>✕</span>
               </Dialog.Close>
             </div>
 
-            {changed && (
+            {/* News until the player accepts again. It and a failure together push the buttons out of a small window. */}
+            {changed && !accepting && !required?.failure && (
               <Notice tone="warning" title="Google changed its terms">
                 Read the new terms, then accept again.
               </Notice>
@@ -143,7 +146,7 @@ export function PlayTermsDialog({ terms, onClosed }: { terms: Terms; onClosed: (
               tabIndex={0}
               className={`min-h-28 overflow-y-auto rounded-md border border-border bg-bg px-4 py-3 text-sm leading-relaxed text-text-muted select-text [&>p+p]:mt-3 ${focusRing}`}
             >
-              <TermsText paragraphs={paragraphs} />
+              <TermsText paragraphs={paragraphs} unshownId={unshownId} />
             </div>
 
             {required?.failure && (
@@ -158,10 +161,13 @@ export function PlayTermsDialog({ terms, onClosed }: { terms: Terms; onClosed: (
                 <motion.button
                   type="button"
                   aria-disabled={!canAccept}
+                  aria-describedby={unshown ? unshownId : undefined}
                   onClick={canAccept ? accept : undefined}
                   whileHover={canAccept ? { y: -1 } : undefined}
                   whileTap={canAccept ? { scale: 0.96 } : undefined}
-                  className={`flex items-center gap-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${primary}`}
+                  aria-busy={accepting || undefined}
+                  // Off in its own colours: fading the button takes its label under 4.5 to 1.
+                  className={`flex items-center gap-2 ${accepting ? "cursor-progress" : "aria-disabled:cursor-not-allowed"} aria-disabled:bg-surface aria-disabled:text-text-muted aria-disabled:shadow-none aria-disabled:hover:bg-surface ${primary}`}
                 >
                   {accepting && <Spinner />}
                   Accept

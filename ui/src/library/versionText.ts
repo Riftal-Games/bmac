@@ -15,6 +15,11 @@ export const APK_FILES = "APK files";
 
 export const deleteVersionLabel = (name: string) => `Delete ${name}`;
 export const deletingVersionLabel = (name: string) => `Deleting ${name}`;
+export const deletedVersion = (name: string) => `Deleted ${name}`;
+/** How long a finished import or delete stays in the screen reader's live region, long enough to be spoken. */
+export const SAID_MS = 5_000;
+
+export const importedVersion = (name: string) => `Imported ${name}`;
 
 /**
  * The line for a delete that failed. `busy` is a download, another delete or another bmac, and the page can't tell
