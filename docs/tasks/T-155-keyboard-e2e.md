@@ -3,7 +3,7 @@ id: T-155
 title: Drive the main flow end to end with the keyboard only
 milestone: M5
 area: infra
-status: in_progress
+status: done
 depends_on: [T-154]
 e2e: true
 paths:
@@ -38,3 +38,5 @@ An E2E spec fails when a step of the main flow can no longer be done without a m
 ## Log
 
 Started before T-154 is merged, to find out early whether the WebDriver's Tab moves focus; its last run comes after T-154.
+
+Build (Opus 5.6), review (Fable 5.2): PASS. Merged before T-154, which must keep this spec green. The spec 10 of 10 alone, the suite 3 of 3 with 15 files, the app under test never in front in about 10 samples a second. Its window reports itself as key, so no spec can see a real window blur. A killed run leaves its temp folders. Not checked: a real click on the test window, a missing clang on a fresh Mac.

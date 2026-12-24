@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-153 (content tabs without a mouse)
-In progress: T-154 and T-155. T-120 is merged and waits on Nasir's drop of a real file from Finder.
+Last merged: T-155 (the main flow by keyboard in E2E, with the app in the background)
+In progress: T-154. T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-165 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -297,4 +297,4 @@ Decided (Nasir, 2026-12-24):
 | T-152 | Make the sidebar and profile header usable without a mouse | ui | T-133, T-136, T-139, T-148, T-159 | done |
 | T-153 | Make the content tabs usable without a mouse | ui | T-152 | done |
 | T-154 | Make the sheets and Settings usable without a mouse | ui | T-153 | in_progress |
-| T-155 | Drive the main flow end to end with the keyboard only | infra | T-154 | in_progress |
+| T-155 | Drive the main flow end to end with the keyboard only | infra | T-154 | done |
