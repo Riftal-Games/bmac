@@ -3,7 +3,7 @@ id: T-163
 title: Treat a running record that disappears while it is read as no running game
 milestone: M2
 area: backend
-status: in_progress
+status: done
 depends_on: [T-149]
 e2e: false
 paths:
