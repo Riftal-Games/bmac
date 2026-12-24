@@ -2,21 +2,27 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use launcher_core::apk::extract::{EntryProblem, NameProblem};
+use launcher_core::apk::extract::{EntryProblem, ExtractError, NameProblem};
 use launcher_core::apk::manifest::ManifestError;
+use launcher_core::apk::{self, ApkError};
 use launcher_core::content::archive::ArchiveError;
 use launcher_core::content::{ContentError, CopyError, ItemKind};
+use launcher_core::google::auth::{AuthError, Refusal};
 use launcher_core::google::play::PlayError;
+use launcher_core::google::play::delivery::DeliveryError;
 use launcher_core::google::signin::WINDOW_LABEL;
+use launcher_core::http::HttpError;
+use launcher_core::install::{InstallError, ReadyError};
 use launcher_core::installed::{DeleteError, InstalledError};
 use launcher_core::keychain::{self, Backend, Key, Secret};
-use launcher_core::launch::LaunchError;
+use launcher_core::launch::{LaunchError, Role};
+use launcher_core::launch_files::FetchError;
 use launcher_core::profiles::{BadWindowSize, DeleteDataError, DuplicateError, ProfileError};
-use launcher_core::version_import::{ImportError, ItemProblem, NotAVersion};
+use launcher_core::version_import::{ApkImportError, ImportError, ItemProblem, NotAVersion};
 use launcher_core::versiondb::VersionDbError;
 use serde_json::json;
 
-use super::{ErrorKind, MAIN_WINDOW, Tokens, main_only};
+use super::{ApkImportFailure, ErrorKind, MAIN_WINDOW, Tokens, main_only};
 
 #[test]
 fn only_the_main_window_may_call_a_command() {
@@ -500,6 +506,259 @@ fn every_version_import_error_is_a_fixed_kind() {
             json!(text),
             "{shown}"
         );
+    }
+}
+
+fn disk() -> io::Error {
+    io::ErrorKind::PermissionDenied.into()
+}
+
+/// Checks the whole of what the UI gets: `file` is null with every kind but `missing_apk`.
+fn assert_apk_failures(errors: Vec<(ApkImportError, &str)>) {
+    for (error, text) in errors {
+        let shown = format!("{error:?}");
+        assert_eq!(
+            json!(ApkImportFailure::from(error)),
+            json!({ "kind": text, "file": null }),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn every_way_apks_are_no_usable_set_is_a_fixed_kind() {
+    let Err(ApkError::Zip(not_a_zip)) = apk::read_info_from(io::Cursor::new(b"not a zip")) else {
+        panic!("nine bytes were read as an APK");
+    };
+    let Err(ApkError::Zip(unreadable)) = apk::read_info_from(io::Cursor::new(b"")) else {
+        panic!("no bytes were read as an APK");
+    };
+    let entry = |problem| ExtractError::Entry {
+        apk: 0,
+        entry: 0,
+        problem,
+    };
+    let version = || "1.26.71.1".to_owned();
+    let errors = [
+        (ExtractError::NoApks, "internal"),
+        (
+            ExtractError::Open {
+                apk: 0,
+                error: disk(),
+            },
+            "disk",
+        ),
+        (
+            ExtractError::Zip {
+                apk: 0,
+                error: not_a_zip,
+            },
+            "bad_apk",
+        ),
+        (
+            ExtractError::Manifest {
+                apk: 0,
+                error: ApkError::NoManifest,
+            },
+            "bad_apk",
+        ),
+        (ExtractError::DuplicateNames { apk: 0 }, "bad_apk"),
+        (ExtractError::NoVersionName, "bad_apk"),
+        (ExtractError::Collision { apk: 0, entry: 0 }, "bad_apk"),
+        (entry(EntryProblem::Name(NameProblem::Backslash)), "bad_apk"),
+        (entry(EntryProblem::Symlink), "bad_apk"),
+        (entry(EntryProblem::SpecialFile), "bad_apk"),
+        (entry(EntryProblem::DirectoryWithData), "bad_apk"),
+        (entry(EntryProblem::Encrypted), "bad_apk"),
+        (entry(EntryProblem::Compression), "bad_apk"),
+        (entry(EntryProblem::SizeMismatch), "bad_apk"),
+        (entry(EntryProblem::Read(unreadable)), "bad_apk"),
+        (
+            entry(EntryProblem::TooLarge { size: 2, limit: 1 }),
+            "too_large",
+        ),
+        (ExtractError::TooManyEntries { limit: 1 }, "too_large"),
+        (ExtractError::TooLarge { limit: 1 }, "too_large"),
+        (ExtractError::SeveralBases, "mixed_apks"),
+        (ExtractError::RepeatedSplit { apk: 1 }, "mixed_apks"),
+        (ExtractError::MixedPackage { apk: 1 }, "mixed_apks"),
+        (ExtractError::MixedVersionCode { apk: 1 }, "mixed_apks"),
+        (
+            ExtractError::NotAGame {
+                package: "com.example.players.own".to_owned(),
+            },
+            "other_app",
+        ),
+        (
+            ExtractError::VersionExists { version: version() },
+            "already_installed",
+        ),
+        (
+            ExtractError::LinkedFolder { folder: "versions" },
+            "folder_unwritable",
+        ),
+        (ExtractError::Write(disk()), "folder_unwritable"),
+        (
+            ExtractError::Write(io::ErrorKind::StorageFull.into()),
+            "no_space",
+        ),
+    ];
+    let mut errors: Vec<_> = errors
+        .into_iter()
+        .map(|(error, text)| (ApkImportError::Apks(error), text))
+        .collect();
+    errors.extend([
+        (
+            ApkImportError::OtherApp {
+                package: "com.example.players.own".to_owned(),
+            },
+            "other_app",
+        ),
+        (
+            ApkImportError::BadVersionCode { version_code: 0 },
+            "bad_apk",
+        ),
+        (
+            ApkImportError::Import(NotAVersion::BadVersionName.into()),
+            "bad_apk",
+        ),
+        (
+            ApkImportError::Import(ImportError::AlreadyInstalled { version: version() }),
+            "already_installed",
+        ),
+        (ApkImportError::Import(ImportError::Overlaps), "own_folder"),
+        (ApkImportError::Import(ImportError::Changed), "changed"),
+        (ApkImportError::Import(ImportError::InUse), "busy"),
+        (
+            ApkImportError::Import(ImportError::LinkedFolder { folder: "versions" }),
+            "folder_unwritable",
+        ),
+        (
+            ApkImportError::Import(ImportError::Write(disk())),
+            "folder_unwritable",
+        ),
+        (
+            ApkImportError::Import(ImportError::Write(io::ErrorKind::StorageFull.into())),
+            "no_space",
+        ),
+    ]);
+    assert_apk_failures(errors);
+}
+
+#[test]
+fn a_missing_apk_is_named_as_a_download_calls_it() {
+    let offered = ApkImportError::MissingSplit {
+        split: "install_pack".to_owned(),
+        file: "split_install_pack.apk".to_owned(),
+    };
+    for (error, file) in [
+        (offered, "split_install_pack.apk"),
+        (ApkImportError::Apks(ExtractError::NoBase), "base.apk"),
+        (
+            ApkImportError::Apks(ExtractError::NoGameLibrary),
+            "split_config.arm64_v8a.apk",
+        ),
+    ] {
+        assert_eq!(
+            json!(ApkImportFailure::from(error)),
+            json!({ "kind": "missing_apk", "file": file })
+        );
+    }
+}
+
+#[test]
+fn every_outcome_of_the_licence_check_but_an_offer_is_a_fixed_kind() {
+    let store = || keychain::Error::UnknownStore;
+    let play = [
+        (PlayError::NotSignedIn, "not_signed_in"),
+        (PlayError::NoEmail, "not_signed_in"),
+        (PlayError::NotCheckedIn, "not_signed_in"),
+        (PlayError::TermsNotAccepted, "terms_not_accepted"),
+        (PlayError::TermsChanged, "terms_changed"),
+        (
+            PlayError::Refused("Google's own words".to_owned()),
+            "refused",
+        ),
+        (PlayError::Unreadable, "unusable"),
+        (PlayError::Missing("toc answer"), "unusable"),
+        (PlayError::Store(store()), "store"),
+        (
+            PlayError::ServiceToken(AuthError::Refused(Refusal::BadAuthentication)),
+            "not_signed_in",
+        ),
+        (
+            PlayError::ServiceToken(AuthError::Refused(Refusal::MissingDroidguard)),
+            "refused",
+        ),
+        (
+            PlayError::ServiceToken(AuthError::Refused(Refusal::Other)),
+            "refused",
+        ),
+        (
+            PlayError::ServiceToken(AuthError::Missing("Auth")),
+            "unusable",
+        ),
+        (PlayError::ServiceToken(AuthError::Store(store())), "store"),
+        (PlayError::Http(HttpError::Status(401)), "not_signed_in"),
+    ];
+    let http = [
+        (HttpError::Connect, "network"),
+        (HttpError::Timeout, "network"),
+        (HttpError::Tls, "network"),
+        (HttpError::Io(io::ErrorKind::ConnectionReset), "network"),
+        (HttpError::Status(503), "unusable"),
+        (HttpError::TooLarge, "unusable"),
+        (HttpError::InvalidUrl, "unusable"),
+        (HttpError::NotHttps, "unusable"),
+        (HttpError::Other, "unusable"),
+    ];
+    let http = http.into_iter().flat_map(|(error, text)| {
+        [
+            (PlayError::Http(error.clone()), text),
+            (PlayError::ServiceToken(AuthError::Http(error)), text),
+        ]
+    });
+    let mut errors = vec![
+        (DeliveryError::NotOffered { status: Some(3) }, "not_offered"),
+        (
+            DeliveryError::BadPlan("it is for another version"),
+            "unusable",
+        ),
+    ];
+    for (error, text) in play.into_iter().chain(http) {
+        errors.push((DeliveryError::Setup(error.clone()), text));
+        errors.push((DeliveryError::Request(error), text));
+    }
+    let errors = errors.into_iter();
+    assert_apk_failures(
+        errors
+            .map(|(error, text)| (ApkImportError::Licence(error), text))
+            .collect(),
+    );
+}
+
+/// A 401 is about the account's sign-in, not the network, for Google Play's setup and terms as for a download.
+#[test]
+fn a_401_from_google_play_asks_for_a_sign_in() {
+    for (status, text) in [(401, "not_signed_in"), (503, "network")] {
+        let error = || PlayError::Http(HttpError::Status(status));
+        assert_eq!(json!(ErrorKind::from(error())), json!(text), "{status}");
+        for error in [
+            DeliveryError::Setup(error()),
+            DeliveryError::Request(error()),
+        ] {
+            let launch_file = FetchError::Plan {
+                role: Role::PlayFab,
+                file: "libmaesdk.so",
+                error: error.clone(),
+            };
+            for error in [
+                ReadyError::Version(InstallError::Plan(error)),
+                ReadyError::LaunchFiles(launch_file),
+            ] {
+                assert_eq!(json!(ErrorKind::from(error)), json!(text), "{status}");
+            }
+        }
     }
 }
 

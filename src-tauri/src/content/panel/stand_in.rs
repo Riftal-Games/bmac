@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use super::Picked;
 use crate::ipc::ErrorKind;
 
-/// A text file listing the files a content import picks.
+/// A text file listing the files a content import or an APK import picks.
 pub(super) const PICK_FILES_ENV: &str = "BMAC_PICK_FILES";
 
 /// A text file holding the one folder a version import picks.

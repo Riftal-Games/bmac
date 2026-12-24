@@ -1,10 +1,11 @@
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::stand_in::{PICK_FILES_ENV, PICK_FOLDER_ENV, files_from, folder_from};
-use super::{Picked, pick_folder_with, pick_with};
+use super::{Panel, Picked, pick, pick_apks, pick_folder, pick_folder_with, pick_with};
 use crate::ipc::ErrorKind;
 
 fn paths(paths: &[&str]) -> Picked<Vec<PathBuf>> {
@@ -79,6 +80,75 @@ fn a_folder_pick_is_one_path_a_cancel_or_internal() {
         assert_eq!(
             folder(list("wrong-folder", wrong)),
             Err(ErrorKind::Internal)
+        );
+    }
+}
+
+/// Notes what it is asked for instead of opening, and is cancelled each time.
+#[derive(Default)]
+struct Asked(RefCell<Vec<String>>);
+
+impl Panel for Asked {
+    fn files(
+        &self,
+        kind: &'static str,
+        extensions: &'static [&'static str],
+    ) -> Picked<Vec<PathBuf>> {
+        let asked = format!("files, {kind}: {}", extensions.join(" "));
+        self.0.borrow_mut().push(asked);
+        Ok(None)
+    }
+
+    fn folder(&self) -> Picked<PathBuf> {
+        self.0.borrow_mut().push("folder".to_owned());
+        Ok(None)
+    }
+}
+
+#[test]
+fn each_pick_asks_the_panel_for_its_own_kind_of_file_or_a_folder() {
+    if std::env::var_os(CHILD).is_some() {
+        let panel = Asked::default();
+        assert_eq!(pick(&panel), Ok(None));
+        assert_eq!(pick_apks(&panel), Ok(None));
+        assert_eq!(pick_folder(&panel), Ok(None));
+        assert_eq!(
+            *panel.0.borrow(),
+            [
+                "files, Minecraft worlds and packs: mcworld mcpack mcaddon",
+                "files, APK files: apk",
+                "folder",
+            ]
+        );
+        return;
+    }
+    run_again(
+        "each_pick_asks_the_panel_for_its_own_kind_of_file_or_a_folder",
+        PICK_FILES_ENV,
+        Path::new(""),
+    );
+}
+
+/// Read from the source, as a command needs a real window to run.
+#[test]
+fn each_command_that_opens_a_panel_uses_its_own_pick() {
+    let content = include_str!("../../content.rs");
+    let version_import = include_str!("../../version_import.rs");
+    for (source, command, own) in [
+        (content, "content_import", "pick"),
+        (version_import, "versions_import", "pick_folder"),
+        (version_import, "versions_import_apks", "pick_apks"),
+    ] {
+        let picks: Vec<_> = source
+            .split_once(&format!("pub async fn {command}("))
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .map(|(body, _)| body.split("panel::").skip(1))
+            .unwrap_or_else(|| panic!("no command {command}"))
+            .collect();
+        assert_eq!(picks.len(), 1, "{command}: {picks:?}");
+        assert!(
+            picks[0].starts_with(&format!("{own}(&window)")),
+            "{command}: {picks:?}"
         );
     }
 }

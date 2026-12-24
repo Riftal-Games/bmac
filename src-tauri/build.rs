@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "versions_installed",
     "versions_delete",
     "versions_import",
+    "versions_import_apks",
     "google_status",
     "google_sign_in",
     "google_sign_out",

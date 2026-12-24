@@ -133,6 +133,7 @@ pub fn run() {
             versions_installed,
             versions_delete,
             version_import::versions_import,
+            version_import::versions_import_apks,
             google::google_status,
             google::google_sign_in,
             google::google_sign_out,

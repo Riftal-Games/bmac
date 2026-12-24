@@ -16,26 +16,55 @@ mod stand_in;
 #[cfg(all(test, debug_assertions))]
 mod tests;
 
-/// The files the panel lets the player choose, by extension.
-const EXTENSIONS: [&str; 3] = ["mcworld", "mcpack", "mcaddon"];
+/// The files a content import lets the player choose, by extension.
+const CONTENT_EXTENSIONS: [&str; 3] = ["mcworld", "mcpack", "mcaddon"];
 
 /// What the player picked, or `None` when they cancelled.
 type Picked<T> = Result<Option<T>, ErrorKind>;
 
-/// The files the player picks in a panel attached to `window`, or `None` when they cancel. Blocks until the panel
-/// closes, so it must not run on the main thread.
-pub(super) fn pick(window: &WebviewWindow) -> Picked<Vec<PathBuf>> {
-    pick_with(|| {
-        let files = open(window, |dialog| {
-            dialog
-                .add_filter("Minecraft worlds and packs", &EXTENSIONS)
-                .pick_files()
-        })?;
-        Ok(files.map(|files| files.into_iter().map(PathBuf::from).collect()))
-    })
+/// Where a pick is made: a window, on which the panel opens, or a test's own. Blocks until the player has picked, so it
+/// must not run on the main thread.
+pub(crate) trait Panel {
+    /// One or more files with one of `extensions`, which the panel calls `kind`.
+    fn files(
+        &self,
+        kind: &'static str,
+        extensions: &'static [&'static str],
+    ) -> Picked<Vec<PathBuf>>;
+
+    /// One folder and no file.
+    fn folder(&self) -> Picked<PathBuf>;
 }
 
-/// [`pick`] with the panel passed in.
+impl Panel for WebviewWindow {
+    fn files(
+        &self,
+        kind: &'static str,
+        extensions: &'static [&'static str],
+    ) -> Picked<Vec<PathBuf>> {
+        let files = open(self, move |dialog| {
+            dialog.add_filter(kind, extensions).pick_files()
+        })?;
+        Ok(files.map(|files| files.into_iter().map(PathBuf::from).collect()))
+    }
+
+    fn folder(&self) -> Picked<PathBuf> {
+        let folder = open(self, AsyncFileDialog::pick_folder)?;
+        Ok(folder.map(PathBuf::from))
+    }
+}
+
+/// The worlds and packs the player picks, or `None` when they cancel.
+pub(super) fn pick(panel: &impl Panel) -> Picked<Vec<PathBuf>> {
+    pick_with(|| panel.files("Minecraft worlds and packs", &CONTENT_EXTENSIONS))
+}
+
+/// The APK files, one or more, the player picks, or `None` when they cancel.
+pub(crate) fn pick_apks(panel: &impl Panel) -> Picked<Vec<PathBuf>> {
+    pick_with(|| panel.files("APK files", &["apk"]))
+}
+
+/// The files `open` gives, unless a stand-in gives them.
 fn pick_with(open: impl FnOnce() -> Picked<Vec<PathBuf>>) -> Picked<Vec<PathBuf>> {
     #[cfg(debug_assertions)]
     if let Some(picked) = stand_in::files() {
@@ -44,16 +73,12 @@ fn pick_with(open: impl FnOnce() -> Picked<Vec<PathBuf>>) -> Picked<Vec<PathBuf>
     open()
 }
 
-/// The folder the player picks in a panel attached to `window`, which lets them choose one folder and no file, or
-/// `None` when they cancel. Blocks as [`pick`] does.
-pub(crate) fn pick_folder(window: &WebviewWindow) -> Picked<PathBuf> {
-    pick_folder_with(|| {
-        let folder = open(window, AsyncFileDialog::pick_folder)?;
-        Ok(folder.map(PathBuf::from))
-    })
+/// The one folder the player picks, or `None` when they cancel.
+pub(crate) fn pick_folder(panel: &impl Panel) -> Picked<PathBuf> {
+    pick_folder_with(|| panel.folder())
 }
 
-/// [`pick_folder`] with the panel passed in.
+/// The folder `open` gives, unless a stand-in gives it.
 fn pick_folder_with(open: impl FnOnce() -> Picked<PathBuf>) -> Picked<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(picked) = stand_in::folder() {

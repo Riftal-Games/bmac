@@ -17,6 +17,8 @@ use crate::download::Downloads;
 use crate::ipc::ErrorKind;
 use crate::versions_delete_from;
 
+mod apks;
+
 const VERSION: &str = "1.26.71.1";
 /// The folder the player picks. No answer may hold this name, nor [`SECRET_ITEM`], a file in it.
 const PICKED: &str = "players-own-folder";

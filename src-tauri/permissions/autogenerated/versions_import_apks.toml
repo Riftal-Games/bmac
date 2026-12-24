@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-versions-import-apks"
+description = "Enables the versions_import_apks command without any pre-configured scope."
+commands.allow = ["versions_import_apks"]
+
+[[permission]]
+identifier = "deny-versions-import-apks"
+description = "Denies the versions_import_apks command without any pre-configured scope."
+commands.deny = ["versions_import_apks"]

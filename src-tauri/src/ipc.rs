@@ -14,6 +14,7 @@ use launcher_core::google::checkin::CheckinError;
 use launcher_core::google::play::PlayError;
 use launcher_core::google::play::delivery::DeliveryError;
 use launcher_core::google::signin;
+use launcher_core::http::HttpError;
 use launcher_core::install::{InstallError, ReadyError};
 use launcher_core::installed::DeleteError;
 use launcher_core::keychain::{self, Backend, KeychainStore, MemoryStore, TokenStore};
@@ -24,8 +25,11 @@ use launcher_core::version_import::ImportError;
 use launcher_core::versiondb::VersionDbError;
 use serde::Serialize;
 
+mod apk_import;
 #[cfg(test)]
 mod tests;
+
+pub use apk_import::ApkImportFailure;
 
 /// The only window whose page may call bmac commands. The Google sign-in window and any other get `forbidden`.
 pub const MAIN_WINDOW: &str = "main";
@@ -73,7 +77,15 @@ pub enum ErrorKind {
     TooLarge,
     /// The folder to import is not a game version: a part every version has is missing or cannot be used.
     NotAVersion,
-    /// The folder to import is in the folder bmac keeps its game versions in, or holds that folder.
+    /// An APK of the set to import is missing. The failure names it.
+    MissingApk,
+    /// The APKs to import are not one set: two of them are the same part, or they are of different apps or versions.
+    MixedApks,
+    /// A file to import is no APK, or a damaged one.
+    BadApk,
+    /// The APKs to import are of another app than the game.
+    OtherApp,
+    /// The folder or an APK to import is in the folder bmac keeps its game versions in, or the folder holds that one.
     OwnFolder,
     /// The only profile cannot be deleted, so one is always selected.
     LastProfile,
@@ -201,6 +213,9 @@ impl From<PlayError> for ErrorKind {
             PlayError::TermsNotAccepted => Self::TermsNotAccepted,
             PlayError::NotCheckedIn => Self::NotCheckedIn,
             PlayError::ServiceToken(error) => (&error).into(),
+            // Google Play's answer to a service token that launcher-core had just fetched anew, or to an acceptance it
+            // sends once: the account's sign-in itself is no longer taken.
+            PlayError::Http(HttpError::Status(401)) => Self::NotSignedIn,
             PlayError::Http(_) => Self::Network,
             PlayError::Refused(_) => Self::Refused,
             PlayError::Unreadable | PlayError::Missing(_) => Self::Unusable,
