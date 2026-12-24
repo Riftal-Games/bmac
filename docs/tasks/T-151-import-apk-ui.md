@@ -46,3 +46,5 @@ The Import button in Settings also takes APK files.
   the `.apk` filter and picking several files.
 
 ## Log
+
+Build (Sonnet 5.6), review (Opus 5.6): FAIL (the terms line went stale, and its step had no button in Settings), then PASS twice. Left for T-152: when the Google Play line shows. Left for T-154: focus after a sign-out during Retry. Still to do: E2E, for which the screen must be unlocked, Nasir's answer about APKs that are not genuine, then the merge.

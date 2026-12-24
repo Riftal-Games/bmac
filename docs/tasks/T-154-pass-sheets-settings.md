@@ -33,5 +33,7 @@ Every sheet, every confirmation and the Settings page pass T-152's design and ke
 - From T-148, in Settings: a version delete's failure line is lost if the player leaves Settings while the list is read
   again (useDeleteVersion.ts; an import keeps its line then). An import that fails while the pane is scrolled down puts
   its line out of view. A finished import is announced only by the button's name.
+- From T-151: signing out while Retry under Import is busy puts focus on Import instead of "Sign in"
+  (ui/src/library/SettingsVersions.tsx takes focus before the account corner can).
 
 ## Log
