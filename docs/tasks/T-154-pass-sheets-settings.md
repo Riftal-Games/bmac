@@ -43,5 +43,8 @@ Every sheet, every confirmation and the Settings page pass T-152's design and ke
 - From T-151: with Google's terms waiting or its setup failed, Settings shows the reason and its button under Import to
   everyone who is signed in, also to a player who only plays offline and imports nothing. Judge whether it should show
   only once the player goes for the APK import, without losing the button for a player on a fresh Mac.
+- From T-153: two red buttons have their own styles and fall short of 4.5 to 1: Sign out's confirmation when hovered (3.98,
+  ui/src/google/styles.ts) and Delete in Settings when off (60% opacity, SettingsVersions.tsx, not measured). T-153's
+  shared style passes.
 
 ## Log
