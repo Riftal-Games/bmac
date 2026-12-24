@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-163 (read the running-game record in one step)
-In progress: T-151 (reviewed, PASS; needs its E2E and an answer from Nasir). T-120 is merged and waits on Nasir's drop of a real file from Finder.
+In progress: T-151 (reviewed and E2E-tested, PASS; its merge needs an answer from Nasir). T-120 is merged and waits on Nasir's drop of a real file from Finder.
 Next: the remaining features, S-17 to S-19 and T-128 to T-163 (planned 2026-12-23, last section).
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):

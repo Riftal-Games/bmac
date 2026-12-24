@@ -35,5 +35,7 @@ Every sheet, every confirmation and the Settings page pass T-152's design and ke
   its line out of view. A finished import is announced only by the button's name.
 - From T-151: signing out while Retry under Import is busy puts focus on Import instead of "Sign in"
   (ui/src/library/SettingsVersions.tsx takes focus before the account corner can).
+- From T-151: signed out, the "APK files" item in the Import menu says "Sign in to download.", the Download button's
+  line, which does not fit an import.
 
 ## Log

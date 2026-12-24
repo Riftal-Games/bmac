@@ -48,3 +48,5 @@ The Import button in Settings also takes APK files.
 ## Log
 
 Build (Sonnet 5.6), review (Opus 5.6): FAIL (the terms line went stale, and its step had no button in Settings), then PASS twice. Left for T-152: when the Google Play line shows. Left for T-154: focus after a sign-out during Retry. Still to do: E2E, for which the screen must be unlocked, Nasir's answer about APKs that are not genuine, then the merge.
+
+E2E (Sonnet 5.6): PASS. New spec apk-import (8 tests), version-import follows the menu and covers the signed-out state; the whole suite passes (14 of 14 files), each of the two specs three times in a row. Not covered in the app: a missing asset pack split, terms not accepted, no network, the off state while a download runs. Still to do: Nasir's answer about APKs that are not genuine, then the merge.
