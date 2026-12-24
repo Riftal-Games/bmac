@@ -12,14 +12,14 @@ paths:
 ---
 
 ## Goal
-`MINECRAFT_CERTIFICATES` holds the certificate of the genuine game, so that `bmac versions import` takes genuine APK files.
-Until then it is empty and every APK is refused.
+`MINECRAFT_CERTIFICATES` holds the certificate of the genuine game, so that `bmac versions import` takes genuine APK
+files. Until then it is empty and every APK is refused.
 
 ## Acceptance
 - [ ] The value is what `bmac apk info` prints as `signer` for a base APK that bmac itself downloaded from Google Play,
       and Google's `apksigner verify --print-certs` prints the same (both outputs in the report).
-- [ ] That base APK passes the check in a release build, and a copy with one byte changed is refused. The report says how
-      long the check took.
+- [ ] That base APK passes the check in a release build, and a copy with one byte changed is refused. The report says
+      how long the check took.
 - [ ] `scripts/gate.sh fast` passes.
 
 ## Context
