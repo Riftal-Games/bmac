@@ -20,7 +20,7 @@ use launcher_core::http::Http;
 use launcher_core::install::{self, Event};
 use launcher_core::installed;
 use launcher_core::keychain::{self, Backend, Key, Secret, TokenStore};
-use launcher_core::launch::{self, Crash, GameLog, Launch, Outcome};
+use launcher_core::launch::{self, Crash, GameLog, InputSocket, Launch, Outcome};
 use launcher_core::launch_files::{self, LaunchFiles, Sources};
 use launcher_core::paths;
 use launcher_core::profiles::{self, Profile, WindowSize};
@@ -82,6 +82,11 @@ enum Command {
         /// exit 1.
         #[arg(long)]
         check: bool,
+        /// For this launch only, have the game create a Unix socket at PATH. Any program run by the same user can
+        /// then play the game through that socket: press keys and mouse buttons, turn the camera and type text. PATH
+        /// must be absolute, at most 103 bytes long, and not exist yet.
+        #[arg(long, value_name = "PATH", conflicts_with = "check")]
+        input_socket: Option<PathBuf>,
     },
     /// The files a launch needs beyond the engine and the game version.
     #[command(subcommand)]
@@ -383,14 +388,19 @@ fn main() -> ExitCode {
         Command::Launch {
             profile,
             dry_run: true,
+            input_socket,
             ..
-        } => launch_dry_run(&profile),
+        } => launch_dry_run(&profile, input_socket.as_deref()),
         Command::Launch {
             profile,
             check: true,
             ..
         } => launch_check(&profile),
-        Command::Launch { profile, .. } => launch_profile(&profile),
+        Command::Launch {
+            profile,
+            input_socket,
+            ..
+        } => launch_profile(&profile, input_socket.as_deref()),
         Command::LaunchFiles(LaunchFilesCommand::Fetch) => launch_files_fetch(),
         Command::Stop => stop(),
     }
@@ -446,13 +456,14 @@ fn stop() -> ExitCode {
     }
 }
 
-fn launch_dry_run(profile: &str) -> ExitCode {
+fn launch_dry_run(profile: &str, input_socket: Option<&Path>) -> ExitCode {
     let planned = || -> CliResult<Launch> {
-        Ok(launch::plan(
-            &paths::data_dir()?,
-            &launch::engine_dir()?,
-            profile,
-        )?)
+        let socket = input_socket.map(InputSocket::new).transpose()?;
+        let planned = launch::plan(&paths::data_dir()?, &launch::engine_dir()?, profile)?;
+        Ok(match &socket {
+            Some(socket) => planned.with_input_socket(socket),
+            None => planned,
+        })
     };
     match planned() {
         Ok(planned) => write_stdout(&dry_run_text(&planned)),
@@ -483,10 +494,13 @@ fn launch_check(profile: &str) -> ExitCode {
     }
 }
 
-fn launch_profile(profile: &str) -> ExitCode {
-    let dirs = || -> CliResult<_> { Ok((paths::data_dir()?, launch::engine_dir()?)) };
-    let (data_dir, engine_dir) = match dirs() {
-        Ok(dirs) => dirs,
+fn launch_profile(profile: &str, input_socket: Option<&Path>) -> ExitCode {
+    let inputs = || -> CliResult<_> {
+        let socket = input_socket.map(InputSocket::new).transpose()?;
+        Ok((paths::data_dir()?, launch::engine_dir()?, socket))
+    };
+    let (data_dir, engine_dir, socket) = match inputs() {
+        Ok(inputs) => inputs,
         Err(error) => {
             eprintln!("bmac: {error}");
             return ExitCode::FAILURE;
@@ -496,7 +510,13 @@ fn launch_profile(profile: &str) -> ExitCode {
         stop: Arc::new(AtomicBool::new(false)),
         echo: Echo::default(),
     };
-    let started = match launch::begin(&data_dir, &engine_dir, profile, &mut steps) {
+    let begun = match &socket {
+        Some(socket) => {
+            launch::begin_with_input_socket(&data_dir, &engine_dir, profile, socket, &mut steps)
+        }
+        None => launch::begin(&data_dir, &engine_dir, profile, &mut steps),
+    };
+    let started = match begun {
         Ok(started) => started,
         Err(LaunchEnd::Stopped) => return ExitCode::SUCCESS,
         Err(LaunchEnd::Failed(error)) => {
@@ -1212,7 +1232,7 @@ mod tests {
     fn launch_takes_a_profile_and_either_dry_run_or_check() {
         let cli = Cli::try_parse_from(["bmac", "launch", "p2", "--dry-run"]).unwrap();
         assert!(
-            matches!(cli.command, Command::Launch { profile, dry_run: true, check: false } if profile == "p2")
+            matches!(cli.command, Command::Launch { profile, dry_run: true, check: false, input_socket: None } if profile == "p2")
         );
         let cli = Cli::try_parse_from(["bmac", "launch", "p2", "--check"]).unwrap();
         assert!(matches!(
@@ -1229,9 +1249,28 @@ mod tests {
             Command::Launch {
                 dry_run: false,
                 check: false,
+                input_socket: None,
                 ..
             }
         ));
+        let cli =
+            Cli::try_parse_from(["bmac", "launch", "p2", "--input-socket", "/tmp/in"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Launch { input_socket: Some(path), .. } if path.as_os_str() == "/tmp/in"
+        ));
+        assert!(Cli::try_parse_from(["bmac", "launch", "p2", "--input-socket"]).is_err());
+        assert!(
+            Cli::try_parse_from([
+                "bmac",
+                "launch",
+                "p2",
+                "--check",
+                "--input-socket",
+                "/tmp/in"
+            ])
+            .is_err()
+        );
         assert!(Cli::try_parse_from(["bmac", "launch"]).is_err());
         assert!(Cli::try_parse_from(["bmac", "launch", "p2", "--check", "--dry-run"]).is_err());
     }

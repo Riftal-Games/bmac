@@ -236,6 +236,102 @@ fn dry_run_prints_the_window_size_saved_in_the_profile() {
     assert_eq!(window(&["--default"]), "-ww 1280 -wh 720");
 }
 
+#[test]
+fn dry_run_with_an_input_socket_prints_two_more_arg_lines_and_only_then() {
+    let s = setup("dry-run-input-socket");
+    let root = s.data.parent().unwrap().to_path_buf();
+    let socket = root.join("in.sock").display().to_string();
+    let before = listing(&root);
+    let dry_run = |extra: &[&str]| {
+        let output = bmac(&s, &[&["launch", "p2", "--dry-run"], extra].concat());
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let without = dry_run(&[]);
+    let mods = format!("arg\t{}/launch-files/mods\n", s.data.display());
+    let expected = without.replace(
+        &mods,
+        &format!("{mods}arg\t--input-socket\narg\t{socket}\n"),
+    );
+    assert_ne!(expected, without);
+    assert_eq!(dry_run(&["--input-socket", &socket]), expected);
+    assert_eq!(dry_run(&[]), without);
+    assert_eq!(listing(&root), before);
+}
+
+#[test]
+fn an_input_socket_path_the_game_could_not_use_is_refused_with_one_line_before_anything_starts() {
+    let s = setup_with("input-socket-refused", "touch started\n");
+    let root = s.data.parent().unwrap().to_path_buf();
+    let taken = root.join("taken").display().to_string();
+    fs::write(&taken, b"").unwrap();
+    let long = format!("/{}", "s".repeat(103));
+    let before = listing(&s.data);
+    for (path, reason) in [
+        (
+            "in.sock",
+            "the input socket's path must be an absolute path".to_owned(),
+        ),
+        (
+            &long,
+            "the input socket's path is too long: it is 104 bytes, and macOS allows 103".to_owned(),
+        ),
+        (
+            &taken,
+            format!(
+                "the input socket's path {taken:?} already exists; the game creates the socket itself, so name a \
+                 path where nothing is"
+            ),
+        ),
+    ] {
+        for dry_run in [&[][..], &["--dry-run"]] {
+            let args = [&["launch", "p2", "--input-socket", path], dry_run].concat();
+            let output = bmac(&s, &args);
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            assert_eq!(
+                String::from_utf8(output.stderr).unwrap(),
+                format!("bmac: {reason}\n")
+            );
+        }
+    }
+    assert!(!client_dir(&s).join("started").exists());
+    assert!(!record_path(&s).exists());
+    // The claim's lock would show a launch that got past its check.
+    assert_eq!(listing(&s.data), before);
+}
+
+#[test]
+fn launch_help_says_what_an_input_socket_lets_other_programs_do() {
+    let s = setup("input-socket-help");
+    let output = bmac(&s, &["launch", "--help"]);
+    assert!(output.status.success(), "{output:?}");
+    let help = String::from_utf8(output.stdout).unwrap();
+    let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("--input-socket <PATH>"), "{help}");
+    assert!(
+        words.contains(
+            "Any program run by the same user can then play the game through that socket"
+        ),
+        "{help}"
+    );
+}
+
+/// The app starts games with `launch::begin`, which takes no socket.
+#[test]
+fn the_app_has_no_way_to_name_an_input_socket() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/src");
+    let mut read = 0;
+    for path in listing(&src).iter().filter(|path| path.is_file()) {
+        let text = fs::read_to_string(path).unwrap();
+        for name in ["input_socket", "input-socket", "inputSocket"] {
+            assert!(!text.contains(name), "{} has {name}", path.display());
+        }
+        read += 1;
+    }
+    assert!(read > 0);
+}
+
 const PLAYFAB_MISSING: &str =
     "a launch file is missing: PlayFab (libPlayFabMultiplayer.so); run \"bmac launch-files fetch\"";
 const PLAYFAB_WRONG: &str = "a launch file is not the expected build: PlayFab (libPlayFabMultiplayer.so); run \"bmac launch-files \
@@ -1243,6 +1339,31 @@ fn with_a_stand_in_check_is_ready_and_launch_runs_it_without_the_engine_or_launc
     assert!(fs::symlink_metadata(engine.join("build/Frameworks/mvk-angle")).is_err());
     assert!(fs::symlink_metadata(bundle(&s)).is_err());
     assert!(!record_path(&s).exists());
+}
+
+#[test]
+fn an_input_socket_reaches_the_game_for_that_launch_only() {
+    let mut s = setup_binary(
+        "input-socket",
+        "for a in \"$@\"; do echo \"arg $a\"; done\n",
+    );
+    s.stand_in = Some(s.engine().join(CLIENT));
+    let socket = s.data.with_file_name("input socket").display().to_string();
+    let profiles = fs::read(s.data.join(PROFILES_FILE)).unwrap();
+    let game_args = |extra: &[&str]| {
+        let output = bmac(&s, &[&["launch", "p2"], extra].concat());
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        stdout.split_once('\n').unwrap().1.to_owned()
+    };
+    let without = game_args(&[]);
+    assert!(without.starts_with("arg -dg\n"), "{without}");
+    assert_eq!(
+        game_args(&["--input-socket", &socket]),
+        format!("{without}arg --input-socket\narg {socket}\n")
+    );
+    assert_eq!(game_args(&[]), without);
+    assert_eq!(fs::read(s.data.join(PROFILES_FILE)).unwrap(), profiles);
 }
 
 #[test]

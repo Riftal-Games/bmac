@@ -1152,6 +1152,62 @@ fn a_linked_logs_folder_refuses_the_launch_and_writes_nothing_through_it() {
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
 }
 
+#[test]
+fn an_input_socket_adds_its_two_arguments_at_the_end_and_changes_nothing_else() {
+    let s = setup("input-socket");
+    let socket = s.data.with_file_name("in.sock");
+    let without = s.plan().unwrap();
+    let with = s
+        .plan()
+        .unwrap()
+        .with_input_socket(&InputSocket::new(&socket).unwrap());
+    let mut expected = without.args().to_vec();
+    expected.extend([OsString::from("--input-socket"), path_arg(&socket)]);
+    assert_eq!(with.args(), expected);
+    assert_eq!(
+        Launch {
+            args: without.args.clone(),
+            ..with
+        },
+        without
+    );
+    assert!(!socket.exists());
+}
+
+#[test]
+fn an_input_socket_path_of_103_bytes_is_allowed_and_104_refused() {
+    let s = setup("input-socket-edge");
+    let root = s.data.parent().unwrap();
+    let path = |bytes: usize| root.join("s".repeat(bytes - root.as_os_str().len() - 1));
+    assert_eq!(path(103).as_os_str().len(), 103);
+    assert!(InputSocket::new(&path(103)).is_ok());
+    assert_eq!(
+        InputSocket::new(&path(104)),
+        Err(InputSocketError::TooLong { bytes: 104 })
+    );
+}
+
+#[test]
+fn an_input_socket_path_that_is_relative_or_taken_is_refused() {
+    let s = setup("input-socket-refused");
+    for relative in ["in.sock", "./in.sock", ""] {
+        assert_eq!(
+            InputSocket::new(Path::new(relative)),
+            Err(InputSocketError::Relative),
+            "{relative:?}"
+        );
+    }
+    let link = s.data.with_file_name("link-to-nowhere");
+    symlink("nowhere", &link).unwrap();
+    let file = s.data.with_file_name("line\nbreak");
+    fs::write(&file, b"").unwrap();
+    for taken in [&s.data, &link, &file] {
+        let error = InputSocket::new(taken).unwrap_err();
+        assert_eq!(error, InputSocketError::Exists(taken.clone()));
+        assert_eq!(error.to_string().lines().count(), 1, "{error}");
+    }
+}
+
 /// A compiled program, as a stand-in must be.
 const COMPILED: &str = "/bin/sleep";
 
