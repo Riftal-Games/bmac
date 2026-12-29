@@ -42,6 +42,7 @@
 //! the kernel puts the interpreter's path in argv[0], so its game would never read as running.
 
 mod game;
+mod input_socket;
 mod log;
 mod recipe;
 mod running;
@@ -60,6 +61,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 pub use game::{Crash, Game, INCOMPATIBLE_EXIT, Outcome, STOP_GRACE};
+pub use input_socket::{InputSocket, InputSocketError};
 pub use log::{FOLLOW_POLL, GameLog, KEEP_LOGS, follow};
 pub(crate) use recipe::sha256_hex;
 pub use recipe::versions as recipe_versions;
@@ -280,6 +282,12 @@ impl Launch {
 
     pub fn working_dir(&self) -> &Path {
         &self.working_dir
+    }
+
+    /// This launch with the engine's `--input-socket <path>`.
+    pub fn with_input_socket(mut self, socket: &InputSocket) -> Self {
+        self.args.extend(socket.args());
+        self
     }
 
     /// Whether the profile is still as it was when the launch was planned, with its version installed. Reads no launch
@@ -687,6 +695,22 @@ pub fn begin<S: Steps>(
     steps: &mut S,
 ) -> Result<Started, S::Error> {
     begin_with(data_dir, || plan(data_dir, engine_dir, profile_id), steps)
+}
+
+/// [`begin`] with [`Launch::with_input_socket`]. For `bmac launch --input-socket` only: the app starts games with
+/// [`begin`], which has no way to take a socket.
+pub fn begin_with_input_socket<S: Steps>(
+    data_dir: &Path,
+    engine_dir: &Path,
+    profile_id: &str,
+    input_socket: &InputSocket,
+    steps: &mut S,
+) -> Result<Started, S::Error> {
+    begin_with(
+        data_dir,
+        || Ok(plan(data_dir, engine_dir, profile_id)?.with_input_socket(input_socket)),
+        steps,
+    )
 }
 
 /// [`begin`] with the [`plan`] passed in, so tests can plan with a stand-in of their own.
