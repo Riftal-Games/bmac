@@ -1,7 +1,7 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
 Last merged: T-167 (no focus ring after a mouse click, no jump after deleting the last version)
-In progress: T-120, merged; it waits on Nasir's drop of a real file from Finder.
+In progress: T-168 and T-169. T-120, merged; it waits on Nasir's drop of a real file from Finder.
 Next: nothing planned; the features planned on 2026-12-23 are built.
 Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
@@ -299,3 +299,10 @@ Decided (Nasir, 2026-12-24):
 | T-154 | Make the sheets and Settings usable without a mouse | ui | T-153 | done |
 | T-155 | Drive the main flow end to end with the keyboard only | infra | T-154 | done |
 | T-167 | No keyboard ring after a mouse click, no jump after deleting the last version | ui | T-154 | done |
+
+### Playing from a script
+
+| id | title | area | depends on | status |
+|---|---|---|---|---|
+| T-168 | Take keyboard and mouse input from a local socket when a launch asks for it | core | none | in_progress |
+| T-169 | Pass an input socket to the game from bmac launch | backend | T-168 | in_progress |
