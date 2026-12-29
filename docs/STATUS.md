@@ -1,9 +1,9 @@
 # Status
 Milestone: M1 (Play button) done 2026-12-19; M3a (in-app Google Play download) running alongside
-Last merged: T-167 (no focus ring after a mouse click, no jump after deleting the last version)
-In progress: T-168 and T-169. T-120, merged; it waits on Nasir's drop of a real file from Finder.
+Last merged: T-169 (`bmac launch --input-socket`: a program of the same user can play while the window is behind others)
+In progress: T-120, merged; it waits on Nasir's drop of a real file from Finder.
 Next: nothing planned; the features planned on 2026-12-23 are built.
-Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 04160fe); Stop and Cmd+Q save and quit
+Game launch: Play in the app starts 1.26.71.1 (bmac-core ng 9b29645); Stop and Cmd+Q save and quit
 Waiting on Nasir (S-1):
 - A game version on disk: decided 2026-12-17, Nasir downloads 1.21.72.01 through bmac itself at T-023 (not the upstream launcher); then BMAC_GAME_DIR points at it.
 - bmac-core: decided 2026-12-17, the agent runs the fork (upstream mcpelauncher-manifest `ng` plus small patches).
@@ -304,5 +304,5 @@ Decided (Nasir, 2026-12-24):
 
 | id | title | area | depends on | status |
 |---|---|---|---|---|
-| T-168 | Take keyboard and mouse input from a local socket when a launch asks for it | core | none | in_progress |
-| T-169 | Pass an input socket to the game from bmac launch | backend | T-168 | in_progress |
+| T-168 | Take keyboard and mouse input from a local socket when a launch asks for it | core | none | done |
+| T-169 | Pass an input socket to the game from bmac launch | backend | T-168 | done |
