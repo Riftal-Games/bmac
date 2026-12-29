@@ -89,6 +89,7 @@ Added by bmac-core's patches to the client ([patches.md](patches.md)); line numb
 |---|---|---|---|---|---|
 | `--window-title` | `-wt` | string | `Minecraft` | Title of the game window. One argument, so quote a title with spaces. For bmac to pass the profile's name (wired in the M1 launch task) | `main.cpp:161,182`, `fake_looper.cpp:85` |
 | `--menubar` | `-mb` | bool | false | Show the engine's in-window menu strip ("File Mods View Video Help"). For developers. With the flag, `enable_menubar` in the client settings file still decides (default true); without it the strip is never drawn | `main.cpp:169,186`, `imgui_ui.cpp:617` |
+| `--input-socket` | `-is` | string | none | Create a Unix socket at this path, through which another program of the same user presses keys and moves the mouse ("The input socket" below) | `main.cpp:174,182-189`, `fake_looper.cpp:129-139,217-220` |
 
 Upstream draws the strip by default and has no flag for the title: it passes the fixed string `Minecraft` to
 game-window's `createWindow` (`src/fake_looper.cpp:85` at client `61d957e`).
@@ -141,7 +142,7 @@ The fork reads every upstream variable above the same way ([bcli] `src/window_ca
 | Code | When | Source |
 |---|---|---|
 | 0 | Game quit, SIGTERM included ("Signals" below); `-v`; file-send mode | [cli] `src/main.cpp:138,174,693` |
-| 1 | Bad or unknown argument, `-h`, compat `libc.so`/`liblog.so` not found, game not found when no `-dg` is given, `--free-only` with a full game | [cli] `src/main.cpp:170-171,427-434,441-444,591-594` |
+| 1 | Bad or unknown argument, `-h`, an `--input-socket` path that breaks a rule (bmac-core only), compat `libc.so`/`liblog.so` not found, game not found when no `-dg` is given, `--free-only` with a full game | [cli] `src/main.cpp:170-171,427-434,441-444,591-594` |
 | 51 | `libminecraftpe.so` failed to load (missing, or unsupported version). The upstream UI maps 51 to "Incompatible Minecraft installation" | [cli] `src/main.cpp:538-541`; [ui] `gamelauncher.cpp:268` |
 
 ## Signals
@@ -175,6 +176,98 @@ Measured on 1.26.71.1 with bmac-core `a4498cf` (T-071, 2026-12-19); the window c
   event dispatch.
 - **The 10 s fallback.** It is not measured. It also ends a game whose save takes longer than 10 s; upstream gave
   such a save no time at all. SIGTERM has no fallback in the client: bmac's kill covers it.
+
+## The input socket (`--input-socket`)
+
+A bmac-core option ([patches.md](patches.md) `2d50bc6` to `b158fe1`; T-168). It is for a program that plays while the
+game window is behind others. Without the option there is no socket, no thread and no other callback on the window.
+With it there is still no thread: the client reads, answers and delivers where the game polls for events, right after
+the window's own events (`fake_looper.cpp:213-221`). Read from source and covered by the client's unit test
+(`ninja input-socket-test`, then `mcpelauncher-client/input-socket-test`); what the window does is read from
+game-window's GLFW window, which a macOS build uses.
+
+**The path.** Absolute, at most 103 bytes, not there yet (a dangling link counts as there), in a folder that belongs
+to the user, that the group and others cannot write to, that is not itself a link, and whose access list lets nobody
+in. Only that one folder is checked: choose a path whose folders are writable by the user alone all the way up, because
+whoever can write to a folder further up can put another one in its place. An empty path or a second `--input-socket`
+is refused too. A refusal is logged as
+`Not starting the game, --input-socket cannot be used: <reason>` and ends the client with exit code 1 before the game
+starts. `-v` and `-h` create no socket.
+
+**The file.** Mode 0600 from the moment it exists. It goes on every ordinary exit: the game's quit, SIGTERM, the window
+close with its 10 s fallback, and the client's own error exits. A crash, SIGKILL or an unhandled signal leaves it, and
+the next launch with that path is refused until somebody deletes it.
+
+**The connection.** One program at a time; another one is closed at once, and so is one of another user. When the
+connection ends, every held key and button is released, the last one pressed first. If the program has only stopped
+sending (`shutdown`), the lines already sent are still run and answered; if nobody reads the answers, the lines that
+are left are dropped. A last line without its newline is dropped.
+
+**Lines.** UTF-8, at most 1,024 bytes without the newline, one space between words, everything in lower case. Each line
+gets one answer, in order: `ok`, or `err <reason>` for a line that changed nothing. A longer line gets one `err` and is
+skipped to its end. Numbers are plain decimals such as `-12.5`. Control characters are refused, a carriage return
+included.
+
+| Line | What it does |
+|---|---|
+| `key down <name>`, `key up <name>` | Presses or lets go of a key. It stays down until `key up`. `err` if it is held already, or not held |
+| `button down <left\|right\|middle> [<x> <y>]`, `button up <left\|right\|middle> [<x> <y>]` | The same for a mouse button. In a menu the pointer moves to the point first. Without a point it is where the last one was, and at first in the middle of the window |
+| `move <x> <y>` | Moves the pointer, for menus. `err` while `look=1` |
+| `turn <dx> <dy>` | Mouse motion, for mouse look, each value from -200 to 200. `err` while `look=0` |
+| `scroll <dx> <dy>` | The mouse wheel, each value from -1 to 1: one line is at most one step, because the client cuts one event off there |
+| `text <characters>` | Types into the text field that has the focus, everything after the first space. `err` while `text=0` |
+| `state` | Answers `ok size=<w>x<h> look=<0\|1> text=<0\|1> held=<names>` |
+
+Points are in the pixels of `size`, which are the window's own pixels (twice its points on a Retina screen), from the
+top left: `x` from 0 to below the width, `y` from 0 to below the height, and an `err` for anything else. `look` is 1
+when the game has taken the pointer for mouse look, `text` is 1 when a text field has the focus. `held` lists what this
+program holds in the order it was pressed, separated by commas and empty for nothing; buttons are `button-left`,
+`button-right` and `button-middle` there, because `left` is a key.
+
+**Key names** (72):
+
+- `a` to `z`, `0` to `9`, `f1` to `f12`
+- `left`, `right`, `up`, `down`
+- `space`, `enter`, `escape`, `tab`, `backspace`, `delete`
+- `shift`, `ctrl`, `alt` (the left-hand keys)
+- `comma`, `period`, `slash`, `backslash`, `semicolon`, `apostrophe`, `minus`, `equal`, `grave`, `left-bracket`,
+  `right-bracket`
+
+Good to know:
+
+- **Command and the clipboard.** Command has no name, so the client's own copy and paste shortcuts are out of reach and
+  the socket cannot read the clipboard. It can change it: a click on one of the game's copy buttons writes there
+  (`jni/main_activity.cpp:192-194`).
+- **F11** switches full screen, as it does on the keyboard. From behind other windows too: the game then covers the main
+  screen.
+- **Typing.** A key never types its character; `text` does. `backspace`, `delete` and `enter` do work in a text field:
+  they send the same text first as the window does (game-window `src/window_glfw.cpp:390-400`).
+  A held key does not repeat, so deleting three characters takes three presses.
+- **Modifiers.** `shift`, `ctrl` and `alt` count for the keys this program presses, not for the person's, and the other
+  way round. They are the left-hand keys. The person's right Shift, Ctrl or Alt is another key to the client, as on a
+  keyboard where both are pressed: the game gets a press and a release of each, and if it takes the two for one, letting
+  go of either may end the other's hold.
+- **The same key held by the person too.** For the game it is down from the first press to the last release. Neither the
+  person letting go nor the program letting go ends the other's hold.
+- **Pace.** At most 8 lines are run each time the game polls, and a key or button changes at most once in that time, so
+  a tap sent as two lines lasts at least until the next poll. The rest waits. A poll also reads at most 64 KiB
+  and accepts at most 4 connections, so a program that sends or connects without end cannot stop the game. macOS may
+  slow a window that is fully covered, and the socket with it.
+- **Other devices.** After a touch or gamepad event the client ignores mouse and keyboard for a moment
+  (`MCPELAUNCHER_CLIENT_INPUT_SWITCH_DELAY`), or for good with `MCPELAUNCHER_CLIENT_FORCED_INPUT_MODE`. A line in that
+  time gets an `err`; a release that is due when the connection ends is tried again until it goes through.
+- **The person's mouse over a window in the background** sends the game no motion. A wheel or a click there does reach
+  the game, and a click brings the window forward. None of it ends what the program holds.
+- **The person's pointer while `look=1`.** With the window behind, the game taking or giving back the pointer does not
+  hide, hold or move it: GLFW applies that to the window with the keyboard focus only (`cocoa_window.m`,
+  `_glfwSetCursorModeCocoa`). There is one exception. If the game took the pointer while its window was in front, a
+  later move or resize of the window, F11 included, puts the pointer in the window's centre even from behind
+  (`windowDidMove`, `windowDidResize`). When the window comes to the front it takes the pointer as usual.
+
+**The log**, under `InputSocket`: the connection's start and end, each input when it is delivered, how long a key or
+button was held at its release (`w up after 1500 ms`), and the reason for each refused line. Connections and refused
+lines get at most 10 log lines a second each; the next message says how many were left out. What `text` types appears
+only as its length, and a refused line is never quoted. `state` is not logged.
 
 ## The game folder (`-dg`)
 
