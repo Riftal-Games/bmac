@@ -179,16 +179,18 @@ Measured on 1.26.71.1 with bmac-core `a4498cf` (T-071, 2026-12-19); the window c
 
 ## The input socket (`--input-socket`)
 
-A bmac-core option ([patches.md](patches.md) `2d50bc6`, `16f70f4`; T-168). It is for a program that plays while the
+A bmac-core option ([patches.md](patches.md) `2d50bc6` to `b158fe1`; T-168). It is for a program that plays while the
 game window is behind others. Without the option there is no socket, no thread and no other callback on the window.
 With it there is still no thread: the client reads, answers and delivers where the game polls for events, right after
 the window's own events (`fake_looper.cpp:213-221`). Read from source and covered by the client's unit test
-(`ninja input-socket-test`, then `mcpelauncher-client/input-socket-test`); play against a running game is not
-measured yet.
+(`ninja input-socket-test`, then `mcpelauncher-client/input-socket-test`); what the window does is read from
+game-window's GLFW window, which a macOS build uses.
 
 **The path.** Absolute, at most 103 bytes, not there yet (a dangling link counts as there), in a folder that belongs
 to the user, that the group and others cannot write to, that is not itself a link, and whose access list lets nobody
-in. An empty path or a second `--input-socket` is refused too. A refusal is logged as
+in. Only that one folder is checked: choose a path whose folders are writable by the user alone all the way up, because
+whoever can write to a folder further up can put another one in its place. An empty path or a second `--input-socket`
+is refused too. A refusal is logged as
 `Not starting the game, --input-socket cannot be used: <reason>` and ends the client with exit code 1 before the game
 starts. `-v` and `-h` create no socket.
 
@@ -217,9 +219,10 @@ included.
 | `state` | Answers `ok size=<w>x<h> look=<0\|1> text=<0\|1> held=<names>` |
 
 Points are in the pixels of `size`, which are the window's own pixels (twice its points on a Retina screen), from the
-top left; a point outside is an `err`. `look` is 1 when the game has taken the pointer for mouse look, `text` is 1 when
-a text field has the focus. `held` lists what this program holds in the order it was pressed, separated by commas and
-empty for nothing; buttons are `button-left`, `button-right` and `button-middle` there, because `left` is a key.
+top left: `x` from 0 to below the width, `y` from 0 to below the height, and an `err` for anything else. `look` is 1
+when the game has taken the pointer for mouse look, `text` is 1 when a text field has the focus. `held` lists what this
+program holds in the order it was pressed, separated by commas and empty for nothing; buttons are `button-left`,
+`button-right` and `button-middle` there, because `left` is a key.
 
 **Key names** (72):
 
@@ -232,25 +235,38 @@ empty for nothing; buttons are `button-left`, `button-right` and `button-middle`
 
 Good to know:
 
-- **Command.** It has no name, so the client's own Command shortcuts, and with them the clipboard, are out of reach.
-- **F11** switches full screen, as it does on the keyboard.
-- **Typing.** A key never types its character; `text` does. `backspace`, `delete` and `enter` do work in a text field.
+- **Command and the clipboard.** Command has no name, so the client's own copy and paste shortcuts are out of reach and
+  the socket cannot read the clipboard. It can change it: a click on one of the game's copy buttons writes there
+  (`jni/main_activity.cpp:192-194`).
+- **F11** switches full screen, as it does on the keyboard. From behind other windows too: the game then covers the main
+  screen.
+- **Typing.** A key never types its character; `text` does. `backspace`, `delete` and `enter` do work in a text field:
+  they send the same text first as the window does (game-window `src/window_glfw.cpp:390-400`).
   A held key does not repeat, so deleting three characters takes three presses.
 - **Modifiers.** `shift`, `ctrl` and `alt` count for the keys this program presses, not for the person's, and the other
-  way round.
+  way round. They are the left-hand keys. The person's right Shift, Ctrl or Alt is another key to the client, as on a
+  keyboard where both are pressed: the game gets a press and a release of each, and if it takes the two for one, letting
+  go of either may end the other's hold.
 - **The same key held by the person too.** For the game it is down from the first press to the last release. Neither the
   person letting go nor the program letting go ends the other's hold.
 - **Pace.** At most 8 lines are run each time the game polls, and a key or button changes at most once in that time, so
-  a tap sent as two lines lasts at least until the next poll. The rest waits. macOS may slow a window that is fully
-  covered, and the socket with it.
+  a tap sent as two lines lasts at least until the next poll. The rest waits. A poll also reads at most 64 KiB
+  and accepts at most 4 connections, so a program that sends or connects without end cannot stop the game. macOS may
+  slow a window that is fully covered, and the socket with it.
 - **Other devices.** After a touch or gamepad event the client ignores mouse and keyboard for a moment
   (`MCPELAUNCHER_CLIENT_INPUT_SWITCH_DELAY`), or for good with `MCPELAUNCHER_CLIENT_FORCED_INPUT_MODE`. A line in that
   time gets an `err`; a release that is due when the connection ends is tried again until it goes through.
 - **The person's mouse over a window in the background** sends the game no motion. A wheel or a click there does reach
   the game, and a click brings the window forward. None of it ends what the program holds.
+- **The person's pointer while `look=1`.** With the window behind, the game taking or giving back the pointer does not
+  hide, hold or move it: GLFW applies that to the window with the keyboard focus only (`cocoa_window.m`,
+  `_glfwSetCursorModeCocoa`). There is one exception. If the game took the pointer while its window was in front, a
+  later move or resize of the window, F11 included, puts the pointer in the window's centre even from behind
+  (`windowDidMove`, `windowDidResize`). When the window comes to the front it takes the pointer as usual.
 
 **The log**, under `InputSocket`: the connection's start and end, each input when it is delivered, how long a key or
-button was held at its release (`w up after 1500 ms`), and the reason for each refused line. What `text` types appears
+button was held at its release (`w up after 1500 ms`), and the reason for each refused line. Connections and refused
+lines get at most 10 log lines a second each; the next message says how many were left out. What `text` types appears
 only as its length, and a refused line is never quoted. `state` is not logged.
 
 ## The game folder (`-dg`)
